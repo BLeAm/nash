@@ -1,0 +1,361 @@
+# ==============================================================================
+# 2. Unified Type System, AST, Fast-Ops & Unboxed Register Value
+# ==============================================================================
+type
+  TypeKind = enum
+    tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr,
+    tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil
+
+  VarAccessKind = enum
+    vaUnresolved, vaGlobal, vaLocal, vaOuterLocal, vaEnumConst
+
+  FastBinOp = enum
+    fboGeneric,
+    fboAddInt, fboSubInt, fboMulInt, fboDivInt, fboModInt,
+    fboAddFloat, fboSubFloat, fboMulFloat, fboDivFloat,
+    fboEqInt, fboNeInt, fboLtInt, fboLeInt, fboGtInt, fboGeInt,
+    fboLtFloat, fboLeFloat, fboGtFloat, fboGeFloat,
+    fboConcatStr, fboConcatSeq, fboJoinPath, fboAnd, fboOr
+
+  ObjectFieldDef = object
+    name: string
+    typ: NType
+    discField: string
+    discTags: seq[string]
+    isElse: bool
+
+  ProcParamType = object
+    name: string
+    typ: NType
+    isVar: bool
+    hasDefault: bool
+    defaultExpr: Expr
+
+  NType = ref object
+    isRef: bool
+    case kind: TypeKind
+    of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil:
+      discard
+    of tkSeq:
+      seqElem: NType
+    of tkTable:
+      tabKey: NType
+      tabVal: NType
+    of tkTuple:
+      tupFields: seq[tuple[name: string, typ: NType]]
+    of tkEnum:
+      enumName: string
+      enumMembers: seq[string]
+    of tkObject:
+      objName: string
+      discName: string
+      discType: NType
+      objFields: seq[ObjectFieldDef]
+    of tkProc:
+      procParams: seq[ProcParamType]
+      procRet: NType
+
+  TypeNodeKind = enum
+    tnNamed, tnSeq, tnTable, tnTuple, tnEnum, tnObject, tnProc
+
+  ObjBranchSyntax = object
+    tags: seq[string]
+    isElse: bool
+    fields: seq[tuple[name: string, typ: TypeNode]]
+
+  TypeNode = ref object
+    line: int
+    isRef: bool
+    case kind: TypeNodeKind
+    of tnNamed:
+      tnName: string
+    of tnSeq:
+      tnSeqElem: TypeNode
+    of tnTable:
+      tnTabKey: TypeNode
+      tnTabVal: TypeNode
+    of tnTuple:
+      tnTupFields: seq[tuple[name: string, typ: TypeNode]]
+    of tnEnum:
+      tnEnumMembers: seq[string]
+    of tnObject:
+      tnCommonFields: seq[tuple[name: string, typ: TypeNode]]
+      tnDiscName: string
+      tnDiscType: TypeNode
+      tnBranches: seq[ObjBranchSyntax]
+    of tnProc:
+      tnProcParams: seq[tuple[isVar: bool, typ: TypeNode]]
+      tnProcRet: TypeNode
+
+  ParamDecl = object
+    name: string
+    typ: TypeNode
+    isVar: bool
+    defaultExpr: Expr
+
+  ShellMode = enum
+    smExitCode, smOutput, smBoth
+
+  ExprKind = enum
+    ekInt, ekFloat, ekBool, ekStr, ekIdent,
+    ekUnary, ekBinary, ekIfExpr, ekSeqLit, ekTableLit, ekTupleLit,
+    ekIndex, ekSlice, ekDot, ekCall, ekShell, ekLambda, ekFromJson, ekBlock, ekNil
+
+  Expr = ref object
+    line: int
+    typ: NType
+    case kind: ExprKind
+    of ekInt:
+      intVal: int
+    of ekFloat:
+      floatVal: float
+    of ekBool:
+      boolVal: bool
+    of ekStr:
+      strVal: string
+    of ekIdent:
+      identName: string
+      vaKind: VarAccessKind
+      vaSlot: int
+      vaOwnerProc: int
+      vaEnumType: NType
+    of ekUnary:
+      unOp: string
+      unExpr: Expr
+    of ekBinary:
+      binOp: string
+      fastOp: FastBinOp
+      binLeft: Expr
+      binRight: Expr
+    of ekIfExpr:
+      ifeCond: Expr
+      ifeThen: Expr
+      ifeElse: Expr
+    of ekSeqLit:
+      seqItems: seq[Expr]
+    of ekTableLit:
+      tabPairs: seq[tuple[k: Expr, v: Expr]]
+    of ekTupleLit:
+      tupItems: seq[tuple[name: string, val: Expr]]
+    of ekIndex:
+      idxTarget: Expr
+      idxExpr: Expr
+      idxFromBack: bool
+    of ekSlice:
+      slTarget: Expr
+      slStart: Expr
+      slStartBack: bool
+      slEnd: Expr
+      slEndBack: bool
+      slExcl: bool
+    of ekDot:
+      dotTarget: Expr
+      dotField: string
+    of ekCall:
+      callTarget: Expr
+      callArgs: seq[Expr]
+      callNamed: seq[tuple[name: string, val: Expr]]
+      callUser: bool
+    of ekShell:
+      shMode: ShellMode
+      shParts: seq[Expr]
+    of ekLambda:
+      lamProcId: int
+      lamLocalCount: int
+      lamResultSlot: int
+      lamInferRet: bool
+      lamParams: seq[ParamDecl]
+      lamUsesUp: bool
+      lamRet: TypeNode
+      lamBody: seq[Stmt]
+    of ekFromJson:
+      fjExpr: Expr
+      fjTypeNode: TypeNode
+      fjTargetType: NType
+    of ekBlock:
+      blkLabel: string
+      blkBody: seq[Stmt]
+    of ekNil:
+      discard
+
+  CasePattern = object
+    isRange: bool
+    val: Expr
+    hiVal: Expr
+
+  StmtKind = enum
+    skVar, skTypeDecl, skAssign, skExpr, skEcho,
+    skIf, skWhile, skFor, skCase, skProc,
+    skTry, skRaise, skImport,
+    skReturn, skBreak, skContinue, skDiscard, skGroup, skBlock, skDefer
+
+  Stmt = ref object
+    line: int
+    case kind: StmtKind
+    of skVar:
+      varIsLet: bool
+      varNames: seq[string]
+      varIsGlobal: seq[bool]
+      varSlots: seq[int]
+      varType: TypeNode
+      varResolvedType: NType
+      varInit: Expr
+    of skTypeDecl:
+      tdName: string
+      tdBody: TypeNode
+    of skAssign:
+      asgnTarget: Expr
+      asgnOp: string
+      asgnVal: Expr
+    of skExpr:
+      exprStmt: Expr
+    of skEcho:
+      echoArgs: seq[Expr]
+    of skIf:
+      ifBranches: seq[tuple[cond: Expr, body: seq[Stmt]]]
+      ifElse: seq[Stmt]
+    of skWhile:
+      whileCond: Expr
+      whileBody: seq[Stmt]
+    of skFor:
+      forVars: seq[string]
+      forSlots: seq[int]
+      forIsGlobal: bool
+      forIsRange: bool
+      forRangeIncl: bool
+      forIter: Expr
+      forBody: seq[Stmt]
+    of skCase:
+      caseExpr: Expr
+      caseBranches: seq[tuple[pats: seq[CasePattern], body: seq[Stmt]]]
+      caseElse: seq[Stmt]
+    of skProc:
+      procName: string
+      procId: int
+      procSlot: int
+      procIsGlobal: bool
+      procLocalCount: int
+      procResultSlot: int
+      procParams: seq[ParamDecl]
+      procRet: TypeNode
+      procResolvedType: NType
+      procUsesUp: bool
+      procBody: seq[Stmt]
+    of skTry:
+      tryBody: seq[Stmt]
+      excVar: string
+      excSlot: int
+      excIsGlobal: bool
+      hasExcept: bool
+      exceptBody: seq[Stmt]
+      finallyBody: seq[Stmt]
+    of skRaise:
+      raiseExpr: Expr
+    of skImport:
+      impRawPaths: seq[string]
+      impCompiled: seq[tuple[path: string, stmts: seq[Stmt]]]
+    of skReturn:
+      retExpr: Expr
+    of skBreak:
+      breakLabel: string
+    of skContinue, skDiscard:
+      discard
+    of skBlock:
+      blockLabel: string
+      blockBody: seq[Stmt]
+    of skDefer:
+      deferBody: seq[Stmt]
+    of skGroup:
+      grpStmts: seq[Stmt]
+
+  # Unboxed stack/register value representation
+  ValKind = enum
+    vkVoid, vkInt, vkFloat, vkBool, vkEnum,
+    vkStr, vkSeq, vkTable, vkTuple, vkObject, vkJson, vkProc, vkRegex, vkProcess
+
+  SeqRef = ref object
+    data: seq[Val]
+    shared: bool
+
+  TabRef = ref object
+    data: OrderedTable[Val, Val]
+    shared: bool
+
+  TupRef = ref object
+    fields: seq[tuple[name: string, val: Val]]
+    shared: bool
+
+  ObjRef = ref object
+    typ: NType
+    fields: OrderedTable[string, Val]
+    shared: bool
+
+  ProcRef = ref object
+    procId: int
+    localCount: int
+    resultSlot: int
+    params: seq[ProcParamType]
+    retType: NType
+    body: seq[Stmt]
+    savedFrames: Table[int, seq[Val]]
+
+  Val = object
+    case kind: ValKind
+    of vkVoid: discard
+    of vkInt: vInt: int
+    of vkFloat: vFloat: float
+    of vkBool: vBool: bool
+    of vkEnum:
+      vEnumOrd: int
+      vEnumType: NType
+    of vkStr: vStr: string
+    of vkSeq: vSeq: SeqRef
+    of vkTable: vTab: TabRef
+    of vkTuple: vTup: TupRef
+    of vkObject: vObj: ObjRef
+    of vkJson: vJson: JsonNode
+    of vkProc: vProc: ProcRef
+    of vkRegex: vRegex: RegexObj
+    of vkProcess: vHandle: ProcHandle
+
+let
+  tAny   = NType(kind: tkAny)
+  tVoid  = NType(kind: tkVoid)
+  tInt   = NType(kind: tkInt)
+  tFloat = NType(kind: tkFloat)
+  tBool  = NType(kind: tkBool)
+  tStr   = NType(kind: tkStr)
+  tJson  = NType(kind: tkJson)
+  tRegex = NType(kind: tkRegex)
+  tProcess = NType(kind: tkProcess)
+  tNil = NType(kind: tkNil)
+
+proc `$`(t: NType): string =
+  if t.isNil: return "void"
+  case t.kind
+  of tkAny: result = "any"
+  of tkVoid: result = "void"
+  of tkInt: result = "int"
+  of tkFloat: result = "float"
+  of tkBool: result = "bool"
+  of tkStr: result = "string"
+  of tkJson: result = "JsonNode"
+  of tkRegex: result = "Regex"
+  of tkProcess: result = "Process"
+  of tkNil: result = "nil"
+  of tkSeq: result = "seq[" & $t.seqElem & "]"
+  of tkTable: result = "Table[" & $t.tabKey & ", " & $t.tabVal & "]"
+  of tkTuple:
+    var parts: seq[string]
+    for f in t.tupFields:
+      parts.add((if f.name.len > 0: f.name & ": " else: "") & $f.typ)
+    result = "tuple[" & parts.join(", ") & "]"
+  of tkEnum: result = t.enumName
+  of tkObject: result = t.objName
+  of tkProc:
+    var ps: seq[string]
+    for p in t.procParams:
+      ps.add((if p.isVar: "var " else: "") & $p.typ)
+    result = "proc(" & ps.join(", ") & "): " & $t.procRet
+  if t.isRef: result = "ref " & result
+

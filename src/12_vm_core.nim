@@ -1,0 +1,142 @@
+# ==============================================================================
+# 7. Fast Register-Slot Virtual Machine
+# ==============================================================================
+type
+  SigKind = enum sigNone, sigReturn, sigBreak, sigContinue
+  ExecSig = object
+    kind: SigKind
+    hasRetVal: bool
+    label: string
+    val: Val
+
+  ActiveFrame = object
+    procId: int
+    fp: int
+    localCount: int
+
+  VM = ref object
+    types: Table[string, NType]
+    globals: seq[Val]
+    regs: seq[Val]
+    sp: int
+    frames: seq[ActiveFrame]
+    scriptArgs: seq[string]
+    executedModules: Table[string, bool]
+
+proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
+  result = VM(
+    types: tc.types,
+    globals: newSeq[Val](max(64, tc.nextGlobalSlot + 16)),
+    regs: newSeq[Val](4096),
+    sp: 0,
+    scriptArgs: scriptArgs,
+    executedModules: initTable[string, bool]()
+  )
+
+proc syncWithTypeChecker(vm: VM, tc: TypeChecker) =
+  vm.types = tc.types
+  if vm.globals.len < tc.nextGlobalSlot:
+    vm.globals.setLen(tc.nextGlobalSlot + 32)
+
+proc setSlot(vm: VM, isGlobal: bool, slot: int, fp: int, v: Val) {.inline.} =
+  if isGlobal:
+    if slot >= vm.globals.len: vm.globals.setLen(slot + 32)
+    vm.globals[slot] = v
+  else:
+    vm.regs[fp + slot] = v
+
+# Registry of user procs by name (used for UFCS calls like `x.myProc()`)
+var procRegistry = initTable[string, ProcRef]()
+
+proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
+proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
+proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
+
+proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
+  result = initTable[int, seq[Val]]()
+  if not parentClosure.isNil:
+    for k, v in parentClosure.savedFrames: result[k] = v
+  for fr in vm.frames:
+    result[fr.procId] = vm.regs[fr.fp ..< fr.fp + fr.localCount]
+
+proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
+  # Evaluate every argument BEFORE the new frame exists: nested calls inside the
+  # arguments must not overwrite registers of the frame being built.
+  var argVals = newSeqOfCap[Val](fn.params.len)
+  for i in 0 ..< fn.params.len:
+    let p = fn.params[i]
+    if i < argExprs.len:
+      let argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])
+      argVals.add(argVal)      # non-var parameters are immutable, so sharing is safe
+    else:
+      if p.defaultExpr.isNil:
+        rfail("Missing argument " & $(i + 1) & " in call", line)
+      argVals.add(cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, p.defaultExpr)))
+
+  let newFp = vm.sp
+  let needed = newFp + fn.localCount
+  if vm.regs.len < needed:
+    vm.regs.setLen(max(needed + 1024, vm.regs.len * 2))
+
+  if fn.resultSlot >= 0:
+    vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
+
+  let paramOffset = if fn.resultSlot >= 0: 1 else: 0
+  var writeBacks: seq[tuple[paramSlot: int, targetExpr: Expr, orig: Val]]
+  for i in 0 ..< fn.params.len:
+    vm.regs[newFp + paramOffset + i] = argVals[i]
+    if fn.params[i].isVar and i < argExprs.len:
+      writeBacks.add((paramOffset + i, argExprs[i], argVals[i]))
+
+  vm.sp = needed
+  vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
+  try:
+    for st in fn.body:
+      let sig = vm.execStmt(newFp, fn, st)
+      if sig.kind == sigReturn:
+        if sig.hasRetVal:
+          result = sig.val
+        elif fn.resultSlot >= 0:
+          result = vm.regs[newFp + fn.resultSlot]
+        else:
+          result = Val(kind: vkVoid)
+        return
+    if fn.resultSlot >= 0:
+      result = vm.regs[newFp + fn.resultSlot]
+    else:
+      result = Val(kind: vkVoid)
+  finally:
+    var wbIdx: seq[int]
+    var wbVals: seq[Val]
+    for wi in 0 ..< writeBacks.len:
+      let curVal = vm.regs[newFp + writeBacks[wi].paramSlot]
+      if not sameInstance(curVal, writeBacks[wi].orig):
+        wbIdx.add(wi)
+        wbVals.add(curVal)
+    discard vm.frames.pop()
+    vm.sp = newFp
+    for j in 0 ..< wbIdx.len:
+      vm.assignLVal(callerFp, callerClosure, writeBacks[wbIdx[j]].targetExpr, "=", wbVals[j], line)
+
+proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
+  let newFp = vm.sp
+  let needed = newFp + fn.localCount
+  if vm.regs.len < needed:
+    vm.regs.setLen(max(needed + 1024, vm.regs.len * 2))
+  if fn.resultSlot >= 0:
+    vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
+  let paramOffset = if fn.resultSlot >= 0: 1 else: 0
+  for i, v in vals:
+    vm.regs[newFp + paramOffset + i] = v
+  vm.sp = needed
+  vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
+  try:
+    for st in fn.body:
+      let sig = vm.execStmt(newFp, fn, st)
+      if sig.kind == sigReturn:
+        return if sig.hasRetVal: sig.val elif fn.resultSlot >= 0: vm.regs[newFp + fn.resultSlot] else: Val(kind: vkVoid)
+    return if fn.resultSlot >= 0: vm.regs[newFp + fn.resultSlot] else: Val(kind: vkVoid)
+  finally:
+    discard vm.frames.pop()
+    vm.sp = newFp
+

@@ -1,0 +1,174 @@
+proc replLoop(tcIn: TypeChecker, vmIn: VM) =
+  var tc = tcIn
+  var vm = vmIn
+  let tty = stdin.isatty()
+  let ed = LineEditor(
+    history: @[],
+    historyFile: (try: getHomeDir() / ".nash_history" except CatchableError: "")
+  )
+  var sessionInputs: seq[string] = @[]
+  var cellNum = 1
+
+  if tty:
+    ed.loadHistory()
+    echo CBold & CCyan & "Nash " & NashVersion & CReset &
+         " -- IPython-grade interactive scripting shell."
+    echo CDim & "Type " & CReset & CMagenta & ":full_help" & CReset & CDim & " for interactive manual, " &
+         CReset & CMagenta & "obj?" & CReset & CDim & " for introspection, " &
+         CReset & CFgOrange & "!cmd {var}" & CReset & CDim & " for shell, " &
+         CReset & CGreen & "Tab" & CReset & CDim & " for completion." & CReset
+    echo ""
+
+  var eof = false
+  while not eof:
+    let inPrefixVis = "In [" & $cellNum & "]: "
+    let inPrefixStyled = CBold & CGreen & "In [" & CYellow & $cellNum & CGreen & "]: " & CReset
+    let contPad = max(0, inPrefixVis.len - 5)
+    let contPrefixVis = " ".repeat(contPad) & "...: "
+    let contPrefixStyled = CDim & CGreen & contPrefixVis & CReset
+
+    var codeBlock = ""
+    let outcome = readInteractiveBlock(ed, inPrefixVis, inPrefixStyled, contPrefixVis, contPrefixStyled, tc, codeBlock)
+    if outcome == roEof:
+      break
+    if outcome == roInterrupt or codeBlock.strip().len == 0:
+      continue
+
+    let trimmed = codeBlock.strip()
+
+    if trimmed in [":full_help", "%full_help"]:
+      ed.addHistory(codeBlock)
+      displayWithPager("Nash Full User Manual", getFullHelpManual())
+      continue
+
+    if (trimmed.startsWith("?") and trimmed.len > 1 and '\n' notin trimmed) or
+       (trimmed.endsWith("?") and not trimmed.endsWith("\"?") and not trimmed.startsWith(":") and '\n' notin trimmed):
+      ed.addHistory(codeBlock)
+      let target = if trimmed.startsWith("?"): trimmed[1 .. ^1] else: trimmed[0 ..< trimmed.len - 1]
+      inspectSymbol(tc, vm, target)
+      continue
+
+    if (trimmed.startsWith(":") or trimmed.startsWith("%")) and '\n' notin trimmed:
+      ed.addHistory(codeBlock)
+      let parts = trimmed.splitWhitespace()
+      let rawCmd = parts[0]
+      let normCmd = ":" & rawCmd[1 .. ^1]
+      let restArg = trimmed[rawCmd.len .. ^1].strip()
+
+      case normCmd
+      of ":q", ":quit", ":exit":
+        return
+      of ":full_help":
+        displayWithPager("Nash Full User Manual", getFullHelpManual())
+      of ":help", ":h", ":?":
+        if restArg.len > 0: inspectSymbol(tc, vm, restArg)
+        else: printReplHelp()
+      of ":clear", ":cls":
+        stdout.write("\x1b[2J\x1b[H")
+        stdout.flushFile()
+      of ":reset":
+        tc = newTypeChecker()
+        vm = newVM(tc, vm.scriptArgs)
+        procRegistry.clear()
+        echo "State cleared."
+      of ":vars":
+        for name, info in tc.globalScope.syms:
+          if info.isEnumConst: continue
+          let vStr = if info.slot < vm.globals.len:
+                       (if tty: valToColorStr(vm.globals[info.slot], true) else: valToStr(vm.globals[info.slot], true))
+                     else: "<uninit>"
+          echo "  ", (if info.mutable: "var " else: "let "), name, ": ", $info.typ, " = ", vStr
+      of ":whos":
+        printWhosTable(tc, vm)
+      of ":types":
+        for name, t in tc.types:
+          if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process"]:
+            echo "  type ", CCyan & name & CReset, " = ", $t
+      of ":procs":
+        for name, info in tc.globalScope.syms:
+          if info.typ.kind == tkProc:
+            echo "  ", CYellow & name & CReset, ": ", $info.typ
+      of ":pwd":
+        echo getCurrentDir()
+      of ":cd":
+        let targetDir = if restArg.len == 0: getHomeDir() else: expandTilde(restArg)
+        try:
+          setCurrentDir(targetDir)
+          echo getCurrentDir()
+        except OSError as ex:
+          reportError(ex)
+      of ":ls":
+        let targetDir = if restArg.len == 0: "." else: expandTilde(restArg)
+        try:
+          for kind, path in walkDir(targetDir):
+            let name = extractFilename(path)
+            if kind in {pcDir, pcLinkToDir}:
+              echo CBold & CBlue & name & "/" & CReset
+            else:
+              echo name
+        except OSError as ex:
+          reportError(ex)
+      of ":history", ":hist":
+        var limit = 25
+        if restArg.len > 0:
+          try: limit = parseInt(restArg) except ValueError: discard
+        let startIdx = max(0, ed.history.len - limit)
+        for idx in startIdx ..< ed.history.len:
+          echo "  " & CDim & align($(idx + 1), 4) & ": " & CReset & highlightNashLine(ed.history[idx], tc)
+      of ":save":
+        if restArg.len == 0:
+          stderr.writeLine("usage: :save <filename.nash>")
+        else:
+          try:
+            writeFile(restArg, sessionInputs.join("\n") & "\n")
+            echo CGreen & "Saved " & $sessionInputs.len & " input cell(s) to " & restArg & CReset
+          except IOError as ex:
+            reportError(ex)
+      of ":load":
+        if restArg.len == 0:
+          stderr.writeLine("usage: :load <file>")
+        elif not fileExists(restArg):
+          stderr.writeLine("File not found: " & restArg)
+        else:
+          try:
+            runInto(tc, vm, readFile(restArg), absolutePath(restArg))
+          except CatchableError as ex: reportError(ex)
+      of ":edit":
+        let tmpPath = if restArg.len > 0: restArg else: getTempDir() / "nash_repl_edit.nash"
+        let editor = getEnv("EDITOR", if findExe("nano").len > 0: "nano" else: "vi")
+        discard runShellExitCode(editor & " " & quoteShell(tmpPath))
+        if fileExists(tmpPath):
+          let code = readFile(tmpPath)
+          if code.strip().len > 0:
+            echo CDim & "--- Executing " & tmpPath & " ---" & CReset
+            discard evalReplInput(tc, vm, code, cellNum, tty)
+            inc cellNum
+      of ":type":
+        if restArg.len == 0: stderr.writeLine("usage: :type <expr>")
+        else: replTypeOf(tc, restArg)
+      of ":time":
+        if restArg.len == 0: stderr.writeLine("usage: :time <stmt_or_expr>")
+        else:
+          runTimeCommand(tc, vm, restArg, cellNum, tty)
+          inc cellNum
+      of ":timeit":
+        if restArg.len == 0: stderr.writeLine("usage: :timeit <expr>")
+        else: runTimeitCommand(tc, vm, restArg)
+      of ":ast":
+        if restArg.len == 0: stderr.writeLine("usage: :ast <code_or_expr>")
+        else:
+          try:
+            let stmts = parseProgram(restArg, "<ast>")
+            for st in stmts:
+              echo "  Stmt[line " & $st.line & "]: " & $st.kind
+          except CatchableError as ex:
+            reportError(ex)
+      else:
+        stderr.writeLine("Unknown command '" & rawCmd & "' (try :help or :full_help)")
+      continue
+
+    ed.addHistory(codeBlock)
+    sessionInputs.add(codeBlock)
+    let ok = evalReplInput(tc, vm, codeBlock, cellNum, tty)
+    inc cellNum
+    if tty: echo ""

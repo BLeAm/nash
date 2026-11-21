@@ -1,0 +1,373 @@
+proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
+  case op
+  of "=": rhs
+  of "+=":
+    if cur.kind == vkInt: Val(kind: vkInt, vInt: cur.vInt + rhs.vInt)
+    else: Val(kind: vkFloat, vFloat: cur.vFloat + rhs.vFloat)
+  of "-=":
+    if cur.kind == vkInt: Val(kind: vkInt, vInt: cur.vInt - rhs.vInt)
+    else: Val(kind: vkFloat, vFloat: cur.vFloat - rhs.vFloat)
+  of "*=":
+    if cur.kind == vkInt: Val(kind: vkInt, vInt: cur.vInt * rhs.vInt)
+    else: Val(kind: vkFloat, vFloat: cur.vFloat * rhs.vFloat)
+  of "&=":
+    if cur.kind == vkStr: Val(kind: vkStr, vStr: cur.vStr & rhs.vStr)
+    else: Val(kind: vkSeq, vSeq: SeqRef(data: cur.vSeq.data & rhs.vSeq.data))
+  else: rhs
+
+proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
+  case target.kind
+  of ekIdent:
+    case target.vaKind
+    of vaLocal:
+      let idx = fp + target.vaSlot
+      if op == "+=" and vm.regs[idx].kind == vkInt:
+        vm.regs[idx].vInt += rhs.vInt
+      elif op == "-=" and vm.regs[idx].kind == vkInt:
+        vm.regs[idx].vInt -= rhs.vInt
+      else:
+        vm.regs[idx] = applyAssignOp(op, vm.regs[idx], rhs)
+    of vaGlobal:
+      let idx = target.vaSlot
+      if op == "+=" and vm.globals[idx].kind == vkInt:
+        vm.globals[idx].vInt += rhs.vInt
+      elif op == "-=" and vm.globals[idx].kind == vkInt:
+        vm.globals[idx].vInt -= rhs.vInt
+      else:
+        vm.globals[idx] = applyAssignOp(op, vm.globals[idx], rhs)
+        if vm.globals[idx].kind == vkProc:
+          procRegistry[target.identName] = vm.globals[idx].vProc
+    of vaOuterLocal:
+      var updated = false
+      for i in countdown(vm.frames.len - 1, 0):
+        if vm.frames[i].procId == target.vaOwnerProc:
+          let idx = vm.frames[i].fp + target.vaSlot
+          vm.regs[idx] = applyAssignOp(op, vm.regs[idx], rhs)
+          updated = true
+          break
+      if not curClosure.isNil and target.vaOwnerProc in curClosure.savedFrames:
+        let curV = curClosure.savedFrames[target.vaOwnerProc][target.vaSlot]
+        curClosure.savedFrames[target.vaOwnerProc][target.vaSlot] = applyAssignOp(op, curV, rhs)
+        updated = true
+      if not updated:
+        rfail("Cannot assign outer local '" & target.identName & "'", line)
+    else:
+      rfail("Invalid assignment target", line)
+
+  of ekIndex:
+    let t = vm.evalExpr(fp, curClosure, target.idxTarget)
+    let k = vm.evalExpr(fp, curClosure, target.idxExpr)
+    case t.kind
+    of vkSeq:
+      let idx = if target.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
+      if idx < 0 or idx >= t.vSeq.data.len: rfail("Seq index out of bounds", line)
+      t.vSeq.data[idx] = applyAssignOp(op, t.vSeq.data[idx], rhs)
+    of vkTable:
+      if op == "=":
+        t.vTab.data[k] = rhs
+      else:
+        if not t.vTab.data.hasKey(k): rfail("Key not found in Table", line)
+        t.vTab.data[k] = applyAssignOp(op, t.vTab.data[k], rhs)
+    of vkJson:
+      let jv = valToJsonNode(rhs)
+      if k.kind == vkStr:
+        if t.vJson.kind != JObject: rfail("JSON target is not an object", line)
+        t.vJson[k.vStr] = jv
+      else:
+        if t.vJson.kind != JArray or k.vInt < 0 or k.vInt >= t.vJson.len:
+          rfail("JSON array index out of bounds", line)
+        t.vJson.elems[k.vInt] = jv
+    of vkTuple:
+      t.vTup.fields[k.vInt].val = applyAssignOp(op, t.vTup.fields[k.vInt].val, rhs)
+    else: discard
+
+  of ekDot:
+    let t = vm.evalExpr(fp, curClosure, target.dotTarget)
+    let fname = target.dotField
+    case t.kind
+    of vkTuple:
+      for i in 0 ..< t.vTup.fields.len:
+        if t.vTup.fields[i].name == fname:
+          t.vTup.fields[i].val = applyAssignOp(op, t.vTup.fields[i].val, rhs)
+          break
+    of vkObject:
+      let ot = t.vObj.typ
+      if fname == ot.discName:
+        let newTag = discTagOf(rhs)
+        t.vObj.fields[fname] = rhs
+        for fd in ot.objFields:
+          if fd.discField.len > 0:
+            if isStaticFieldActive(ot, newTag, fd):
+              if fd.name notin t.vObj.fields: t.vObj.fields[fd.name] = defaultVal(fd.typ)
+            else:
+              if fd.name in t.vObj.fields: t.vObj.fields.del(fd.name)
+      else:
+        if ot.discName.len > 0:
+          let activeTag = discTagOf(t.vObj.fields[ot.discName])
+          for fd in ot.objFields:
+            if fd.name == fname and not isStaticFieldActive(ot, activeTag, fd):
+              rfail("Cannot assign inactive variant field '" & fname & "'", line)
+        t.vObj.fields[fname] = applyAssignOp(op, t.vObj.fields[fname], rhs)
+    else: discard
+  else:
+    rfail("Invalid assignment target", line)
+
+proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
+  case s.kind
+  of skGroup:
+    for sub in s.grpStmts:
+      let sig = vm.execStmt(fp, curClosure, sub)
+      if sig.kind != sigNone: return sig
+
+  of skImport:
+    for item in s.impCompiled:
+      if item.path in vm.executedModules: continue
+      vm.executedModules[item.path] = true
+      for st in item.stmts:
+        let sig = vm.execStmt(0, nil, st)
+        if sig.kind != sigNone: return sig
+
+  of skTypeDecl, skDiscard:
+    discard
+
+  of skVar:
+    if s.varNames.len > 1:
+      let tv = vm.callUfcsOrExpr(fp, curClosure, s.varInit)
+      for i in 0 ..< s.varNames.len:
+        let v = cloneValueSemantics(tv.vTup.fields[i].val)
+        vm.setSlot(s.varIsGlobal[i], s.varSlots[i], fp, v)
+        if s.varIsGlobal[i] and v.kind == vkProc:
+          procRegistry[s.varNames[i]] = v.vProc
+    else:
+      var v: Val
+      if not s.varInit.isNil:
+        v = cloneFor(s.varInit, vm.callUfcsOrExpr(fp, curClosure, s.varInit))
+        if not s.varResolvedType.isNil and s.varResolvedType.kind == tkTuple and v.kind == vkTuple:
+          for i in 0 ..< v.vTup.fields.len:
+            v.vTup.fields[i].name = s.varResolvedType.tupFields[i].name
+      else:
+        v = defaultVal(s.varResolvedType)
+      vm.setSlot(s.varIsGlobal[0], s.varSlots[0], fp, v)
+      if s.varIsGlobal[0] and v.kind == vkProc:
+        procRegistry[s.varNames[0]] = v.vProc
+
+  of skAssign:
+    var rhs = vm.callUfcsOrExpr(fp, curClosure, s.asgnVal)
+    if s.asgnOp == "=": rhs = cloneFor(s.asgnVal, rhs)
+    vm.assignLVal(fp, curClosure, s.asgnTarget, s.asgnOp, rhs, s.line)
+
+  of skEcho:
+    var outStr = ""
+    for a in s.echoArgs:
+      outStr.add(valToStr(vm.callUfcsOrExpr(fp, curClosure, a)))
+    echo outStr
+
+  of skExpr:
+    discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+
+  of skIf:
+    for br in s.ifBranches:
+      if vm.callUfcsOrExpr(fp, curClosure, br.cond).vBool:
+        for st in br.body:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind != sigNone: return sig
+        return ExecSig(kind: sigNone)
+    for st in s.ifElse:
+      let sig = vm.execStmt(fp, curClosure, st)
+      if sig.kind != sigNone: return sig
+
+  of skWhile:
+    while vm.callUfcsOrExpr(fp, curClosure, s.whileCond).vBool:
+      for st in s.whileBody:
+        let sig = vm.execStmt(fp, curClosure, st)
+        if sig.kind == sigReturn: return sig
+        if sig.kind == sigBreak:
+          if sig.label.len > 0: return sig
+          return ExecSig(kind: sigNone)
+        if sig.kind == sigContinue: break
+
+  of skFor:
+    # Fast zero-allocation integer range loop
+    if s.forIsRange:
+      let lo = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binLeft).vInt
+      var hi = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binRight).vInt
+      if not s.forRangeIncl: dec hi
+      let slot = s.forSlots[0]
+      var idx = lo
+      while idx <= hi:
+        if s.forIsGlobal: vm.globals[slot] = Val(kind: vkInt, vInt: idx)
+        else: vm.regs[fp + slot] = Val(kind: vkInt, vInt: idx)
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+        inc idx
+      return ExecSig(kind: sigNone)
+
+    let it = vm.callUfcsOrExpr(fp, curClosure, s.forIter)
+    case it.kind
+    of vkSeq:
+      let seqSnapshot = it.vSeq.data
+      for idx, item in seqSnapshot:
+        if s.forVars.len == 1:
+          vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, item)
+        else:
+          vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkInt, vInt: idx))
+          vm.setSlot(s.forIsGlobal, s.forSlots[1], fp, item)
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+    of vkStr:
+      let strCopy = it.vStr
+      for ch in strCopy:
+        vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkStr, vStr: $ch))
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+    of vkTable:
+      var tabEntries: seq[(Val, Val)]
+      for k, v in it.vTab.data: tabEntries.add((k, v))
+      for (k, v) in tabEntries:
+        if s.forVars.len == 1:
+          vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, k)
+        else:
+          vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, k)
+          vm.setSlot(s.forIsGlobal, s.forSlots[1], fp, v)
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+    of vkJson:
+      let jn = it.vJson
+      let single = s.forVars.len == 1
+      var kvs: seq[(Val, Val)]
+      case jn.kind
+      of JObject:
+        for k, v in jn.pairs:
+          if single: kvs.add((Val(kind: vkJson, vJson: newJString(k)), Val(kind: vkVoid)))
+          else: kvs.add((Val(kind: vkStr, vStr: k), Val(kind: vkJson, vJson: v)))
+      of JArray:
+        for i, v in jn.elems:
+          if single: kvs.add((Val(kind: vkJson, vJson: v), Val(kind: vkVoid)))
+          else: kvs.add((Val(kind: vkStr, vStr: $i), Val(kind: vkJson, vJson: v)))
+      else:
+        rfail("Cannot iterate over JSON value of kind " & $jn.kind, s.line)
+      for (a, b) in kvs:
+        vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, a)
+        if not single:
+          vm.setSlot(s.forIsGlobal, s.forSlots[1], fp, b)
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+    else:
+      rfail("Cannot iterate over this value", s.line)
+
+  of skCase:
+    let cv = vm.callUfcsOrExpr(fp, curClosure, s.caseExpr)
+    for br in s.caseBranches:
+      var matched = false
+      for pat in br.pats:
+        let pv = vm.callUfcsOrExpr(fp, curClosure, pat.val)
+        if pat.isRange:
+          let hv = vm.callUfcsOrExpr(fp, curClosure, pat.hiVal)
+          case cv.kind
+          of vkInt: matched = cv.vInt >= pv.vInt and cv.vInt <= hv.vInt
+          of vkEnum: matched = cv.vEnumOrd >= pv.vEnumOrd and cv.vEnumOrd <= hv.vEnumOrd
+          of vkStr: matched = cv.vStr >= pv.vStr and cv.vStr <= hv.vStr
+          else: discard
+        else:
+          matched = (cv == pv)
+        if matched: break
+      if matched:
+        for st in br.body:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind != sigNone: return sig
+        return ExecSig(kind: sigNone)
+    for st in s.caseElse:
+      let sig = vm.execStmt(fp, curClosure, st)
+      if sig.kind != sigNone: return sig
+
+  of skTry:
+    var outSig = ExecSig(kind: sigNone)
+    try:
+      try:
+        for st in s.tryBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind != sigNone:
+            outSig = sig
+            break
+      except CatchableError as ex:
+        if not s.hasExcept: raise
+        if s.excVar.len > 0:
+          vm.setSlot(s.excIsGlobal, s.excSlot, fp, Val(kind: vkStr, vStr: ex.msg))
+        for st in s.exceptBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind != sigNone:
+            outSig = sig
+            break
+    finally:
+      for st in s.finallyBody:
+        let sig = vm.execStmt(fp, curClosure, st)
+        if sig.kind != sigNone:
+          outSig = sig
+          break
+    return outSig
+
+  of skRaise:
+    let msgVal = vm.callUfcsOrExpr(fp, curClosure, s.raiseExpr)
+    rfail(valToStr(msgVal), s.line)
+
+  of skProc:
+    let pr = ProcRef(
+      procId: s.procId,
+      localCount: s.procLocalCount,
+      resultSlot: s.procResultSlot,
+      params: s.procResolvedType.procParams,
+      retType: s.procResolvedType.procRet,
+      body: s.procBody,
+      savedFrames: (if s.procUsesUp: captureActiveFrames(vm, curClosure)
+                    else: initTable[int, seq[Val]]()))
+    vm.setSlot(s.procIsGlobal, s.procSlot, fp, Val(kind: vkProc, vProc: pr))
+    procRegistry[s.procName] = pr
+
+  of skReturn:
+    if s.retExpr.isNil:
+      return ExecSig(kind: sigReturn, hasRetVal: false)
+    return ExecSig(kind: sigReturn, hasRetVal: true,
+                   val: cloneFor(s.retExpr, vm.callUfcsOrExpr(fp, curClosure, s.retExpr)))
+
+  of skBreak:
+    return ExecSig(kind: sigBreak, label: s.breakLabel)
+
+  of skDefer:
+    discard
+
+  of skBlock:
+    for st in s.blockBody:
+      let sig = vm.execStmt(fp, curClosure, st)
+      if sig.kind == sigBreak and (sig.label.len == 0 or sig.label == s.blockLabel):
+        return ExecSig(kind: sigNone)
+      if sig.kind != sigNone: return sig
+
+  of skContinue:
+    return ExecSig(kind: sigContinue)
+
+

@@ -1,0 +1,514 @@
+proc readPasswordCompat(prompt: string): string =
+  var pw = ""
+  discard readPasswordFromStdin(prompt, pw)
+  pw
+
+# Evaluates a builtin's argument; the receiver (first argument) may not be nil.
+proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
+  result = vm.evalExpr(fp, curClosure, e)
+  if isReceiver and result.kind == vkVoid and name notin ["isNil", "toJson", "toJsonPretty", "toJsonNode"]:
+    rfail("nil dereference: '" & name & "' was called on nil", line)
+
+proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
+  template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
+  try:
+    case name
+    of "readLine":
+      if args.len == 1: stdout.write(av(0).vStr); stdout.flushFile()
+      var lineStr = ""
+      discard stdin.readLine(lineStr)
+      return (true, Val(kind: vkStr, vStr: lineStr))
+    of "readKey":
+      if args.len == 1: stdout.write(av(0).vStr); stdout.flushFile()
+      let ch = if stdin.isatty(): getch() else: stdin.readChar()
+      return (true, Val(kind: vkStr, vStr: $ch))
+    of "readPassword":
+      let prompt = if args.len == 1: av(0).vStr else: ""
+      return (true, Val(kind: vkStr, vStr: readPasswordCompat(prompt)))
+    # ---- Shell-script helpers ----
+    of "sleep":
+      stdout.flushFile()
+      sleep(av(0).vInt)
+      return (true, Val(kind: vkVoid))
+    of "findExe":
+      return (true, Val(kind: vkStr, vStr: findExe(av(0).vStr)))
+    of "fileSize":
+      try:
+        return (true, Val(kind: vkInt, vInt: int(getFileSize(av(0).vStr))))
+      except OSError as oe:
+        rfail("fileSize: " & oe.msg, line)
+    of "fileMtime":
+      try:
+        return (true, Val(kind: vkInt, vInt: int(getLastModificationTime(av(0).vStr).toUnix)))
+      except OSError as oe:
+        rfail("fileMtime: " & oe.msg, line)
+    of "walkDirRec":
+      let root = av(0).vStr
+      if not dirExists(root): rfail("walkDirRec: no such directory '" & root & "'", line)
+      let filter = (if args.len == 2 and av(1).vBool: {pcFile, pcLinkToFile, pcDir}
+                    else: {pcFile, pcLinkToFile})
+      var found: seq[string]
+      for entry in walkDirRec(root, yieldFilter = filter): found.add(entry)
+      found.sort()
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found.mapIt(Val(kind: vkStr, vStr: it)))))
+    of "parseArgs":
+      var argv: seq[string]
+      if args.len >= 1:
+        for x in av(0).vSeq.data: argv.add(x.vStr)
+      else:
+        argv = vm.scriptArgs
+      var valueOpts: seq[string]
+      if args.len == 2:
+        for x in av(1).vSeq.data: valueOpts.add(x.vStr)
+      var optTab = initOrderedTable[Val, Val]()
+      var flagVals: seq[Val]
+      var restVals: seq[Val]
+      var ai = 0
+      var onlyRest = false
+      while ai < argv.len:
+        let a = argv[ai]
+        if onlyRest or a == "-" or not a.startsWith("-"):
+          restVals.add(Val(kind: vkStr, vStr: a))
+        elif a == "--":
+          onlyRest = true
+        else:
+          let isLong = a.startsWith("--")
+          let body = a.strip(leading = true, trailing = false, chars = {'-'})
+          let sepAt = body.find({'=', ':'})
+          if sepAt >= 0:
+            optTab[Val(kind: vkStr, vStr: body[0 ..< sepAt])] = Val(kind: vkStr, vStr: body[sepAt + 1 .. ^1])
+          elif isLong:
+            if body in valueOpts and ai + 1 < argv.len:
+              inc ai
+              optTab[Val(kind: vkStr, vStr: body)] = Val(kind: vkStr, vStr: argv[ai])
+            else:
+              flagVals.add(Val(kind: vkStr, vStr: body))
+          else:
+            for ci in 0 ..< body.len:
+              let ch = $body[ci]
+              if ch in valueOpts and ci == body.len - 1 and ai + 1 < argv.len:
+                inc ai
+                optTab[Val(kind: vkStr, vStr: ch)] = Val(kind: vkStr, vStr: argv[ai])
+              else:
+                flagVals.add(Val(kind: vkStr, vStr: ch))
+        inc ai
+      return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
+        ("opts", Val(kind: vkTable, vTab: TabRef(data: optTab))),
+        ("flags", Val(kind: vkSeq, vSeq: SeqRef(data: flagVals))),
+        ("rest", Val(kind: vkSeq, vSeq: SeqRef(data: restVals)))])))
+    # ---- Reference types ----
+    of "isNil":
+      return (true, Val(kind: vkBool, vBool: av(0).kind == vkVoid))
+    of "newRef":
+      let nv = cloneDeep(av(0))
+      case nv.kind
+      of vkSeq: nv.vSeq.shared = true
+      of vkTable: nv.vTab.shared = true
+      of vkTuple: nv.vTup.shared = true
+      of vkObject: nv.vObj.shared = true
+      else: discard
+      return (true, nv)
+    of "deref":
+      let rv = av(0)
+      if rv.kind == vkVoid: rfail("nil dereference", line)
+      return (true, cloneDeep(rv))
+    # ---- Regex ----
+    of "re":
+      let reFlags = if args.len == 2: av(1).vStr else: ""
+      return (true, Val(kind: vkRegex, vRegex: rxGet(av(0).vStr, reFlags)))
+    of "escapeRe":
+      return (true, Val(kind: vkStr, vStr: rxEscape(av(0).vStr)))
+    of "match", "findBounds", "findAll", "search":
+      let rv = av(1)
+      if rv.kind != vkRegex: return (false, Val(kind: vkVoid))
+      let subject = av(0).vStr
+      let rx = rv.vRegex
+      let startAt = if args.len == 3: av(2).vInt else: 0
+      case name
+      of "match":
+        return (true, Val(kind: vkBool, vBool: rxMatchAt(rx, subject, startAt).len > 0))
+      of "findAll":
+        var found: seq[Val]
+        for c in rxFindAllCaps(rx, subject):
+          found.add(Val(kind: vkStr, vStr: subject[c[0] ..< c[1]]))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found)))
+      of "findBounds":
+        let c = rxSearch(rx, subject, startAt)
+        let first = if c.len > 0: c[0] else: -1
+        let last = if c.len > 0: c[1] - 1 else: -1
+        return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
+          ("first", Val(kind: vkInt, vInt: first)), ("last", Val(kind: vkInt, vInt: last))])))
+      else:
+        let c = rxSearch(rx, subject, startAt)
+        let ok = c.len > 0
+        var groups: seq[Val]
+        var named = initOrderedTable[Val, Val]()
+        if ok:
+          for g in 1 .. rx.ngroups:
+            groups.add(Val(kind: vkStr, vStr: rxGroupText(subject, c, g)))
+          for nm in rx.names:
+            named[Val(kind: vkStr, vStr: nm.name)] = Val(kind: vkStr, vStr: rxGroupText(subject, c, nm.idx))
+        return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
+          ("found", Val(kind: vkBool, vBool: ok)),
+          ("text", Val(kind: vkStr, vStr: (if ok: subject[c[0] ..< c[1]] else: ""))),
+          ("first", Val(kind: vkInt, vInt: (if ok: c[0] else: -1))),
+          ("last", Val(kind: vkInt, vInt: (if ok: c[1] - 1 else: -1))),
+          ("groups", Val(kind: vkSeq, vSeq: SeqRef(data: groups))),
+          ("named", Val(kind: vkTable, vTab: TabRef(data: named)))])))
+    # ---- Process API ----
+    of "startProcess":
+      var pargs: seq[string]
+      if args.len >= 2:
+        for x in av(1).vSeq.data: pargs.add(x.vStr)
+      let cwd = if args.len >= 3: av(2).vStr else: ""
+      let merge = if args.len == 4: av(3).vBool else: false
+      return (true, Val(kind: vkProcess, vHandle: phStart(av(0).vStr, pargs, cwd, merge)))
+    of "startShell":
+      let (shExe, shArgs) = shArgv(av(0).vStr)
+      return (true, Val(kind: vkProcess, vHandle: phStart(shExe, shArgs, "", false)))
+    of "running", "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll",
+       "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close":
+      let pv = av(0)
+      if pv.kind != vkProcess: return (false, Val(kind: vkVoid))
+      let h = pv.vHandle
+      if h.isNil: rfail("Process was never started", line)
+      case name
+      of "running":
+        return (true, Val(kind: vkBool, vBool: phRunning(h)))
+      of "wait":
+        let timeoutMs = if args.len == 2: av(1).vInt else: -1
+        return (true, Val(kind: vkInt, vInt: phWait(h, timeoutMs)))
+      of "exitCode":
+        discard phRunning(h)
+        return (true, Val(kind: vkInt, vInt: h.exitCode))
+      of "pid":
+        return (true, Val(kind: vkInt, vInt: h.p.processID))
+      of "readStdout":
+        return (true, Val(kind: vkStr, vStr: phTakeOut(h)))
+      of "readStderr":
+        return (true, Val(kind: vkStr, vStr: phTakeErr(h)))
+      of "readStdoutAll":
+        return (true, Val(kind: vkStr, vStr: phReadAllOut(h)))
+      of "readStderrAll":
+        return (true, Val(kind: vkStr, vStr: phReadAllErr(h)))
+      of "writeStdin":
+        h.p.inputStream.write(av(1).vStr)
+        h.p.inputStream.flush()
+        return (true, Val(kind: vkVoid))
+      of "closeStdin":
+        h.p.inputStream.close()
+        return (true, Val(kind: vkVoid))
+      of "kill":
+        h.p.kill()
+        return (true, Val(kind: vkVoid))
+      of "terminate":
+        h.p.terminate()
+        return (true, Val(kind: vkVoid))
+      else:
+        h.p.close()
+        return (true, Val(kind: vkVoid))
+    of "sh":
+      return (true, Val(kind: vkInt, vInt: runShellExitCode(av(0).vStr)))
+    of "shOut":
+      return (true, Val(kind: vkStr, vStr: runShellOutput(av(0).vStr)))
+    of "shExec":
+      let (o, c) = runShellBoth(av(0).vStr)
+      return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
+        ("output", Val(kind: vkStr, vStr: o)), ("code", Val(kind: vkInt, vInt: c))])))
+    of "quoteShell": return (true, Val(kind: vkStr, vStr: quoteShell(av(0).vStr)))
+    of "expandTilde": return (true, Val(kind: vkStr, vStr: expandTilde(av(0).vStr)))
+    of "absolutePath": return (true, Val(kind: vkStr, vStr: absolutePath(av(0).vStr)))
+    of "parentDir": return (true, Val(kind: vkStr, vStr: parentDir(av(0).vStr)))
+    of "extractFilename": return (true, Val(kind: vkStr, vStr: extractFilename(av(0).vStr)))
+    of "joinPath": return (true, Val(kind: vkStr, vStr: av(0).vStr / av(1).vStr))
+    of "splitFile":
+      let (d, n, e) = splitFile(av(0).vStr)
+      return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
+        ("dir", Val(kind: vkStr, vStr: d)),
+        ("name", Val(kind: vkStr, vStr: n)),
+        ("ext", Val(kind: vkStr, vStr: e))])))
+    of "readFile": return (true, Val(kind: vkStr, vStr: readFile(av(0).vStr)))
+    of "writeFile": writeFile(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
+    of "appendFile":
+      let f = open(av(0).vStr, fmAppend)
+      try: f.write(av(1).vStr)
+      finally: f.close()
+      return (true, Val(kind: vkVoid))
+    of "readLines":
+      var ls: seq[Val]
+      for ln in lines(av(0).vStr): ls.add(Val(kind: vkStr, vStr: ln))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: ls)))
+    of "writeLines":
+      let content = av(1).vSeq.data.mapIt(it.vStr).join("\n") & "\n"
+      writeFile(av(0).vStr, content)
+      return (true, Val(kind: vkVoid))
+    of "copyFile": copyFile(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
+    of "moveFile": moveFile(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
+    of "removeFile": removeFile(av(0).vStr); return (true, Val(kind: vkVoid))
+    of "createDir": createDir(av(0).vStr); return (true, Val(kind: vkVoid))
+    of "removeDir": removeDir(av(0).vStr); return (true, Val(kind: vkVoid))
+    of "fileExists": return (true, Val(kind: vkBool, vBool: fileExists(av(0).vStr)))
+    of "dirExists": return (true, Val(kind: vkBool, vBool: dirExists(av(0).vStr)))
+    of "listFiles":
+      let dir = if args.len == 1: av(0).vStr else: "."
+      var fs: seq[Val]
+      for kind, path in walkDir(dir):
+        if kind in {pcFile, pcLinkToFile}: fs.add(Val(kind: vkStr, vStr: path))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
+    of "listDir":
+      let dir = if args.len == 1: av(0).vStr else: "."
+      var entries: seq[Val]
+      for kind, path in walkDir(dir):
+        let ks = case kind
+          of pcFile: "file"
+          of pcDir: "dir"
+          else: "symlink"
+        entries.add(Val(kind: vkTuple, vTup: TupRef(fields: @[
+          ("kind", Val(kind: vkStr, vStr: ks)), ("path", Val(kind: vkStr, vStr: path))])))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: entries)))
+    of "walkFiles":
+      var fs: seq[Val]
+      for p in walkFiles(av(0).vStr): fs.add(Val(kind: vkStr, vStr: p))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
+    of "getEnv":
+      let def = if args.len == 2: av(1).vStr else: ""
+      return (true, Val(kind: vkStr, vStr: getEnv(av(0).vStr, def)))
+    of "putEnv": putEnv(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
+    of "getCurrentDir": return (true, Val(kind: vkStr, vStr: getCurrentDir()))
+    of "setCurrentDir": setCurrentDir(av(0).vStr); return (true, Val(kind: vkVoid))
+    of "args":
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it)))))
+    of "quit":
+      quit(if args.len == 1: av(0).vInt else: 0)
+    # JSON
+    of "toJson":
+      let jn = valToJsonNode(av(0))
+      let prettyFlag = args.len == 2 and av(1).vBool
+      return (true, Val(kind: vkStr, vStr: if prettyFlag: jn.pretty() else: $jn))
+    of "toJsonPretty":
+      return (true, Val(kind: vkStr, vStr: valToJsonNode(av(0)).pretty()))
+    of "parseJson":
+      try: return (true, Val(kind: vkJson, vJson: parseJson(av(0).vStr)))
+      except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, line)
+    of "toJsonNode":
+      return (true, Val(kind: vkJson, vJson: valToJsonNode(av(0))))
+    of "getStr":
+      let def = if args.len == 2: av(1).vStr else: ""
+      return (true, Val(kind: vkStr, vStr: av(0).vJson.getStr(def)))
+    of "getInt":
+      let def = if args.len == 2: av(1).vInt else: 0
+      return (true, Val(kind: vkInt, vInt: av(0).vJson.getInt(def)))
+    of "getFloat":
+      let def = if args.len == 2: av(1).vFloat else: 0.0
+      return (true, Val(kind: vkFloat, vFloat: av(0).vJson.getFloat(def)))
+    of "getBool":
+      let def = if args.len == 2: av(1).vBool else: false
+      return (true, Val(kind: vkBool, vBool: av(0).vJson.getBool(def)))
+    # Conversions
+    of "len":
+      let v = av(0)
+      let n = case v.kind
+        of vkStr: v.vStr.len
+        of vkSeq: v.vSeq.data.len
+        of vkTable: v.vTab.data.len
+        of vkTuple: v.vTup.fields.len
+        of vkJson: v.vJson.len
+        else: 0
+      return (true, Val(kind: vkInt, vInt: n))
+    of "ord":
+      let v = av(0)
+      let n = case v.kind
+        of vkEnum: v.vEnumOrd
+        of vkInt: v.vInt
+        of vkBool: ord(v.vBool)
+        of vkStr:
+          if v.vStr.len == 0: rfail("'ord' called on empty string", line)
+          ord(v.vStr[0])
+        else: 0
+      return (true, Val(kind: vkInt, vInt: n))
+    of "chr":
+      let code = av(0).vInt
+      if code < 0 or code > 255: rfail("'chr' out of range 0..255", line)
+      return (true, Val(kind: vkStr, vStr: $chr(code)))
+    of "int", "parseInt":
+      let v = av(0)
+      case v.kind
+      of vkInt: return (true, v)
+      of vkFloat: return (true, Val(kind: vkInt, vInt: int(v.vFloat)))
+      of vkBool: return (true, Val(kind: vkInt, vInt: ord(v.vBool)))
+      of vkStr:
+        try: return (true, Val(kind: vkInt, vInt: parseInt(v.vStr.strip())))
+        except ValueError: rfail("Cannot parse int from '" & v.vStr & "'", line)
+      else: return (true, Val(kind: vkInt, vInt: 0))
+    of "float", "parseFloat":
+      let v = av(0)
+      case v.kind
+      of vkFloat: return (true, v)
+      of vkInt: return (true, Val(kind: vkFloat, vFloat: float(v.vInt)))
+      of vkStr:
+        try: return (true, Val(kind: vkFloat, vFloat: parseFloat(v.vStr.strip())))
+        except ValueError: rfail("Cannot parse float from '" & v.vStr & "'", line)
+      else: return (true, Val(kind: vkFloat, vFloat: 0.0))
+    of "bool", "parseBool":
+      let v = av(0)
+      case v.kind
+      of vkBool: return (true, v)
+      of vkInt: return (true, Val(kind: vkBool, vBool: v.vInt != 0))
+      of vkStr:
+        try: return (true, Val(kind: vkBool, vBool: parseBool(v.vStr.strip())))
+        except ValueError: rfail("Cannot parse bool from '" & v.vStr & "'", line)
+      else: return (true, Val(kind: vkBool, vBool: false))
+    # strutils
+    of "strip": return (true, Val(kind: vkStr, vStr: av(0).vStr.strip()))
+    of "toLower", "toLowerAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toLowerAscii()))
+    of "toUpper", "toUpperAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toUpperAscii()))
+    of "isEmptyOrWhitespace": return (true, Val(kind: vkBool, vBool: av(0).vStr.isEmptyOrWhitespace()))
+    of "splitLines":
+      let s = av(0).vStr
+      let parts = if s.len == 0: newSeq[string]() else: s.splitLines()
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: parts.mapIt(Val(kind: vkStr, vStr: it)))))
+    of "splitWhitespace":
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: av(0).vStr.splitWhitespace().mapIt(Val(kind: vkStr, vStr: it)))))
+    of "split":
+      let s = av(0).vStr
+      var parts: seq[string]
+      if args.len == 2:
+        let sepV = av(1)
+        if sepV.kind == vkRegex: parts = rxSplit(sepV.vRegex, s)
+        elif sepV.vStr.len == 0: parts = s.splitWhitespace()
+        else: parts = s.split(sepV.vStr)
+      else:
+        parts = s.splitWhitespace()
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: parts.mapIt(Val(kind: vkStr, vStr: it)))))
+    of "join":
+      let sep = if args.len == 2: av(1).vStr else: ""
+      return (true, Val(kind: vkStr, vStr: av(0).vSeq.data.mapIt(it.vStr).join(sep)))
+    of "replace":
+      let patV = av(1)
+      if patV.kind == vkRegex:
+        return (true, Val(kind: vkStr, vStr: rxReplace(patV.vRegex, av(0).vStr, av(2).vStr)))
+      return (true, Val(kind: vkStr, vStr: av(0).vStr.replace(patV.vStr, av(2).vStr)))
+    of "startsWith":
+      let a = av(0).vStr; let b = av(1)
+      if b.kind == vkRegex: return (true, Val(kind: vkBool, vBool: rxMatchAt(b.vRegex, a, 0).len > 0))
+      return (true, Val(kind: vkBool, vBool: a.startsWith(b.vStr)))
+    of "endsWith":
+      let a = av(0).vStr; let b = av(1)
+      if b.kind == vkRegex: return (true, Val(kind: vkBool, vBool: rxEndsWith(b.vRegex, a)))
+      return (true, Val(kind: vkBool, vBool: a.endsWith(b.vStr)))
+    of "repeat": return (true, Val(kind: vkStr, vStr: av(0).vStr.repeat(max(0, av(1).vInt))))
+    of "find":
+      let a = av(0); let b = av(1)
+      if a.kind == vkStr and b.kind == vkRegex:
+        let startAt = if args.len == 3: av(2).vInt else: 0
+        let fcaps = rxSearch(b.vRegex, a.vStr, startAt)
+        return (true, Val(kind: vkInt, vInt: (if fcaps.len > 0: fcaps[0] else: -1)))
+      if a.kind == vkStr: return (true, Val(kind: vkInt, vInt: a.vStr.find(b.vStr)))
+      for i, x in a.vSeq.data:
+        if x == b: return (true, Val(kind: vkInt, vInt: i))
+      return (true, Val(kind: vkInt, vInt: -1))
+    of "contains":
+      let a = av(0); let b = av(1)
+      if a.kind == vkStr and b.kind == vkRegex:
+        return (true, Val(kind: vkBool, vBool: rxSearch(b.vRegex, a.vStr, 0).len > 0))
+      if a.kind == vkStr: return (true, Val(kind: vkBool, vBool: b.vStr in a.vStr))
+      return (true, Val(kind: vkBool, vBool: b in a.vSeq.data))
+    of "count":
+      let a = av(0); let b = av(1)
+      if a.kind == vkStr and b.kind == vkRegex:
+        return (true, Val(kind: vkInt, vInt: rxFindAllCaps(b.vRegex, a.vStr).len))
+      if a.kind == vkStr: return (true, Val(kind: vkInt, vInt: a.vStr.count(b.vStr)))
+      var c = 0
+      for x in a.vSeq.data:
+        if x == b: inc c
+      return (true, Val(kind: vkInt, vInt: c))
+    # seq & sequtils
+    of "add":
+      let s = av(0); let item = cloneFor(args[1], av(1))
+      if s.kind == vkJson: s.vJson.add(item.vJson)
+      else: s.vSeq.data.add(item)
+      return (true, Val(kind: vkVoid))
+    of "pop":
+      let s = av(0)
+      if s.vSeq.data.len == 0: rfail("'pop' on empty seq", line)
+      return (true, s.vSeq.data.pop())
+    of "delete":
+      let s = av(0); let idx = av(1).vInt
+      if idx < 0 or idx >= s.vSeq.data.len: rfail("'delete' index out of bounds", line)
+      s.vSeq.data.delete(idx)
+      return (true, Val(kind: vkVoid))
+    of "deduplicate":
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data.deduplicate()))))
+    of "reversed":
+      var cp = av(0).vSeq.data
+      for i in 0 ..< cp.len div 2: swap(cp[i], cp[cp.len - 1 - i])
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(cp))))
+    of "concat":
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data & av(1).vSeq.data))))
+    of "zip":
+      let a = av(0).vSeq.data; let b = av(1).vSeq.data
+      let n = min(a.len, b.len)
+      var res = newSeqOfCap[Val](n)
+      for i in 0 ..< n:
+        res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("a", cloneValueSemantics(a[i])), ("b", cloneValueSemantics(b[i]))])))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+    of "map":
+      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      var res = newSeqOfCap[Val](xs.len)
+      for x in xs: res.add(vm.callProcVals(fn, @[x]))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+    of "filter":
+      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      var res: seq[Val]
+      for x in xs:
+        if vm.callProcVals(fn, @[x]).vBool: res.add(cloneValueSemantics(x))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+    of "any":
+      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      for x in xs:
+        if vm.callProcVals(fn, @[x]).vBool: return (true, Val(kind: vkBool, vBool: true))
+      return (true, Val(kind: vkBool, vBool: false))
+    of "all":
+      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      for x in xs:
+        if not vm.callProcVals(fn, @[x]).vBool: return (true, Val(kind: vkBool, vBool: false))
+      return (true, Val(kind: vkBool, vBool: true))
+    of "foldl":
+      let xs = av(0).vSeq.data; var acc = av(1); let fn = av(2).vProc
+      for x in xs: acc = vm.callProcVals(fn, @[acc, x])
+      return (true, acc)
+    # Table & JsonNode
+    of "hasKey":
+      let t = av(0); let k = av(1)
+      if t.kind == vkJson: return (true, Val(kind: vkBool, vBool: t.vJson.kind == JObject and t.vJson.hasKey(k.vStr)))
+      return (true, Val(kind: vkBool, vBool: t.vTab.data.hasKey(k)))
+    of "getOrDefault":
+      let t = av(0); let k = av(1); let def = av(2)
+      return (true, cloneValueSemantics(if t.vTab.data.hasKey(k): t.vTab.data[k] else: def))
+    of "del":
+      let t = av(0); let k = av(1)
+      if t.kind == vkJson: t.vJson.delete(k.vStr)
+      else: t.vTab.data.del(k)
+      return (true, Val(kind: vkVoid))
+    of "clear":
+      av(0).vTab.data.clear()
+      return (true, Val(kind: vkVoid))
+    of "keys":
+      let t = av(0)
+      var ks: seq[Val]
+      if t.kind == vkJson:
+        for k, _ in t.vJson.pairs: ks.add(Val(kind: vkStr, vStr: k))
+      else:
+        for k in t.vTab.data.keys: ks.add(k)
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: ks)))
+    of "values":
+      var vs: seq[Val]
+      for v in av(0).vTab.data.values: vs.add(cloneValueSemantics(v))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vs)))
+    else:
+      return (false, Val(kind: vkVoid))
+  except IOError as ioe:
+    rfail(ioe.msg, line)
+  except OSError as ose:
+    rfail(ose.msg, line)
+

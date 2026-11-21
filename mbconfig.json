@@ -1,0 +1,14 @@
+
+{
+"include":[],
+"exclude":[
+  "./mbconfig.json",
+  "./buildNash.nsh.bak",
+  "./mergeCode.nash",
+  "./nash",
+  "./patcher.py",
+  "./runner.nash",
+  "./test_all.nsh",
+  "./result.txt"
+]
+}

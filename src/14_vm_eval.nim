@@ -1,0 +1,399 @@
+# ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
+proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val)
+
+# Runs `stmts`; when the last one is an expression (or a nested `try`) its value
+# is returned together with the control-flow signal (if any).
+proc execTailValue(vm: VM, fp: int, curClosure: ProcRef, stmts: seq[Stmt]): (ExecSig, Val) =
+  for i in 0 ..< stmts.len:
+    let st = stmts[i]
+    if i == stmts.len - 1:
+      if st.kind == skExpr:
+        return (ExecSig(kind: sigNone), vm.evalExpr(fp, curClosure, st.exprStmt))
+      if st.kind == skTry:
+        return vm.execTryValue(fp, curClosure, st)
+    let sig = vm.execStmt(fp, curClosure, st)
+    if sig.kind != sigNone: return (sig, Val(kind: vkVoid))
+  (ExecSig(kind: sigNone), Val(kind: vkVoid))
+
+proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val) =
+  var outSig = ExecSig(kind: sigNone)
+  var outVal = Val(kind: vkVoid)
+  try:
+    try:
+      let r = vm.execTailValue(fp, curClosure, s.tryBody)
+      outSig = r[0]
+      outVal = r[1]
+    except CatchableError as ex:
+      if not s.hasExcept: raise
+      if s.excVar.len > 0:
+        vm.setSlot(s.excIsGlobal, s.excSlot, fp, Val(kind: vkStr, vStr: ex.msg))
+      let r = vm.execTailValue(fp, curClosure, s.exceptBody)
+      outSig = r[0]
+      outVal = r[1]
+  finally:
+    for st in s.finallyBody:
+      let sig = vm.execStmt(fp, curClosure, st)
+      if sig.kind != sigNone:
+        outSig = sig
+        break
+  (outSig, outVal)
+
+proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
+  case e.kind
+  of ekInt: Val(kind: vkInt, vInt: e.intVal)
+  of ekFloat: Val(kind: vkFloat, vFloat: e.floatVal)
+  of ekBool: Val(kind: vkBool, vBool: e.boolVal)
+  of ekStr: Val(kind: vkStr, vStr: e.strVal)
+  of ekIdent:
+    case e.vaKind
+    of vaLocal: vm.regs[fp + e.vaSlot]
+    of vaGlobal: vm.globals[e.vaSlot]
+    of vaEnumConst: Val(kind: vkEnum, vEnumOrd: e.vaSlot, vEnumType: e.vaEnumType)
+    of vaOuterLocal:
+      for i in countdown(vm.frames.len - 1, 0):
+        if vm.frames[i].procId == e.vaOwnerProc:
+          return vm.regs[vm.frames[i].fp + e.vaSlot]
+      if curClosure.isNil or e.vaOwnerProc notin curClosure.savedFrames:
+        rfail("Captured variable '" & e.identName & "' is no longer available", e.line)
+      curClosure.savedFrames[e.vaOwnerProc][e.vaSlot]
+    of vaUnresolved: rfail("Unresolved symbol '" & e.identName & "'", e.line)
+  of ekShell:
+    var cmd = ""
+    for p in e.shParts: cmd.add(valToStr(vm.evalExpr(fp, curClosure, p)))
+    case e.shMode
+    of smExitCode: Val(kind: vkInt, vInt: runShellExitCode(cmd))
+    of smOutput: Val(kind: vkStr, vStr: runShellOutput(cmd))
+    of smBoth:
+      let (o, c) = runShellBoth(cmd)
+      Val(kind: vkTuple, vTup: TupRef(fields: @[
+        ("output", Val(kind: vkStr, vStr: o)), ("code", Val(kind: vkInt, vInt: c))]))
+  of ekFromJson:
+    let raw = vm.evalExpr(fp, curClosure, e.fjExpr).vStr
+    var jn: JsonNode
+    try: jn = parseJson(raw)
+    except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, e.line)
+    jsonNodeToTypedVal(jn, e.fjTargetType, e.line)
+  of ekIfExpr:
+    if vm.evalExpr(fp, curClosure, e.ifeCond).vBool: vm.evalExpr(fp, curClosure, e.ifeThen)
+    else: vm.evalExpr(fp, curClosure, e.ifeElse)
+  of ekUnary:
+    let v = vm.evalExpr(fp, curClosure, e.unExpr)
+    case e.unOp
+    of "not": Val(kind: vkBool, vBool: not v.vBool)
+    of "-":
+      if v.kind == vkInt: Val(kind: vkInt, vInt: -v.vInt)
+      else: Val(kind: vkFloat, vFloat: -v.vFloat)
+    of "$": Val(kind: vkStr, vStr: valToStr(v))
+    else: Val(kind: vkVoid)
+  of ekBinary:
+    case e.fastOp
+    of fboAddInt:
+      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt + vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboSubInt:
+      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt - vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboMulInt:
+      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt * vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboDivInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      if r == 0: rfail("Integer division by zero", e.line)
+      return Val(kind: vkInt, vInt: l div r)
+    of fboModInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      if r == 0: rfail("Modulo by zero", e.line)
+      return Val(kind: vkInt, vInt: l mod r)
+    of fboAddFloat:
+      return Val(kind: vkFloat, vFloat: vm.evalExpr(fp, curClosure, e.binLeft).vFloat + vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboSubFloat:
+      return Val(kind: vkFloat, vFloat: vm.evalExpr(fp, curClosure, e.binLeft).vFloat - vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboMulFloat:
+      return Val(kind: vkFloat, vFloat: vm.evalExpr(fp, curClosure, e.binLeft).vFloat * vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboDivFloat:
+      let lv = vm.evalExpr(fp, curClosure, e.binLeft)
+      let rv = vm.evalExpr(fp, curClosure, e.binRight)
+      let lf = if lv.kind == vkInt: float(lv.vInt) else: lv.vFloat
+      let rf = if rv.kind == vkInt: float(rv.vInt) else: rv.vFloat
+      if rf == 0.0: rfail("Division by zero", e.line)
+      return Val(kind: vkFloat, vFloat: lf / rf)
+    of fboEqInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt == vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboNeInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt != vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboLtInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt < vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboLeInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt <= vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboGtInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt > vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboGeInt:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt >= vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboLtFloat:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vFloat < vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboLeFloat:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vFloat <= vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboGtFloat:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vFloat > vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboGeFloat:
+      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vFloat >= vm.evalExpr(fp, curClosure, e.binRight).vFloat)
+    of fboConcatStr:
+      return Val(kind: vkStr, vStr: vm.evalExpr(fp, curClosure, e.binLeft).vStr &
+                                    vm.evalExpr(fp, curClosure, e.binRight).vStr)
+    of fboConcatSeq:
+      return Val(kind: vkSeq, vSeq: SeqRef(
+        data: cloneElems(vm.evalExpr(fp, curClosure, e.binLeft).vSeq.data &
+                         vm.evalExpr(fp, curClosure, e.binRight).vSeq.data)))
+    of fboJoinPath:
+      return Val(kind: vkStr, vStr: vm.evalExpr(fp, curClosure, e.binLeft).vStr /
+                                    vm.evalExpr(fp, curClosure, e.binRight).vStr)
+    of fboAnd:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft)
+      if not l.vBool: return l
+      return vm.evalExpr(fp, curClosure, e.binRight)
+    of fboOr:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft)
+      if l.vBool: return l
+      return vm.evalExpr(fp, curClosure, e.binRight)
+    of fboGeneric:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft)
+      let r = vm.evalExpr(fp, curClosure, e.binRight)
+      case e.binOp
+      of "..", "..<":
+        let hi = if e.binOp == "..": r.vInt else: r.vInt - 1
+        var xs = newSeqOfCap[Val](max(0, hi - l.vInt + 1))
+        for n in l.vInt .. hi: xs.add(Val(kind: vkInt, vInt: n))
+        return Val(kind: vkSeq, vSeq: SeqRef(data: xs))
+      of "==": return Val(kind: vkBool, vBool: l == r)
+      of "!=": return Val(kind: vkBool, vBool: l != r)
+      of "<":
+        let b = case l.kind
+          of vkStr: l.vStr < r.vStr
+          of vkEnum: l.vEnumOrd < r.vEnumOrd
+          of vkInt: l.vInt < r.vInt
+          of vkFloat: l.vFloat < r.vFloat
+          else: false
+        return Val(kind: vkBool, vBool: b)
+      of "<=":
+        let b = case l.kind
+          of vkStr: l.vStr <= r.vStr
+          of vkEnum: l.vEnumOrd <= r.vEnumOrd
+          of vkInt: l.vInt <= r.vInt
+          of vkFloat: l.vFloat <= r.vFloat
+          else: false
+        return Val(kind: vkBool, vBool: b)
+      of ">":
+        let b = case l.kind
+          of vkStr: l.vStr > r.vStr
+          of vkEnum: l.vEnumOrd > r.vEnumOrd
+          of vkInt: l.vInt > r.vInt
+          of vkFloat: l.vFloat > r.vFloat
+          else: false
+        return Val(kind: vkBool, vBool: b)
+      of ">=":
+        let b = case l.kind
+          of vkStr: l.vStr >= r.vStr
+          of vkEnum: l.vEnumOrd >= r.vEnumOrd
+          of vkInt: l.vInt >= r.vInt
+          of vkFloat: l.vFloat >= r.vFloat
+          else: false
+        return Val(kind: vkBool, vBool: b)
+      of "in", "notin":
+        let found = case r.kind
+          of vkSeq: l in r.vSeq.data
+          of vkTable: r.vTab.data.hasKey(l)
+          of vkJson: r.vJson.kind == JObject and r.vJson.hasKey(l.vStr)
+          of vkStr: l.vStr in r.vStr
+          else: false
+        return Val(kind: vkBool, vBool: if e.binOp == "in": found else: not found)
+      else:
+        return Val(kind: vkVoid)
+
+  of ekSeqLit:
+    var xs = newSeqOfCap[Val](e.seqItems.len)
+    for it in e.seqItems: xs.add(cloneFor(it, vm.evalExpr(fp, curClosure, it)))
+    Val(kind: vkSeq, vSeq: SeqRef(data: xs))
+
+  of ekTableLit:
+    var tab = initOrderedTable[Val, Val]()
+    for p in e.tabPairs:
+      tab[vm.evalExpr(fp, curClosure, p.k)] = cloneFor(p.v, vm.evalExpr(fp, curClosure, p.v))
+    Val(kind: vkTable, vTab: TabRef(data: tab))
+
+  of ekTupleLit:
+    var fs = newSeqOfCap[tuple[name: string, val: Val]](e.tupItems.len)
+    for it in e.tupItems:
+      fs.add((it.name, cloneFor(it.val, vm.evalExpr(fp, curClosure, it.val))))
+    Val(kind: vkTuple, vTup: TupRef(fields: fs))
+
+  of ekIndex:
+    let t = vm.evalExpr(fp, curClosure, e.idxTarget)
+    let k = vm.evalExpr(fp, curClosure, e.idxExpr)
+    if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line)
+    case t.kind
+    of vkSeq:
+      let idx = if e.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
+      if idx < 0 or idx >= t.vSeq.data.len:
+        rfail("Seq index " & $idx & " out of bounds (len=" & $t.vSeq.data.len & ")", e.line)
+      t.vSeq.data[idx]
+    of vkStr:
+      let idx = if e.idxFromBack: t.vStr.len - k.vInt else: k.vInt
+      if idx < 0 or idx >= t.vStr.len:
+        rfail("String index " & $idx & " out of bounds", e.line)
+      Val(kind: vkStr, vStr: $t.vStr[idx])
+    of vkTable:
+      if not t.vTab.data.hasKey(k):
+        rfail("Key '" & valToStr(k) & "' not found in Table", e.line)
+      t.vTab.data[k]
+    of vkJson:
+      if k.kind == vkStr:
+        if t.vJson.kind != JObject or not t.vJson.hasKey(k.vStr):
+          rfail("JSON key '" & k.vStr & "' not found", e.line)
+        Val(kind: vkJson, vJson: t.vJson[k.vStr])
+      else:
+        if t.vJson.kind != JArray or k.vInt < 0 or k.vInt >= t.vJson.len:
+          rfail("JSON array index " & $k.vInt & " out of bounds", e.line)
+        Val(kind: vkJson, vJson: t.vJson[k.vInt])
+    of vkTuple:
+      t.vTup.fields[k.vInt].val
+    else:
+      Val(kind: vkVoid)
+
+  of ekSlice:
+    let t = vm.evalExpr(fp, curClosure, e.slTarget)
+    let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
+    let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
+    let totalLen = if t.kind == vkStr: t.vStr.len else: t.vSeq.data.len
+    let lo = max(0, if e.slStartBack: totalLen - sRaw else: sRaw)
+    var hi = if e.slEndBack: totalLen - eRaw else: eRaw
+    if e.slExcl: dec hi
+    hi = min(totalLen - 1, hi)
+    if t.kind == vkStr:
+      if lo > hi or totalLen == 0: Val(kind: vkStr, vStr: "")
+      else: Val(kind: vkStr, vStr: t.vStr[lo .. hi])
+    else:
+      if lo > hi or totalLen == 0: Val(kind: vkSeq, vSeq: SeqRef(data: @[]))
+      else: Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(t.vSeq.data[lo .. hi])))
+
+  of ekDot:
+    if e.dotTarget.kind == ekIdent and e.dotTarget.identName in vm.types:
+      let et = vm.types[e.dotTarget.identName]
+      if et.kind == tkEnum:
+        return Val(kind: vkEnum, vEnumOrd: et.enumMembers.find(e.dotField), vEnumType: et)
+    let t = vm.evalExpr(fp, curClosure, e.dotTarget)
+    if t.kind == vkVoid:
+      rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line)
+    if e.dotField == "len" and t.kind in {vkSeq, vkStr, vkTable, vkTuple, vkJson}:
+      let n = case t.kind
+        of vkSeq: t.vSeq.data.len
+        of vkStr: t.vStr.len
+        of vkTable: t.vTab.data.len
+        of vkTuple: t.vTup.fields.len
+        of vkJson: t.vJson.len
+        else: 0
+      return Val(kind: vkInt, vInt: n)
+    case t.kind
+    of vkTuple:
+      for f in t.vTup.fields:
+        if f.name == e.dotField: return f.val
+      Val(kind: vkVoid)
+    of vkObject:
+      let ot = t.vObj.typ
+      if ot.discName.len > 0 and e.dotField != ot.discName:
+        let activeTag = discTagOf(t.vObj.fields[ot.discName])
+        for fd in ot.objFields:
+          if fd.name == e.dotField and not isStaticFieldActive(ot, activeTag, fd):
+            rfail("Cannot access inactive variant field '" & e.dotField &
+                  "' when '" & ot.discName & "' is '" & activeTag & "'", e.line)
+      t.vObj.fields[e.dotField]
+    else:
+      Val(kind: vkVoid)
+
+  of ekNil:
+    Val(kind: vkVoid)
+
+  of ekBlock:
+    let blkLen = e.blkBody.len
+    for bi in 0 ..< blkLen:
+      let bst = e.blkBody[bi]
+      if bi == blkLen - 1 and bst.kind == skExpr:
+        return vm.evalExpr(fp, curClosure, bst.exprStmt)
+      if bi == blkLen - 1 and bst.kind == skTry:
+        let tr = vm.execTryValue(fp, curClosure, bst)   # `try` as the value of the block
+        if tr[0].kind == sigBreak and (tr[0].label.len == 0 or tr[0].label == e.blkLabel):
+          return defaultVal(e.typ)
+        if tr[0].kind != sigNone:
+          rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
+        return tr[1]
+      let bsig = vm.execStmt(fp, curClosure, bst)
+      if bsig.kind == sigBreak and (bsig.label.len == 0 or bsig.label == e.blkLabel):
+        return defaultVal(e.typ)      # `break` inside a block expression yields the type's default value
+      if bsig.kind != sigNone:
+        rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
+    Val(kind: vkVoid)
+
+  of ekLambda:
+    Val(kind: vkProc, vProc: ProcRef(
+      procId: e.lamProcId,
+      localCount: e.lamLocalCount,
+      resultSlot: e.lamResultSlot,
+      params: e.typ.procParams,
+      retType: e.typ.procRet,
+      body: e.lamBody,
+      savedFrames: (if e.lamUsesUp: captureActiveFrames(vm, curClosure) else: initTable[int, seq[Val]]())
+    ))
+
+  of ekCall:
+    if e.callTarget.kind == ekIdent and e.callTarget.identName in vm.types:
+      let ot = vm.types[e.callTarget.identName]
+      if ot.kind == tkObject:
+        var provided = initOrderedTable[string, Val]()
+        for na in e.callNamed:
+          provided[na.name] = cloneFor(na.val, vm.evalExpr(fp, curClosure, na.val))
+        var activeTag = ""
+        if ot.discName.len > 0:
+          let dv = if ot.discName in provided: provided[ot.discName] else: defaultVal(ot.discType)
+          provided[ot.discName] = dv
+          activeTag = discTagOf(dv)
+        var objTab = initOrderedTable[string, Val]()
+        for fd in ot.objFields:
+          if isStaticFieldActive(ot, activeTag, fd):
+            objTab[fd.name] = if fd.name in provided: provided[fd.name] else: defaultVal(fd.typ)
+          elif fd.name in provided:
+            rfail("Cannot initialize inactive variant field '" & fd.name &
+                  "' when '" & ot.discName & "' is '" & activeTag & "'", e.line)
+        return Val(kind: vkObject, vObj: ObjRef(typ: ot, fields: objTab))
+
+    if e.callTarget.kind == ekDot:
+      let recv = e.callTarget.dotTarget
+      let mname = e.callTarget.dotField
+      let recvT = recv.typ
+      var isFieldProc = false
+      if not recvT.isNil:
+        if recvT.kind == tkObject:
+          for fd in recvT.objFields:
+            if fd.name == mname and fd.typ.kind == tkProc: isFieldProc = true
+        elif recvT.kind == tkTuple:
+          for fd in recvT.tupFields:
+            if fd.name == mname and fd.typ.kind == tkProc: isFieldProc = true
+      if isFieldProc:
+        let fnVal = vm.evalExpr(fp, curClosure, e.callTarget)
+        return vm.callProc(fp, curClosure, fnVal.vProc, e.callArgs, e.line)
+      let ufcsArgs = @[recv] & e.callArgs
+      if not e.callUser:
+        let (isB, bv) = vm.evalBuiltin(fp, curClosure, mname, ufcsArgs, e.line)
+        if isB: return bv
+      if mname in procRegistry:
+        return vm.callProc(fp, curClosure, procRegistry[mname], ufcsArgs, e.line)
+      rfail("UFCS proc '" & mname & "' resolution failed", e.line)
+
+    if e.callTarget.kind == ekIdent and not e.callUser:
+      let (isB, bv) = vm.evalBuiltin(fp, curClosure, e.callTarget.identName, e.callArgs, e.line)
+      if isB: return bv
+
+    let fnVal = vm.evalExpr(fp, curClosure, e.callTarget)
+    vm.callProc(fp, curClosure, fnVal.vProc, e.callArgs, e.line)
+
+# UFCS entry point kept for statement-level callers (delegates to evalExpr so object proc fields win)
+proc callUfcsOrExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val {.inline.} =
+  vm.evalExpr(fp, curClosure, e)
+

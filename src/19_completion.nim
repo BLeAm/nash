@@ -1,0 +1,162 @@
+# ==============================================================================
+# 8d. Context-Aware Autocompletion & Ghost Autosuggestions
+# ==============================================================================
+const
+  StrMethods = ["len", "strip", "toLower", "toLowerAscii", "toUpper", "toUpperAscii",
+                "isEmptyOrWhitespace", "splitLines", "splitWhitespace", "split", "join",
+                "replace", "startsWith", "endsWith", "find", "repeat", "contains", "count",
+                "match", "search", "findAll", "findBounds", "escapeRe", "parseInt", "parseFloat",
+                "parseBool", "parseJson", "fromJson"]
+  SeqMethods = ["len", "add", "pop", "delete", "deduplicate", "reversed", "concat", "zip",
+                "map", "filter", "any", "all", "foldl", "find", "contains", "count", "join"]
+  TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
+  JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
+  ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",
+                       "readStdoutAll", "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close"]
+
+proc methodsForType(t: NType): seq[string] =
+  if t.isNil: return @[]
+  case t.kind
+  of tkStr: result = @StrMethods
+  of tkSeq: result = @SeqMethods
+  of tkTable: result = @TabMethods
+  of tkJson: result = @JsonMethods
+  of tkProcess: result = @ProcHandleMethods
+  of tkTuple:
+    result.add("len")
+    for f in t.tupFields:
+      if f.name.len > 0: result.add(f.name)
+  of tkObject:
+    for f in t.objFields: result.add(f.name)
+  of tkEnum:
+    for m in t.enumMembers: result.add(m)
+  else: discard
+
+proc completeFilePath(prefix: string): seq[string] =
+  let expanded = if prefix.startsWith("~"): expandTilde(prefix) else: prefix
+  var dirPart = ""
+  var basePrefix = expanded
+  let lastSlash = expanded.rfind('/')
+  if lastSlash >= 0:
+    dirPart = expanded[0 .. lastSlash]
+    basePrefix = expanded[lastSlash + 1 .. ^1]
+  let searchDir = if dirPart.len == 0: "." else: dirPart
+  if not dirExists(searchDir): return @[]
+  var userDirPart = ""
+  let userSlash = prefix.rfind('/')
+  if userSlash >= 0: userDirPart = prefix[0 .. userSlash]
+  try:
+    for kind, path in walkDir(searchDir):
+      let name = extractFilename(path)
+      if not name.startsWith(".") or basePrefix.startsWith("."):
+        if name.startsWith(basePrefix):
+          let suffix = if kind in {pcDir, pcLinkToDir}: "/" else: ""
+          result.add(userDirPart & name & suffix)
+    result.sort()
+  except OSError:
+    discard
+
+proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
+  let head = if cursor <= line.len: line[0 ..< cursor] else: line
+  let trimmedHead = head.strip(leading = true, trailing = false)
+  let leadLen = head.len - trimmedHead.len
+
+  # 1. Colon or Magic commands at start of line
+  if trimmedHead.startsWith(":") and ' ' notin trimmedHead:
+    var m: seq[string]
+    for cmd in NashColonCmds:
+      if cmd.startsWith(trimmedHead): m.add(cmd)
+    m.sort()
+    return (leadLen, m)
+
+  if trimmedHead.startsWith("%") and ' ' notin trimmedHead:
+    var m: seq[string]
+    for cmd in NashMagicCmds:
+      if cmd.startsWith(trimmedHead): m.add(cmd)
+    m.sort()
+    return (leadLen, m)
+
+  # 2. File path completion after :load, %load, :cd, %cd, :edit, %edit, :ls, %ls, or inside string literal
+  for fileCmd in [":load ", "%load ", ":cd ", "%cd ", ":edit ", "%edit ", ":ls ", "%ls ", ":save ", "%save "]:
+    if trimmedHead.startsWith(fileCmd):
+      let argStart = leadLen + fileCmd.len
+      let pathPrefix = line[argStart ..< cursor].strip(leading = true, trailing = false)
+      let actualStart = cursor - pathPrefix.len
+      return (actualStart, completeFilePath(pathPrefix))
+
+  # Inside quotes -> file path completion if it looks like a path
+  var quoteCount = 0
+  var lastQuotePos = -1
+  for idx in 0 ..< cursor:
+    if line[idx] == '"' and (idx == 0 or line[idx-1] != '\\'):
+      inc quoteCount
+      lastQuotePos = idx
+  if (quoteCount mod 2) == 1 and lastQuotePos >= 0:
+    let strPrefix = line[lastQuotePos + 1 ..< cursor]
+    let files = completeFilePath(strPrefix)
+    if files.len > 0:
+      return (lastQuotePos + 1, files)
+
+  # 3. Dot completion: `ident.prefix`
+  var tokStart = cursor
+  while tokStart > 0 and line[tokStart - 1] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+    dec tokStart
+  let wordPrefix = line[tokStart ..< cursor]
+
+  if tokStart > 0 and line[tokStart - 1] == '.':
+    var objEnd = tokStart - 1
+    var objStart = objEnd
+    while objStart > 0 and line[objStart - 1] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}:
+      dec objStart
+    let recvName = line[objStart ..< objEnd]
+    if recvName.len > 0 and not tc.isNil:
+      var candidates: seq[string]
+      if recvName in tc.types and tc.types[recvName].kind == tkEnum:
+        candidates = tc.types[recvName].enumMembers
+      else:
+        let (ok, info) = tc.scope.lookupSym(recvName)
+        if ok:
+          candidates = methodsForType(info.typ)
+          for pname, psym in tc.globalScope.syms:
+            if psym.typ.kind == tkProc and psym.typ.procParams.len > 0 and
+               sameType(psym.typ.procParams[0].typ, info.typ):
+              if pname notin candidates: candidates.add(pname)
+      var matches: seq[string]
+      for c in candidates:
+        if c.startsWith(wordPrefix) and c notin matches:
+          matches.add(c)
+      matches.sort()
+      return (tokStart, matches)
+
+  # 4. General identifier / keyword / builtin / type completion
+  if wordPrefix.len == 0:
+    return (cursor, @[])
+
+  var pool: seq[string]
+  for kw in NashKeywords: pool.add(kw)
+  for bt in NashBuiltinTypes: pool.add(bt)
+  for bf in NashBuiltinFuncs: pool.add(bf)
+  pool.add("true")
+  pool.add("false")
+  if not tc.isNil:
+    for name, _ in tc.globalScope.syms: pool.add(name)
+    for name, _ in tc.types: pool.add(name)
+
+  var matches: seq[string]
+  for item in pool:
+    if item.startsWith(wordPrefix) and item notin matches:
+      matches.add(item)
+  matches.sort()
+  (tokStart, matches)
+
+proc longestCommonPrefix(strs: seq[string]): string =
+  if strs.len == 0: return ""
+  result = strs[0]
+  for i in 1 ..< strs.len:
+    let s = strs[i]
+    var j = 0
+    while j < result.len and j < s.len and result[j] == s[j]:
+      inc j
+    result = result[0 ..< j]
+    if result.len == 0: break
+

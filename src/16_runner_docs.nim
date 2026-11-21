@@ -1,0 +1,225 @@
+# ==============================================================================
+# 8. Runner, IPython-Style Interactive REPL & Command Line Interface
+# ==============================================================================
+const
+  NashVersion = "2.3"
+  CReset    = "\x1b[0m"
+  CBold     = "\x1b[1m"
+  CDim      = "\x1b[2m"
+  CItalic   = "\x1b[3m"
+  CUnder    = "\x1b[4m"
+  CRed      = "\x1b[31m"
+  CGreen    = "\x1b[32m"
+  CYellow   = "\x1b[33m"
+  CBlue     = "\x1b[34m"
+  CMagenta  = "\x1b[35m"
+  CCyan     = "\x1b[36m"
+  CWhite    = "\x1b[37m"
+  CBgGray   = "\x1b[48;5;236m"
+  CFgGray   = "\x1b[38;5;244m"
+  CFgOrange = "\x1b[38;5;208m"
+
+  NashKeywords = [
+    "var", "let", "const", "type", "enum", "tuple", "object",
+    "case", "of", "if", "elif", "else", "while", "for", "in", "notin",
+    "proc", "return", "break", "continue", "discard", "echo", "block",
+    "try", "except", "finally", "raise", "import", "defer", "nil", "ref",
+    "and", "or", "not", "div", "mod", "fromJson"
+  ]
+
+  NashBuiltinTypes = [
+    "int", "float", "bool", "string", "void", "seq", "Table",
+    "JsonNode", "Regex", "Process"
+  ]
+
+  NashBuiltinFuncs = [
+    "readLine", "readKey", "readPassword",
+    "sh", "shOut", "shExec", "quoteShell", "expandTilde", "absolutePath",
+    "parentDir", "extractFilename", "joinPath", "splitFile",
+    "re", "escapeRe", "match", "findBounds", "findAll", "search",
+    "startProcess", "startShell", "running", "wait", "exitCode", "pid",
+    "readStdout", "readStderr", "readStdoutAll", "readStderrAll",
+    "writeStdin", "closeStdin", "kill", "terminate", "close",
+    "readFile", "writeFile", "appendFile", "readLines", "writeLines",
+    "copyFile", "moveFile", "removeFile", "createDir", "removeDir",
+    "fileExists", "dirExists", "listFiles", "listDir", "walkFiles",
+    "getEnv", "putEnv", "getCurrentDir", "setCurrentDir", "args", "quit",
+    "toJson", "toJsonPretty", "parseJson", "toJsonNode",
+    "getStr", "getInt", "getFloat", "getBool",
+    "len", "ord", "chr", "int", "parseInt", "float", "parseFloat", "bool", "parseBool",
+    "strip", "toLower", "toLowerAscii", "toUpper", "toUpperAscii",
+    "isEmptyOrWhitespace", "splitLines", "splitWhitespace", "split", "join",
+    "replace", "startsWith", "endsWith", "find", "repeat", "contains", "count",
+    "add", "pop", "delete", "deduplicate", "reversed", "concat", "zip",
+    "map", "filter", "any", "all", "foldl",
+    "hasKey", "getOrDefault", "del", "clear", "keys", "values",
+    "sleep", "findExe", "fileSize", "fileMtime", "walkDirRec", "parseArgs",
+    "isNil", "newRef", "deref"
+  ]
+
+  NashColonCmds = [
+    ":help", ":full_help",
+    ":type", ":time", ":timeit", ":history", ":hist", ":load", ":save",
+    ":edit", ":clear", ":cls", ":pwd", ":cd", ":ls", ":reset", ":ast"
+  ]
+
+  NashMagicCmds = [
+    "%help", "%full_help",
+    "%history", "%hist", "%load", "%save", "%edit", "%clear", "%cls",
+    "%pwd", "%cd", "%ls", "%reset", "%ast"
+  ]
+
+type
+  BuiltinDoc = object
+    name: string
+    sig: string
+    category: string
+    desc: string
+
+const BuiltinDocs: array[81, BuiltinDoc] = [
+  BuiltinDoc(name: "readLine", sig: "readLine(prompt: string = \"\"): string", category: "I/O", desc: "Read a line of text from standard input."),
+  BuiltinDoc(name: "readKey", sig: "readKey(prompt: string = \"\"): string", category: "I/O", desc: "Read a single keystroke from standard input."),
+  BuiltinDoc(name: "readPassword", sig: "readPassword(prompt: string = \"\"): string", category: "I/O", desc: "Read a password from standard input without echoing characters."),
+  BuiltinDoc(name: "sh", sig: "sh(cmd: string): int", category: "Shell", desc: "Run a shell command attached to the terminal and return its exit code (same as $\"cmd\")."),
+  BuiltinDoc(name: "shOut", sig: "shOut(cmd: string): string", category: "Shell", desc: "Run a shell command and capture its standard output (same as $$\"cmd\")."),
+  BuiltinDoc(name: "shExec", sig: "shExec(cmd: string): tuple[output: string, code: int]", category: "Shell", desc: "Run a shell command and capture merged stdout+stderr and exit code (same as $$?\"cmd\")."),
+  BuiltinDoc(name: "quoteShell", sig: "quoteShell(s: string): string", category: "Shell", desc: "Safely quote a string for use in a shell command line."),
+  BuiltinDoc(name: "expandTilde", sig: "expandTilde(path: string): string", category: "OS/Path", desc: "Expand leading '~' to the user's home directory."),
+  BuiltinDoc(name: "absolutePath", sig: "absolutePath(path: string): string", category: "OS/Path", desc: "Return the absolute path of a file or directory."),
+  BuiltinDoc(name: "parentDir", sig: "parentDir(path: string): string", category: "OS/Path", desc: "Return the parent directory of a path."),
+  BuiltinDoc(name: "extractFilename", sig: "extractFilename(path: string): string", category: "OS/Path", desc: "Extract the filename component from a path."),
+  BuiltinDoc(name: "joinPath", sig: "joinPath(head: string, tail: string): string", category: "OS/Path", desc: "Join two path segments (can also use `a / b`)."),
+  BuiltinDoc(name: "splitFile", sig: "splitFile(path: string): tuple[dir, name, ext: string]", category: "OS/Path", desc: "Split a path into (dir, name, ext)."),
+  BuiltinDoc(name: "re", sig: "re(pattern: string, flags: string = \"\"): Regex", category: "Regex", desc: "Compile a PCRE-flavoured regular expression. Flags: i, m, s, x. Sugar: re\"pattern\"."),
+  BuiltinDoc(name: "escapeRe", sig: "escapeRe(s: string): string", category: "Regex", desc: "Escape special regular expression characters in a string."),
+  BuiltinDoc(name: "match", sig: "match(s: string, pattern: Regex, start: int = 0): bool", category: "Regex", desc: "Return true if regex matches `s` anchored at `start`."),
+  BuiltinDoc(name: "search", sig: "search(s: string, pattern: Regex, start: int = 0): tuple[found: bool, text: string, first, last: int, groups: seq[string], named: Table[string, string]]", category: "Regex", desc: "Search `s` for regex match and return full match details, capture groups, and named groups."),
+  BuiltinDoc(name: "findAll", sig: "findAll(s: string, pattern: Regex): seq[string]", category: "Regex", desc: "Return all non-overlapping matches of `pattern` in `s`."),
+  BuiltinDoc(name: "findBounds", sig: "findBounds(s: string, pattern: Regex, start: int = 0): tuple[first, last: int]", category: "Regex", desc: "Return (first, last) byte indices of the first match, or (-1, -1)."),
+  BuiltinDoc(name: "startProcess", sig: "startProcess(cmd: string, args: seq[string] = @[], cwd: string = \"\", mergeStderr: bool = false): Process", category: "Process", desc: "Start a background process with non-blocking pipes."),
+  BuiltinDoc(name: "startShell", sig: "startShell(cmd: string): Process", category: "Process", desc: "Start a shell command asynchronously as a Process handle."),
+  BuiltinDoc(name: "running", sig: "running(p: Process): bool", category: "Process", desc: "Check whether a Process is still running."),
+  BuiltinDoc(name: "wait", sig: "wait(p: Process, timeoutMs: int = -1): int", category: "Process", desc: "Wait for a Process to exit and return its exit code (-1 on timeout)."),
+  BuiltinDoc(name: "exitCode", sig: "exitCode(p: Process): int", category: "Process", desc: "Return the exit code of a finished Process."),
+  BuiltinDoc(name: "pid", sig: "pid(p: Process): int", category: "Process", desc: "Return the OS process ID of a Process."),
+  BuiltinDoc(name: "readStdout", sig: "readStdout(p: Process): string", category: "Process", desc: "Non-blocking read of currently available bytes on process stdout."),
+  BuiltinDoc(name: "readStderr", sig: "readStderr(p: Process): string", category: "Process", desc: "Non-blocking read of currently available bytes on process stderr."),
+  BuiltinDoc(name: "readStdoutAll", sig: "readStdoutAll(p: Process): string", category: "Process", desc: "Read all stdout from a Process until EOF."),
+  BuiltinDoc(name: "readStderrAll", sig: "readStderrAll(p: Process): string", category: "Process", desc: "Read all stderr from a Process until EOF."),
+  BuiltinDoc(name: "writeStdin", sig: "writeStdin(p: Process, data: string)", category: "Process", desc: "Write string data to process stdin and flush."),
+  BuiltinDoc(name: "closeStdin", sig: "closeStdin(p: Process)", category: "Process", desc: "Close the stdin stream of a Process."),
+  BuiltinDoc(name: "kill", sig: "kill(p: Process)", category: "Process", desc: "Forcefully kill a Process (SIGKILL)."),
+  BuiltinDoc(name: "terminate", sig: "terminate(p: Process)", category: "Process", desc: "Gracefully terminate a Process (SIGTERM)."),
+  BuiltinDoc(name: "close", sig: "close(p: Process)", category: "Process", desc: "Close process handles and release resources."),
+  BuiltinDoc(name: "readFile", sig: "readFile(path: string): string", category: "File I/O", desc: "Read the entire contents of a file as a string."),
+  BuiltinDoc(name: "writeFile", sig: "writeFile(path: string, content: string)", category: "File I/O", desc: "Write a string to a file, overwriting existing content."),
+  BuiltinDoc(name: "appendFile", sig: "appendFile(path: string, content: string)", category: "File I/O", desc: "Append a string to the end of a file."),
+  BuiltinDoc(name: "readLines", sig: "readLines(path: string): seq[string]", category: "File I/O", desc: "Read all lines of a file into a seq[string]."),
+  BuiltinDoc(name: "writeLines", sig: "writeLines(path: string, lines: seq[string])", category: "File I/O", desc: "Write a seq[string] as newline-terminated lines to a file."),
+  BuiltinDoc(name: "copyFile", sig: "copyFile(src: string, dest: string)", category: "File I/O", desc: "Copy a file from `src` to `dest`."),
+  BuiltinDoc(name: "moveFile", sig: "moveFile(src: string, dest: string)", category: "File I/O", desc: "Move or rename a file from `src` to `dest`."),
+  BuiltinDoc(name: "removeFile", sig: "removeFile(path: string)", category: "File I/O", desc: "Delete a file."),
+  BuiltinDoc(name: "createDir", sig: "createDir(path: string)", category: "File I/O", desc: "Create a directory (and any missing parent directories)."),
+  BuiltinDoc(name: "removeDir", sig: "removeDir(path: string)", category: "File I/O", desc: "Recursively remove a directory."),
+  BuiltinDoc(name: "fileExists", sig: "fileExists(path: string): bool", category: "File I/O", desc: "Return true if the file exists."),
+  BuiltinDoc(name: "dirExists", sig: "dirExists(path: string): bool", category: "File I/O", desc: "Return true if the directory exists."),
+  BuiltinDoc(name: "listFiles", sig: "listFiles(dir: string = \".\"): seq[string]", category: "File I/O", desc: "List all files in `dir`."),
+  BuiltinDoc(name: "listDir", sig: "listDir(dir: string = \".\"): seq[tuple[kind: string, path: string]]", category: "File I/O", desc: "List entries in `dir` with kind (\"file\", \"dir\", \"symlink\") and path."),
+  BuiltinDoc(name: "walkFiles", sig: "walkFiles(pattern: string): seq[string]", category: "File I/O", desc: "Return all files matching a glob pattern (e.g. \"*.nash\")."),
+  BuiltinDoc(name: "getEnv", sig: "getEnv(key: string, default: string = \"\"): string", category: "OS/Env", desc: "Get an environment variable or return `default`."),
+  BuiltinDoc(name: "putEnv", sig: "putEnv(key: string, val: string)", category: "OS/Env", desc: "Set an environment variable."),
+  BuiltinDoc(name: "getCurrentDir", sig: "getCurrentDir(): string", category: "OS/Env", desc: "Return the current working directory."),
+  BuiltinDoc(name: "setCurrentDir", sig: "setCurrentDir(dir: string)", category: "OS/Env", desc: "Change the current working directory."),
+  BuiltinDoc(name: "args", sig: "args(): seq[string]", category: "OS/Env", desc: "Return command-line arguments passed to the script."),
+  BuiltinDoc(name: "quit", sig: "quit(code: int = 0)", category: "OS/Env", desc: "Exit the interpreter immediately with the given status code."),
+  BuiltinDoc(name: "toJson", sig: "toJson(v: any, pretty: bool = false): string", category: "JSON", desc: "Serialize any Nash value to a JSON string."),
+  BuiltinDoc(name: "toJsonPretty", sig: "toJsonPretty(v: any): string", category: "JSON", desc: "Serialize any Nash value to a pretty-printed JSON string."),
+  BuiltinDoc(name: "parseJson", sig: "parseJson(s: string): JsonNode", category: "JSON", desc: "Parse a JSON string into a dynamic JsonNode."),
+  BuiltinDoc(name: "fromJson", sig: "fromJson(s: string, T: type): T", category: "JSON", desc: "Parse a JSON string directly into a strongly-typed Nash type `T`."),
+  BuiltinDoc(name: "len", sig: "len(x: string | seq[T] | Table[K,V] | tuple | JsonNode): int", category: "Core", desc: "Return the number of elements or byte length."),
+  BuiltinDoc(name: "strip", sig: "strip(s: string): string", category: "String", desc: "Strip leading and trailing whitespace from `s`."),
+  BuiltinDoc(name: "split", sig: "split(s: string, sep: string | Regex = \"\"): seq[string]", category: "String", desc: "Split `s` by `sep` (or whitespace if omitted)."),
+  BuiltinDoc(name: "join", sig: "join(xs: seq[string], sep: string = \"\"): string", category: "String", desc: "Join a seq of strings with `sep`."),
+  BuiltinDoc(name: "replace", sig: "replace(s: string, sub: string | Regex, by: string): string", category: "String", desc: "Replace occurrences of `sub` in `s` with `by` (supports $1, ${name} with Regex)."),
+  BuiltinDoc(name: "add", sig: "add(s: var seq[T], item: T)", category: "Seq", desc: "Append `item` to a mutable seq (or JsonNode array)."),
+  BuiltinDoc(name: "pop", sig: "pop(s: var seq[T]): T", category: "Seq", desc: "Remove and return the last element of a mutable seq."),
+  BuiltinDoc(name: "map", sig: "map(xs: seq[T], fn: proc(x: T): R): seq[R]", category: "Seq/Functional", desc: "Transform each element of `xs` using `fn` (supports `(x: int) => x * 2`)."),
+  BuiltinDoc(name: "filter", sig: "filter(xs: seq[T], fn: proc(x: T): bool): seq[T]", category: "Seq/Functional", desc: "Keep elements of `xs` where `fn(x)` is true."),
+  BuiltinDoc(name: "foldl", sig: "foldl(xs: seq[T], init: R, fn: proc(acc: R, x: T): R): R", category: "Seq/Functional", desc: "Left-fold `xs` starting from `init` using `fn`."),
+  BuiltinDoc(name: "hasKey", sig: "hasKey(t: Table[K,V] | JsonNode, k: K): bool", category: "Table/JSON", desc: "Return true if key `k` exists in `t`."),
+  BuiltinDoc(name: "keys", sig: "keys(t: Table[K,V] | JsonNode): seq[K]", category: "Table/JSON", desc: "Return all keys of a Table or JsonNode object."),
+  BuiltinDoc(name: "values", sig: "values(t: Table[K,V]): seq[V]", category: "Table/JSON", desc: "Return all values of a Table."),
+  BuiltinDoc(name: "sleep", sig: "sleep(ms: int)", category: "OS/Env", desc: "Pause execution for the given number of milliseconds."),
+  BuiltinDoc(name: "findExe", sig: "findExe(name: string): string", category: "OS/Env", desc: "Locate an executable on PATH (empty string when not found)."),
+  BuiltinDoc(name: "fileSize", sig: "fileSize(path: string): int", category: "File I/O", desc: "Size of a file in bytes."),
+  BuiltinDoc(name: "fileMtime", sig: "fileMtime(path: string): int", category: "File I/O", desc: "Last modification time of a file as a Unix timestamp (seconds)."),
+  BuiltinDoc(name: "walkDirRec", sig: "walkDirRec(dir: string, yieldDirs: bool = false): seq[string]", category: "File I/O", desc: "Recursively list files below `dir` (sorted); include directories when yieldDirs is true."),
+  BuiltinDoc(name: "parseArgs", sig: "parseArgs(argv: seq[string] = args(), valueOpts: seq[string] = @[]): tuple[opts: Table[string, string], flags: seq[string], rest: seq[string]]", category: "OS/Env", desc: "Parse --key=value, --flag, -abc and positional arguments. Names listed in valueOpts take the next argument as value."),
+  BuiltinDoc(name: "isNil", sig: "isNil(r: ref T): bool", category: "Ref", desc: "True when a `ref` value is nil."),
+  BuiltinDoc(name: "newRef", sig: "newRef(x: T): ref T", category: "Ref", desc: "Wrap a seq, Table, tuple or object in a shared `ref` instance (reference semantics)."),
+  BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to.")
+]
+
+proc reportError(ex: ref Exception) =
+  let useColor = stderr.isatty()
+  let msg = if ex of NashCompileError or ex of NashRuntimeError: ex.msg
+            else: "[" & $ex.name & "] " & ex.msg
+  if useColor:
+    stderr.writeLine(CBold & CRed & msg & CReset)
+  else:
+    stderr.writeLine(msg)
+
+proc execTop(vm: VM, stmts: seq[Stmt]) =
+  for st in stmts:
+    let sig = vm.execStmt(0, nil, st)
+    if sig.kind != sigNone: break
+
+proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
+  let savedFile = tc.curFile
+  tc.curFile = path
+  try:
+    let stmts = parseProgram(src, path)
+    for st in stmts: tc.checkStmt(st)
+    vm.syncWithTypeChecker(tc)
+    vm.execTop(stmts)
+  finally:
+    tc.curFile = savedFile
+
+proc runScript(src, path: string, scriptArgs: seq[string]): int =
+  let absPath = if path.len > 0: absolutePath(path) else: ""
+  let baseDir = if absPath.len > 0: parentDir(absPath) else: getCurrentDir()
+  let tc = newTypeChecker(baseDir)
+  if absPath.len > 0:
+    tc.loadedModules[absPath] = true
+    tc.loadingStack.add(absPath)
+  let vm = newVM(tc, scriptArgs)
+  try:
+    runInto(tc, vm, src, absPath)
+    return 0
+  except NashCompileError as ex:
+    reportError(ex)
+    return 2
+  except NashRuntimeError as ex:
+    reportError(ex)
+    return 1
+  except CatchableError as ex:
+    reportError(ex)
+    return 1
+
+proc checkScript(src, path: string): int =
+  let absPath = if path.len > 0: absolutePath(path) else: ""
+  let baseDir = if absPath.len > 0: parentDir(absPath) else: getCurrentDir()
+  let tc = newTypeChecker(baseDir)
+  if absPath.len > 0:
+    tc.loadedModules[absPath] = true
+    tc.loadingStack.add(absPath)
+  tc.curFile = absPath
+  try:
+    let stmts = parseProgram(src, absPath)
+    for st in stmts: tc.checkStmt(st)
+    echo "Type check passed."
+    return 0
+  except CatchableError as ex:
+    reportError(ex)
+    return 2
+

@@ -1,0 +1,750 @@
+# ==============================================================================
+# 5. Parser (Nim Scripting Grammar + Slicing + Arrow Lambdas + Try/Import)
+# ==============================================================================
+type
+  Parser = object
+    toks: seq[Token]
+    pos: int
+    prevLine: int
+    file: string
+
+proc cur(p: Parser): Token = p.toks[p.pos]
+proc peek(p: Parser, offset = 1): Token = p.toks[min(p.pos + offset, p.toks.len - 1)]
+
+proc advance(p: var Parser): Token =
+  result = p.toks[p.pos]
+  p.prevLine = result.line
+  if p.pos < p.toks.len - 1: inc p.pos
+
+proc match(p: var Parser, k: TokKind): bool =
+  if p.cur.kind == k:
+    discard p.advance()
+    return true
+  false
+
+proc expect(p: var Parser, k: TokKind, msg = ""): Token =
+  if p.cur.kind != k:
+    let m = if msg.len > 0: msg else: "Expected " & $k & ", got '" & p.cur.lexeme & "'"
+    cfail("ParseError", m, p.cur.line, p.file)
+  p.advance()
+
+proc parseExpr(p: var Parser, minPrec = 0): Expr
+proc parseStmt(p: var Parser): Stmt
+proc parseBlock(p: var Parser): seq[Stmt]
+proc parseTypeNode(p: var Parser): TypeNode
+
+proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
+  var buf = ""
+  var i = 0
+  while i < raw.len:
+    if raw[i] == '{':
+      if i + 1 < raw.len and raw[i+1] == '{':
+        buf.add('{'); i += 2; continue
+      if keepBashDollar and buf.len > 0 and buf[^1] == '$':
+        while i < raw.len and raw[i] != '}':
+          buf.add(raw[i]); inc i
+        if i < raw.len: buf.add('}'); inc i
+        continue
+      if buf.len > 0:
+        result.add(Expr(line: line, kind: ekStr, strVal: buf))
+        buf = ""
+      inc i
+      let start = i
+      var depth = 1
+      while i < raw.len and depth > 0:
+        if raw[i] == '{': inc depth
+        elif raw[i] == '}': dec depth
+        if depth > 0: inc i
+      if depth != 0:
+        cfail("ParseError", "Unclosed '{' in string interpolation", line, file)
+      let innerCode = raw[start ..< i].strip()
+      inc i
+      var subParser = Parser(toks: tokenize(innerCode, file), pos: 0, file: file)
+      let subExpr = subParser.parseExpr()
+      result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
+    elif raw[i] == '}' and i + 1 < raw.len and raw[i+1] == '}':
+      buf.add('}'); i += 2
+    else:
+      buf.add(raw[i]); inc i
+  if buf.len > 0 or result.len == 0:
+    result.add(Expr(line: line, kind: ekStr, strVal: buf))
+
+proc isArrowAfterParen(p: Parser): bool =
+  if p.cur.kind != tokLParen: return false
+  var idx = p.pos + 1
+  var depth = 1
+  while idx < p.toks.len and depth > 0:
+    if p.toks[idx].kind == tokLParen: inc depth
+    elif p.toks[idx].kind == tokRParen: dec depth
+    inc idx
+  idx < p.toks.len and p.toks[idx].kind == tokArrow
+
+proc parseParamList(p: var Parser): seq[ParamDecl] =
+  discard p.expect(tokLParen)
+  if not p.match(tokRParen):
+    while true:
+      var names = @[p.expect(tokIdent, "Expected parameter name").lexeme]
+      while p.match(tokComma):
+        names.add(p.expect(tokIdent, "Expected parameter name").lexeme)
+      discard p.expect(tokColon, "Expected ':' in parameter declaration")
+      let isVar = p.match(tokVar)
+      let t = p.parseTypeNode()
+      var defExpr: Expr = nil
+      if p.cur.kind == tokAssign and p.cur.lexeme == "=":
+        discard p.advance()
+        defExpr = p.parseExpr()
+      for n in names:
+        result.add(ParamDecl(name: n, typ: t, isVar: isVar, defaultExpr: defExpr))
+      if not p.match(tokComma): break
+    discard p.expect(tokRParen)
+
+proc parseTypeNode(p: var Parser): TypeNode =
+  let ln = p.cur.line
+  if p.match(tokTuple):
+    discard p.expect(tokLBracket, "Expected '[' after 'tuple'")
+    var fields: seq[tuple[name: string, typ: TypeNode]]
+    if not p.match(tokRBracket):
+      while true:
+        if p.cur.kind == tokIdent and (p.peek().kind == tokColon or p.peek().kind == tokComma):
+          var names = @[p.advance().lexeme]
+          while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+          discard p.expect(tokColon)
+          let ft = p.parseTypeNode()
+          for n in names: fields.add((n, ft))
+        else:
+          fields.add(("", p.parseTypeNode()))
+        if not p.match(tokComma): break
+      discard p.expect(tokRBracket)
+    return TypeNode(line: ln, kind: tnTuple, tnTupFields: fields)
+
+  if p.match(tokProc):
+    discard p.expect(tokLParen)
+    var params: seq[tuple[isVar: bool, typ: TypeNode]]
+    if not p.match(tokRParen):
+      while true:
+        if p.cur.kind == tokIdent and p.peek().kind == tokColon:
+          discard p.advance(); discard p.expect(tokColon)
+        let isVar = p.match(tokVar)
+        params.add((isVar, p.parseTypeNode()))
+        if not p.match(tokComma): break
+      discard p.expect(tokRParen)
+    var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
+    if p.match(tokColon): ret = p.parseTypeNode()
+    return TypeNode(line: ln, kind: tnProc, tnProcParams: params, tnProcRet: ret)
+
+  let nameTok = p.expect(tokIdent, "Expected type name")
+  let name = nameTok.lexeme
+  if name in ["ptr", "pointer"]:
+    cfail("TypeError", "'" & name & "' is not supported in Nash (use 'ref')", ln, p.file)
+  if name == "ref":
+    let inner = p.parseTypeNode()
+    inner.isRef = true
+    return inner
+  if name == "array":
+    cfail("TypeError", "'array' is not supported; use 'seq[T]' instead", ln, p.file)
+  if name == "seq":
+    discard p.expect(tokLBracket, "Expected '[T]' after 'seq'")
+    let elem = p.parseTypeNode()
+    discard p.expect(tokRBracket)
+    return TypeNode(line: ln, kind: tnSeq, tnSeqElem: elem)
+  if name == "Table":
+    discard p.expect(tokLBracket, "Expected '[K, V]' after 'Table'")
+    let kt = p.parseTypeNode()
+    discard p.expect(tokComma, "Expected ',' in Table[K, V]")
+    let vt = p.parseTypeNode()
+    discard p.expect(tokRBracket)
+    return TypeNode(line: ln, kind: tnTable, tnTabKey: kt, tnTabVal: vt)
+  TypeNode(line: ln, kind: tnNamed, tnName: name)
+
+proc parsePrimary(p: var Parser): Expr =
+  let ln = p.cur.line
+  case p.cur.kind
+  of tokInt:
+    result = Expr(line: ln, kind: ekInt, intVal: parseInt(p.advance().lexeme))
+  of tokFloat:
+    result = Expr(line: ln, kind: ekFloat, floatVal: parseFloat(p.advance().lexeme))
+  of tokBool:
+    result = Expr(line: ln, kind: ekBool, boolVal: p.advance().lexeme == "true")
+  of tokStr:
+    result = Expr(line: ln, kind: ekStr, strVal: p.advance().lexeme)
+  of tokNil:
+    discard p.advance()
+    result = Expr(line: ln, kind: ekNil)
+  of tokBlock:
+    discard p.advance()
+    var blabel = ""
+    if p.cur.kind == tokIdent: blabel = p.advance().lexeme
+    discard p.expect(tokColon, "Expected ':' after 'block'")
+    return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
+  of tokTry:
+    # `try:` used as an expression (Nim: `var x = try: f() except: 0`).
+    # It becomes a block expression whose only (= tail) statement is the try
+    # statement; the type checker / VM then use the tail-try as the block value.
+    return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
+  of tokFmtStr:
+    let raw = p.advance().lexeme
+    let parts = parseInterpolatedParts(raw, ln, p.file, keepBashDollar = false)
+    result = parts[0]
+    for k in 1 ..< parts.len:
+      result = Expr(line: ln, kind: ekBinary, binOp: "&", binLeft: result, binRight: parts[k])
+  of tokShellCode:
+    let raw = p.advance().lexeme
+    result = Expr(line: ln, kind: ekShell, shMode: smExitCode,
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+  of tokShellOut:
+    let raw = p.advance().lexeme
+    result = Expr(line: ln, kind: ekShell, shMode: smOutput,
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+  of tokShellBoth:
+    let raw = p.advance().lexeme
+    result = Expr(line: ln, kind: ekShell, shMode: smBoth,
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+  of tokBangOut:
+    let raw = p.advance().lexeme
+    result = Expr(line: ln, kind: ekShell, shMode: smOutput,
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+  of tokBangBoth:
+    let raw = p.advance().lexeme
+    result = Expr(line: ln, kind: ekShell, shMode: smBoth,
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+  of tokIf:
+    discard p.advance()
+    let cond = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
+    let tExpr = p.parseExpr()
+    discard p.expect(tokElse, "Inline 'if' expression requires 'else:'")
+    discard p.expect(tokColon, "Expected ':' after 'else'")
+    let eExpr = p.parseExpr()
+    result = Expr(line: ln, kind: ekIfExpr, ifeCond: cond, ifeThen: tExpr, ifeElse: eExpr)
+  of tokIdent:
+    if p.cur.lexeme == "fromJson" and p.peek().kind == tokLParen:
+      discard p.advance(); discard p.advance()
+      let srcExpr = p.parseExpr()
+      discard p.expect(tokComma, "Expected ',' before target type in fromJson(str, Type)")
+      let tn = p.parseTypeNode()
+      discard p.expect(tokRParen)
+      result = Expr(line: ln, kind: ekFromJson, fjExpr: srcExpr, fjTypeNode: tn)
+    else:
+      result = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
+  of tokProc:
+    discard p.advance()
+    let params = p.parseParamList()
+    var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
+    if p.match(tokColon): ret = p.parseTypeNode()
+    discard p.expect(tokAssign, "Expected '=' in anonymous proc")
+    var body: seq[Stmt]
+    if p.cur.kind == tokNewline:
+      body = p.parseBlock()
+    else:
+      let e = p.parseExpr()
+      body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
+    result = Expr(line: ln, kind: ekLambda, lamInferRet: false, lamParams: params, lamRet: ret, lamBody: body)
+  of tokLParen:
+    if p.isArrowAfterParen():
+      let params = p.parseParamList()
+      discard p.expect(tokArrow, "Expected '=>' in arrow lambda")
+      let bodyExpr = p.parseExpr()
+      result = Expr(line: ln, kind: ekLambda, lamInferRet: true, lamParams: params,
+                    lamBody: @[Stmt(line: ln, kind: skExpr, exprStmt: bodyExpr)])
+    else:
+      discard p.advance()
+      if p.cur.kind == tokIdent and p.peek().kind == tokColon:
+        var items: seq[tuple[name: string, val: Expr]]
+        while true:
+          let fn = p.expect(tokIdent).lexeme
+          discard p.expect(tokColon)
+          items.add((fn, p.parseExpr()))
+          if not p.match(tokComma): break
+          if p.cur.kind == tokRParen: break
+        discard p.expect(tokRParen)
+        result = Expr(line: ln, kind: ekTupleLit, tupItems: items)
+      else:
+        let first = p.parseExpr()
+        if p.match(tokComma):
+          var items: seq[tuple[name: string, val: Expr]] = @[("", first)]
+          if p.cur.kind != tokRParen:
+            while true:
+              items.add(("", p.parseExpr()))
+              if not p.match(tokComma): break
+              if p.cur.kind == tokRParen: break
+          discard p.expect(tokRParen)
+          result = Expr(line: ln, kind: ekTupleLit, tupItems: items)
+        else:
+          discard p.expect(tokRParen)
+          result = first
+  of tokAt, tokLBracket:
+    if p.cur.kind == tokAt: discard p.advance()
+    discard p.expect(tokLBracket, "Expected '[' for seq literal")
+    var items: seq[Expr]
+    if not p.match(tokRBracket):
+      while true:
+        items.add(p.parseExpr())
+        if not p.match(tokComma): break
+        if p.cur.kind == tokRBracket: break
+      discard p.expect(tokRBracket)
+    result = Expr(line: ln, kind: ekSeqLit, seqItems: items)
+  of tokLBrace:
+    discard p.advance()
+    var pairs: seq[tuple[k: Expr, v: Expr]]
+    if p.match(tokRBrace):
+      return Expr(line: ln, kind: ekTableLit, tabPairs: pairs)
+    if p.cur.kind == tokColon and p.peek().kind == tokRBrace:
+      discard p.advance(); discard p.advance()
+      return Expr(line: ln, kind: ekTableLit, tabPairs: pairs)
+    while true:
+      let k = p.parseExpr()
+      discard p.expect(tokColon, "Expected ':' in Table literal {key: val}")
+      let v = p.parseExpr()
+      pairs.add((k, v))
+      if not p.match(tokComma): break
+      if p.cur.kind == tokRBrace: break
+    discard p.expect(tokRBrace)
+    result = Expr(line: ln, kind: ekTableLit, tabPairs: pairs)
+  else:
+    cfail("ParseError", "Unexpected token '" & p.cur.lexeme & "' in expression", ln, p.file)
+
+  # Postfix chain: .field, .fromJson(T), [idx], [a..b], (args)
+  while true:
+    if p.match(tokDot):
+      let f = p.expect(tokIdent, "Expected field or method name after '.'")
+      if f.lexeme == "fromJson" and p.cur.kind == tokLParen:
+        discard p.advance()
+        let tn = p.parseTypeNode()
+        discard p.expect(tokRParen)
+        result = Expr(line: f.line, kind: ekFromJson, fjExpr: result, fjTypeNode: tn)
+      else:
+        result = Expr(line: f.line, kind: ekDot, dotTarget: result, dotField: f.lexeme)
+    elif p.cur.kind == tokLBracket and p.cur.line == p.prevLine:
+      let bln = p.advance().line
+      let startBack = p.match(tokCaret)
+      let first = p.parseExpr(5) # stop before '..' / '..<'
+      if p.cur.kind == tokOp and p.cur.lexeme in ["..", "..<"]:
+        let isExcl = p.advance().lexeme == "..<"
+        let endBack = p.match(tokCaret)
+        let second = p.parseExpr(5)
+        discard p.expect(tokRBracket)
+        result = Expr(line: bln, kind: ekSlice, slTarget: result, slStart: first,
+                      slStartBack: startBack, slEnd: second, slEndBack: endBack, slExcl: isExcl)
+      else:
+        discard p.expect(tokRBracket)
+        result = Expr(line: bln, kind: ekIndex, idxTarget: result, idxExpr: first, idxFromBack: startBack)
+    elif p.cur.kind == tokLParen and p.cur.line == p.prevLine:
+      let cln = p.advance().line
+      var args: seq[Expr]
+      var named: seq[tuple[name: string, val: Expr]]
+      if not p.match(tokRParen):
+        while true:
+          if p.cur.kind == tokIdent and p.peek().kind == tokColon:
+            let n = p.advance().lexeme
+            discard p.expect(tokColon)
+            named.add((n, p.parseExpr()))
+          else:
+            args.add(p.parseExpr())
+          if not p.match(tokComma): break
+          if p.cur.kind == tokRParen: break
+        discard p.expect(tokRParen)
+      result = Expr(line: cln, kind: ekCall, callTarget: result, callArgs: args, callNamed: named)
+    else:
+      break
+
+proc parseUnary(p: var Parser): Expr =
+  let ln = p.cur.line
+  if p.cur.kind == tokNot or p.cur.kind == tokDollar or (p.cur.kind == tokOp and p.cur.lexeme == "-"):
+    let op = p.advance().lexeme
+    return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseUnary())
+  p.parsePrimary()
+
+proc binPrec(t: Token): int =
+  case t.kind
+  of tokOr: 1
+  of tokAnd: 2
+  of tokIn, tokNotin: 3
+  of tokDiv, tokMod: 7
+  of tokOp:
+    case t.lexeme
+    of "==", "!=", "<", "<=", ">", ">=": 3
+    of "..", "..<": 4
+    of "&": 5
+    of "+", "-": 6
+    of "*", "/": 7
+    else: -1
+  else: -1
+
+proc parseExpr(p: var Parser, minPrec = 0): Expr =
+  result = p.parseUnary()
+  while true:
+    let prec = binPrec(p.cur)
+    if prec < minPrec: break
+    let opTok = p.advance()
+    let rhs = p.parseExpr(prec + 1)
+    result = Expr(line: opTok.line, kind: ekBinary, binOp: opTok.lexeme, binLeft: result, binRight: rhs)
+
+# `defer: X` followed by statements S  ==>  `try: S finally: X`  (runs X when the block is left)
+proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
+  for i in 0 ..< stmts.len:
+    if stmts[i].kind == skDefer:
+      let rest = applyDefers(stmts[i + 1 .. ^1])
+      result.add(Stmt(line: stmts[i].line, kind: skTry, tryBody: rest, excVar: "",
+                      hasExcept: false, exceptBody: @[], finallyBody: stmts[i].deferBody))
+      return
+    result.add(stmts[i])
+
+proc parseBlock(p: var Parser): seq[Stmt] =
+  if p.match(tokNewline):
+    discard p.expect(tokIndent, "Expected indented block")
+    while p.cur.kind notin {tokDedent, tokEof}:
+      if p.match(tokNewline): continue
+      result.add(p.parseStmt())
+    discard p.expect(tokDedent, "Expected end of indented block")
+  else:
+    result.add(p.parseStmt())
+  result = applyDefers(result)
+
+proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
+  discard p.expect(tokNewline)
+  discard p.expect(tokIndent)
+  while p.cur.kind notin {tokDedent, tokEof}:
+    if p.match(tokNewline): continue
+    if p.match(tokDiscard):
+      discard p.match(tokNewline); continue
+    var names = @[p.expect(tokIdent, "Expected field name").lexeme]
+    while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+    discard p.expect(tokColon)
+    let ft = p.parseTypeNode()
+    for n in names: result.add((n, ft))
+    discard p.match(tokNewline)
+  discard p.expect(tokDedent)
+
+proc parseSingleTypeDecl(p: var Parser): Stmt =
+  let ln = p.cur.line
+  let name = p.expect(tokIdent, "Expected type name").lexeme
+  discard p.expect(tokAssign, "Expected '=' in type declaration")
+  var refDecl = false
+  if p.cur.kind == tokIdent and p.cur.lexeme == "ref" and p.peek().kind == tokObject:
+    discard p.advance()
+    refDecl = true
+  if p.match(tokEnum):
+    var members: seq[string]
+    if p.match(tokNewline):
+      discard p.expect(tokIndent)
+      while p.cur.kind notin {tokDedent, tokEof}:
+        if p.match(tokNewline): continue
+        members.add(p.expect(tokIdent, "Expected enum member").lexeme)
+        discard p.match(tokComma)
+      discard p.expect(tokDedent)
+    else:
+      members.add(p.expect(tokIdent, "Expected enum member").lexeme)
+      while p.match(tokComma):
+        if p.cur.kind == tokNewline: break
+        members.add(p.expect(tokIdent).lexeme)
+      discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skTypeDecl, tdName: name,
+                tdBody: TypeNode(line: ln, kind: tnEnum, tnEnumMembers: members))
+
+  if p.match(tokObject):
+    discard p.expect(tokNewline)
+    discard p.expect(tokIndent)
+    var
+      common: seq[tuple[name: string, typ: TypeNode]]
+      discName = ""
+      discType: TypeNode = nil
+      branches: seq[ObjBranchSyntax]
+    while p.cur.kind notin {tokDedent, tokEof}:
+      if p.match(tokNewline): continue
+      if p.match(tokDiscard):
+        discard p.match(tokNewline); continue
+      if p.match(tokCase):
+        if discName.len > 0:
+          cfail("ParseError", "Only one 'case' section supported per object", p.cur.line, p.file)
+        discName = p.expect(tokIdent, "Expected discriminator field name").lexeme
+        discard p.expect(tokColon)
+        discType = p.parseTypeNode()
+        discard p.match(tokColon)
+        discard p.expect(tokNewline)
+        let indentedCase = p.match(tokIndent)
+        while true:
+          while p.match(tokNewline): discard
+          if p.match(tokOf):
+            var tags: seq[string]
+            while true:
+              let tk = p.advance()
+              if tk.kind notin {tokIdent, tokInt, tokBool}:
+                cfail("ParseError", "Expected enum/int/bool literal in 'of' branch", tk.line, p.file)
+              tags.add(tk.lexeme)
+              if not p.match(tokComma): break
+            discard p.expect(tokColon)
+            branches.add(ObjBranchSyntax(tags: tags, isElse: false, fields: p.parseObjFieldList()))
+          elif p.match(tokElse):
+            discard p.expect(tokColon)
+            branches.add(ObjBranchSyntax(tags: @[], isElse: true, fields: p.parseObjFieldList()))
+          else:
+            break
+        if indentedCase: discard p.expect(tokDedent)
+      else:
+        var names = @[p.expect(tokIdent, "Expected field name").lexeme]
+        while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+        discard p.expect(tokColon)
+        let ft = p.parseTypeNode()
+        for n in names: common.add((n, ft))
+        discard p.match(tokNewline)
+    discard p.expect(tokDedent)
+    return Stmt(line: ln, kind: skTypeDecl, tdName: name,
+                tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnCommonFields: common,
+                                 tnDiscName: discName, tnDiscType: discType, tnBranches: branches))
+
+  let tn = p.parseTypeNode()
+  discard p.match(tokNewline)
+  Stmt(line: ln, kind: skTypeDecl, tdName: name, tdBody: tn)
+
+proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
+  let ln = p.cur.line
+  var names: seq[string]
+  if p.match(tokLParen):
+    names.add(p.expect(tokIdent).lexeme)
+    while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+    discard p.expect(tokRParen)
+    discard p.expect(tokAssign, "Expected '=' after tuple unpacking")
+    let init = p.parseExpr()
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
+
+  names.add(p.expect(tokIdent, "Expected variable name").lexeme)
+  var tn: TypeNode = nil
+  var init: Expr = nil
+  if p.match(tokColon): tn = p.parseTypeNode()
+  if p.match(tokAssign): init = p.parseExpr()
+  if tn.isNil and init.isNil:
+    cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
+  discard p.match(tokNewline)
+  Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varType: tn, varInit: init)
+
+proc parseImportItem(p: var Parser): string =
+  if p.cur.kind == tokStr: return p.advance().lexeme
+  result = p.expect(tokIdent, "Expected module name or path after 'import'").lexeme
+  while p.cur.kind == tokOp and p.cur.lexeme == "/":
+    discard p.advance()
+    result.add("/" & p.expect(tokIdent, "Expected module name after '/'").lexeme)
+
+proc parseStmt(p: var Parser): Stmt =
+  while p.match(tokNewline): discard
+  let ln = p.cur.line
+  case p.cur.kind
+  of tokBangOut:
+    let raw = p.advance().lexeme
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, kind: ekShell, shMode: smExitCode,
+                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true)))
+  of tokBangBoth:
+    let raw = p.advance().lexeme
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, kind: ekShell, shMode: smBoth,
+                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true)))
+  of tokImport:
+    discard p.advance()
+    var paths = @[p.parseImportItem()]
+    while p.match(tokComma):
+      paths.add(p.parseImportItem())
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skImport, impRawPaths: paths)
+
+  of tokVar, tokLet, tokConst:
+    let isLet = p.advance().kind in {tokLet, tokConst}
+    if p.match(tokNewline):
+      discard p.expect(tokIndent)
+      var list: seq[Stmt]
+      while p.cur.kind notin {tokDedent, tokEof}:
+        if p.match(tokNewline): continue
+        list.add(p.parseSingleVar(isLet))
+      discard p.expect(tokDedent)
+      return Stmt(line: ln, kind: skGroup, grpStmts: list)
+    return p.parseSingleVar(isLet)
+
+  of tokType:
+    discard p.advance()
+    if p.match(tokNewline):
+      discard p.expect(tokIndent)
+      var list: seq[Stmt]
+      while p.cur.kind notin {tokDedent, tokEof}:
+        if p.match(tokNewline): continue
+        list.add(p.parseSingleTypeDecl())
+      discard p.expect(tokDedent)
+      return Stmt(line: ln, kind: skGroup, grpStmts: list)
+    return p.parseSingleTypeDecl()
+
+  of tokEcho:
+    discard p.advance()
+    var args: seq[Expr]
+    if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
+      args.add(p.parseExpr())
+      while p.match(tokComma): args.add(p.parseExpr())
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skEcho, echoArgs: args)
+
+  of tokIf:
+    discard p.advance()
+    var branches: seq[tuple[cond: Expr, body: seq[Stmt]]]
+    var elseBody: seq[Stmt]
+    let c0 = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' after 'if' condition")
+    branches.add((c0, p.parseBlock()))
+    while true:
+      while p.match(tokNewline): discard
+      if p.match(tokElif):
+        let ec = p.parseExpr()
+        discard p.expect(tokColon, "Expected ':' after 'elif' condition")
+        branches.add((ec, p.parseBlock()))
+      elif p.match(tokElse):
+        discard p.expect(tokColon, "Expected ':' after 'else'")
+        elseBody = p.parseBlock()
+        break
+      else: break
+    return Stmt(line: ln, kind: skIf, ifBranches: branches, ifElse: elseBody)
+
+  of tokWhile:
+    discard p.advance()
+    let cond = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' after 'while' condition")
+    return Stmt(line: ln, kind: skWhile, whileCond: cond, whileBody: p.parseBlock())
+
+  of tokFor:
+    discard p.advance()
+    var vars = @[p.expect(tokIdent, "Expected loop variable").lexeme]
+    if p.match(tokComma):
+      vars.add(p.expect(tokIdent, "Expected second loop variable").lexeme)
+    discard p.expect(tokIn, "Expected 'in' in 'for' loop")
+    let iter = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' after 'for' header")
+    return Stmt(line: ln, kind: skFor, forVars: vars, forIter: iter, forBody: p.parseBlock())
+
+  of tokCase:
+    discard p.advance()
+    let target = p.parseExpr()
+    discard p.match(tokColon)
+    discard p.expect(tokNewline)
+    let indented = p.match(tokIndent)
+    var branches: seq[tuple[pats: seq[CasePattern], body: seq[Stmt]]]
+    var elseBody: seq[Stmt]
+    while true:
+      while p.match(tokNewline): discard
+      if p.match(tokOf):
+        var pats: seq[CasePattern]
+        while true:
+          let v1 = p.parseExpr(5)
+          if p.cur.kind == tokOp and p.cur.lexeme == "..":
+            discard p.advance()
+            pats.add(CasePattern(isRange: true, val: v1, hiVal: p.parseExpr(5)))
+          else:
+            pats.add(CasePattern(isRange: false, val: v1))
+          if not p.match(tokComma): break
+        discard p.expect(tokColon, "Expected ':' after 'of' pattern")
+        branches.add((pats, p.parseBlock()))
+      elif p.match(tokElse):
+        discard p.expect(tokColon, "Expected ':' after 'else'")
+        elseBody = p.parseBlock()
+        break
+      else: break
+    if indented: discard p.expect(tokDedent)
+    return Stmt(line: ln, kind: skCase, caseExpr: target, caseBranches: branches, caseElse: elseBody)
+
+  of tokTry:
+    discard p.advance()
+    discard p.expect(tokColon, "Expected ':' after 'try'")
+    let tBody = p.parseBlock()
+    var hasExc = false
+    var excVar = ""
+    var eBody: seq[Stmt]
+    var fBody: seq[Stmt]
+    while p.match(tokNewline): discard
+    if p.match(tokExcept):
+      hasExc = true
+      if p.cur.kind != tokColon:
+        let first = p.expect(tokIdent).lexeme
+        if p.cur.kind == tokIdent and p.cur.lexeme == "as":
+          discard p.advance()
+          excVar = p.expect(tokIdent).lexeme
+        elif not first[0].isUpperAscii():
+          excVar = first
+      discard p.expect(tokColon, "Expected ':' after 'except'")
+      eBody = p.parseBlock()
+    while p.match(tokNewline): discard
+    if p.match(tokFinally):
+      discard p.expect(tokColon, "Expected ':' after 'finally'")
+      fBody = p.parseBlock()
+    if not hasExc and fBody.len == 0:
+      cfail("ParseError", "'try' requires 'except' or 'finally'", ln, p.file)
+    return Stmt(line: ln, kind: skTry, tryBody: tBody, excVar: excVar,
+                hasExcept: hasExc, exceptBody: eBody, finallyBody: fBody)
+
+  of tokRaise:
+    discard p.advance()
+    let e = p.parseExpr()
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skRaise, raiseExpr: e)
+
+  of tokProc:
+    discard p.advance()
+    let name = p.expect(tokIdent, "Expected proc name").lexeme
+    let params = p.parseParamList()
+    var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
+    if p.match(tokColon): ret = p.parseTypeNode()
+    discard p.expect(tokAssign, "Expected '=' before proc body")
+    var body: seq[Stmt]
+    if p.cur.kind == tokNewline:
+      body = p.parseBlock()
+    else:
+      let e = p.parseExpr()
+      discard p.match(tokNewline)
+      body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
+    return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body)
+
+  of tokReturn:
+    discard p.advance()
+    var e: Expr = nil
+    if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
+      e = p.parseExpr()
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skReturn, retExpr: e)
+
+  of tokBreak:
+    discard p.advance()
+    var breakLbl = ""
+    if p.cur.kind == tokIdent: breakLbl = p.advance().lexeme
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skBreak, breakLabel: breakLbl)
+  of tokDefer:
+    discard p.advance()
+    discard p.expect(tokColon, "Expected ':' after 'defer'")
+    return Stmt(line: ln, kind: skDefer, deferBody: p.parseBlock())
+  of tokBlock:
+    discard p.advance()
+    var blockLbl = ""
+    if p.cur.kind == tokIdent: blockLbl = p.advance().lexeme
+    discard p.expect(tokColon, "Expected ':' after 'block'")
+    return Stmt(line: ln, kind: skBlock, blockLabel: blockLbl, blockBody: p.parseBlock())
+  of tokContinue:
+    discard p.advance(); discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skContinue)
+  of tokDiscard:
+    discard p.advance()
+    if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
+      discard p.parseExpr()
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skDiscard)
+
+  else:
+    let lhs = p.parseExpr()
+    if p.cur.kind == tokAssign:
+      let op = p.advance().lexeme
+      let rhs = p.parseExpr()
+      discard p.match(tokNewline)
+      return Stmt(line: ln, kind: skAssign, asgnTarget: lhs, asgnOp: op, asgnVal: rhs)
+    discard p.match(tokNewline)
+    return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
+
+proc parseProgram(src: string, file = ""): seq[Stmt] =
+  var p = Parser(toks: tokenize(src, file), pos: 0, file: file)
+  while p.cur.kind != tokEof:
+    if p.match(tokNewline): continue
+    result.add(p.parseStmt())
+  result = applyDefers(result)
+

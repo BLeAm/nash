@@ -1,0 +1,362 @@
+proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
+  let saved = tc.scope
+  tc.scope = newScope(saved)
+  for st in stmts: tc.checkStmt(st)
+  tc.scope = saved
+
+proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
+  var fileNames: seq[string]
+  if raw.endsWith(".nash") or raw.endsWith(".nsh"): fileNames = @[raw]
+  else: fileNames = @[raw & ".nash", raw & ".nsh"]
+  var candidates: seq[string]
+  for fname in fileNames:
+    if tc.dirStack.len > 0:
+      candidates.add(tc.dirStack[^1] / fname)
+    candidates.add(getCurrentDir() / fname)
+  for c in candidates:
+    if fileExists(c): return absolutePath(c)
+  cfail("ImportError", "Module not found: '" & raw & "'", line, tc.curFile)
+
+proc checkStmt(tc: TypeChecker, s: Stmt) =
+  case s.kind
+  of skGroup:
+    for sub in s.grpStmts: tc.checkStmt(sub)
+
+  of skImport:
+    if tc.curProcId != 0:
+      cfail("ImportError", "'import' is only allowed at top level", s.line, tc.curFile)
+    s.impCompiled = @[]
+    for raw in s.impRawPaths:
+      let absPath = tc.resolveImportPath(raw, s.line)
+      if absPath in tc.loadingStack:
+        cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
+      if absPath in tc.loadedModules: continue
+      tc.loadedModules[absPath] = true
+      tc.loadingStack.add(absPath)
+      tc.dirStack.add(parentDir(absPath))
+      let savedFile = tc.curFile
+      tc.curFile = absPath
+      let subStmts = parseProgram(readFile(absPath), absPath)
+      for st in subStmts: tc.checkStmt(st)
+      s.impCompiled.add((absPath, subStmts))
+      tc.curFile = savedFile
+      discard tc.dirStack.pop()
+      discard tc.loadingStack.pop()
+
+  of skTypeDecl:
+    case s.tdBody.kind
+    of tnEnum:
+      if s.tdBody.tnEnumMembers.len == 0:
+        cfail("TypeError", "Enum '" & s.tdName & "' must have at least one member", s.line, tc.curFile)
+      let et = NType(kind: tkEnum, enumName: s.tdName, enumMembers: s.tdBody.tnEnumMembers)
+      tc.types[s.tdName] = et
+      for idx, m in et.enumMembers:
+        tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
+    of tnObject:
+      let objT = NType(kind: tkObject, objName: s.tdName, isRef: s.tdBody.isRef)
+      tc.types[s.tdName] = objT       # registered early so `ref object` types can refer to themselves
+      var fields: seq[ObjectFieldDef]
+      var seen: Table[string, bool]
+      for cf in s.tdBody.tnCommonFields:
+        if cf.name in seen: cfail("TypeError", "Duplicate field '" & cf.name & "'", s.line, tc.curFile)
+        seen[cf.name] = true
+        fields.add(ObjectFieldDef(name: cf.name, typ: tc.resolveType(cf.typ)))
+      var dType: NType = nil
+      let dName = s.tdBody.tnDiscName
+      if dName.len > 0:
+        if dName in seen: cfail("TypeError", "Duplicate discriminator field '" & dName & "'", s.line, tc.curFile)
+        seen[dName] = true
+        dType = tc.resolveType(s.tdBody.tnDiscType)
+        if dType.kind notin {tkEnum, tkInt, tkBool}:
+          cfail("TypeError", "Case object discriminator must be enum, int, or bool", s.line, tc.curFile)
+        fields.add(ObjectFieldDef(name: dName, typ: dType))
+        for br in s.tdBody.tnBranches:
+          if not br.isElse and dType.kind == tkEnum:
+            for tg in br.tags:
+              if tg notin dType.enumMembers:
+                cfail("TypeError", "'" & tg & "' is not a member of enum '" & dType.enumName & "'", s.line, tc.curFile)
+          for bf in br.fields:
+            if bf.name in seen:
+              cfail("TypeError", "Duplicate field '" & bf.name & "' in object '" & s.tdName & "'", s.line, tc.curFile)
+            seen[bf.name] = true
+            fields.add(ObjectFieldDef(name: bf.name, typ: tc.resolveType(bf.typ),
+                                      discField: dName, discTags: br.tags, isElse: br.isElse))
+      objT.discName = dName
+      objT.discType = dType
+      objT.objFields = fields
+      if not objT.isRef:
+        for f in fields:
+          if f.typ.kind == tkObject and f.typ.objName == s.tdName and not f.typ.isRef:
+            cfail("TypeError", "Object '" & s.tdName & "' cannot contain itself; declare it as 'ref object'", s.line, tc.curFile)
+    else:
+      tc.types[s.tdName] = tc.resolveType(s.tdBody)
+
+  of skVar:
+    s.varIsGlobal = @[]
+    s.varSlots = @[]
+    if s.varNames.len > 1:
+      let it = tc.checkExpr(s.varInit)
+      if it.kind != tkTuple or it.tupFields.len != s.varNames.len:
+        cfail("TypeError", "Tuple unpacking expects tuple of " & $s.varNames.len & " elements, got " & $it, s.line, tc.curFile)
+      for i, nm in s.varNames:
+        let (isG, sl) = tc.allocVarSlot(nm, it.tupFields[i].typ, not s.varIsLet)
+        s.varIsGlobal.add(isG)
+        s.varSlots.add(sl)
+    else:
+      let nm = s.varNames[0]
+      var declT: NType = nil
+      if not s.varType.isNil: declT = tc.resolveType(s.varType)
+      if not s.varInit.isNil:
+        let initT = tc.checkExpr(s.varInit)
+        if initT.kind == tkVoid:
+          cfail("TypeError", "Cannot initialize '" & nm & "' with void expression", s.line, tc.curFile)
+        if declT.isNil:
+          if (initT.kind == tkSeq and initT.seqElem.kind == tkAny) or
+             (initT.kind == tkTable and initT.tabKey.kind == tkAny):
+            cfail("TypeError", "Empty seq/Table requires explicit type annotation on '" & nm & "'", s.line, tc.curFile)
+          declT = initT
+        else:
+          if not sameType(declT, initT):
+            cfail("TypeError", "Variable '" & nm & "' declared as " & $declT & ", got " & $initT, s.line, tc.curFile)
+      s.varResolvedType = declT
+      let (isG, sl) = tc.allocVarSlot(nm, declT, not s.varIsLet)
+      s.varIsGlobal.add(isG)
+      s.varSlots.add(sl)
+
+  of skAssign:
+    if not tc.isMutableLVal(s.asgnTarget):
+      cfail("TypeError", "Cannot assign to immutable target (declare with 'var' to allow mutation)", s.line, tc.curFile)
+    let lt = tc.checkExpr(s.asgnTarget)
+    let rt = tc.checkExpr(s.asgnVal)
+    case s.asgnOp
+    of "=":
+      if lt.kind == tkJson and rt.kind in {tkJson, tkStr, tkInt, tkFloat, tkBool}: discard
+      elif not sameType(lt, rt):
+        cfail("TypeError", "Cannot assign '" & $rt & "' to '" & $lt & "'", s.line, tc.curFile)
+    of "+=", "-=", "*=":
+      if lt.kind notin {tkInt, tkFloat} or not sameType(lt, rt):
+        cfail("TypeError", "'" & s.asgnOp & "' requires matching int or float", s.line, tc.curFile)
+    of "&=":
+      if sameType(lt, tStr) and sameType(rt, tStr): discard
+      elif lt.kind == tkSeq and sameType(lt, rt): discard
+      else: cfail("TypeError", "'&=' requires (string, string) or (seq[T], seq[T])", s.line, tc.curFile)
+    else: discard
+
+  of skEcho:
+    for a in s.echoArgs:
+      if tc.checkExpr(a).kind == tkVoid:
+        cfail("TypeError", "Cannot echo a void expression", s.line, tc.curFile)
+
+  of skExpr:
+    discard tc.checkExpr(s.exprStmt)
+
+  of skIf:
+    for br in s.ifBranches:
+      if not sameType(tc.checkExpr(br.cond), tBool):
+        cfail("TypeError", "'if'/'elif' condition must be bool", s.line, tc.curFile)
+      tc.checkBlockScoped(br.body)
+    if s.ifElse.len > 0: tc.checkBlockScoped(s.ifElse)
+
+  of skWhile:
+    if not sameType(tc.checkExpr(s.whileCond), tBool):
+      cfail("TypeError", "'while' condition must be bool", s.line, tc.curFile)
+    inc tc.loopDepth
+    tc.checkBlockScoped(s.whileBody)
+    dec tc.loopDepth
+
+  of skFor:
+    s.forSlots = @[]
+    s.forIsGlobal = (tc.curProcId == 0)
+    s.forIsRange = false
+    if s.forVars.len == 1 and s.forIter.kind == ekBinary and s.forIter.binOp in ["..", "..<"]:
+      discard tc.checkExpr(s.forIter)
+      s.forIsRange = true
+      s.forRangeIncl = (s.forIter.binOp == "..")
+      let saved = tc.scope
+      tc.scope = newScope(saved)
+      let (_, sl) = tc.allocVarSlot(s.forVars[0], tInt, false)
+      s.forSlots.add(sl)
+      inc tc.loopDepth
+      for st in s.forBody: tc.checkStmt(st)
+      dec tc.loopDepth
+      tc.scope = saved
+      return
+
+    let it = tc.checkExpr(s.forIter)
+    let saved = tc.scope
+    tc.scope = newScope(saved)
+    if s.forVars.len == 1:
+      let elemT = case it.kind
+        of tkSeq: it.seqElem
+        of tkStr: tStr
+        of tkTable: it.tabKey
+        of tkJson: tJson
+        else: cfail("TypeError", "Cannot iterate over '" & $it & "'", s.line, tc.curFile)
+      let (_, sl) = tc.allocVarSlot(s.forVars[0], elemT, false)
+      s.forSlots.add(sl)
+    else:
+      case it.kind
+      of tkTable:
+        let (_, sl0) = tc.allocVarSlot(s.forVars[0], it.tabKey, false)
+        let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.tabVal, false)
+        s.forSlots = @[sl0, sl1]
+      of tkSeq:
+        let (_, sl0) = tc.allocVarSlot(s.forVars[0], tInt, false)
+        let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.seqElem, false)
+        s.forSlots = @[sl0, sl1]
+      of tkJson:
+        let (_, sl0) = tc.allocVarSlot(s.forVars[0], tStr, false)
+        let (_, sl1) = tc.allocVarSlot(s.forVars[1], tJson, false)
+        s.forSlots = @[sl0, sl1]
+      else:
+        cfail("TypeError", "Two-variable 'for' requires seq[T], Table[K, V], or JsonNode", s.line, tc.curFile)
+    inc tc.loopDepth
+    for st in s.forBody: tc.checkStmt(st)
+    dec tc.loopDepth
+    tc.scope = saved
+
+  of skCase:
+    let ct = tc.checkExpr(s.caseExpr)
+    var coveredEnums: seq[string]
+    for br in s.caseBranches:
+      for pat in br.pats:
+        let vt = tc.checkExpr(pat.val)
+        if not sameType(ct, vt):
+          cfail("TypeError", "'of' branch value " & $vt & " does not match 'case' type " & $ct, s.line, tc.curFile)
+        if pat.isRange:
+          let ht = tc.checkExpr(pat.hiVal)
+          if not sameType(ct, ht) or ct.kind notin {tkInt, tkEnum, tkStr}:
+            cfail("TypeError", "'of a..b' range requires matching int, enum, or string", s.line, tc.curFile)
+          if ct.kind == tkEnum:
+            let (ok1, t1) = tc.staticLiteralTag(pat.val)
+            let (ok2, t2) = tc.staticLiteralTag(pat.hiVal)
+            if ok1 and ok2:
+              for idx in ct.enumMembers.find(t1) .. ct.enumMembers.find(t2):
+                if ct.enumMembers[idx] notin coveredEnums: coveredEnums.add(ct.enumMembers[idx])
+        elif ct.kind == tkEnum:
+          let (ok, tg) = tc.staticLiteralTag(pat.val)
+          if ok and tg notin coveredEnums: coveredEnums.add(tg)
+      tc.checkBlockScoped(br.body)
+    if s.caseElse.len > 0:
+      tc.checkBlockScoped(s.caseElse)
+    elif ct.kind == tkEnum:
+      var missing: seq[string]
+      for m in ct.enumMembers:
+        if m notin coveredEnums: missing.add(m)
+      if missing.len > 0:
+        cfail("TypeError", "Non-exhaustive 'case' for enum '" & ct.enumName &
+              "'; missing: " & missing.join(", "), s.line, tc.curFile)
+
+  of skTry:
+    tc.checkBlockScoped(s.tryBody)
+    if s.hasExcept:
+      let saved = tc.scope
+      tc.scope = newScope(saved)
+      if s.excVar.len > 0:
+        let (isG, sl) = tc.allocVarSlot(s.excVar, tStr, false)
+        s.excIsGlobal = isG
+        s.excSlot = sl
+      for st in s.exceptBody: tc.checkStmt(st)
+      tc.scope = saved
+    if s.finallyBody.len > 0:
+      tc.checkBlockScoped(s.finallyBody)
+
+  of skRaise:
+    if not sameType(tc.checkExpr(s.raiseExpr), tStr):
+      cfail("TypeError", "'raise' message must be string", s.line, tc.curFile)
+
+  of skProc:
+    var pTypes: seq[ProcParamType]
+    var seenDefault = false
+    for p in s.procParams:
+      let pt = tc.resolveType(p.typ)
+      if not p.defaultExpr.isNil:
+        seenDefault = true
+        if p.isVar: cfail("TypeError", "'var' parameter cannot have a default value", s.line, tc.curFile)
+        if not sameType(pt, tc.checkExpr(p.defaultExpr)):
+          cfail("TypeError", "Default value type mismatch for '" & p.name & "'", s.line, tc.curFile)
+      elif seenDefault:
+        cfail("TypeError", "Required parameter '" & p.name & "' cannot follow default parameter", s.line, tc.curFile)
+      pTypes.add(ProcParamType(name: p.name, typ: pt, isVar: p.isVar,
+                               hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr))
+    let retT = tc.resolveType(s.procRet)
+    let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT)
+    s.procResolvedType = fnT
+    let (isG, pSlot) = tc.allocVarSlot(s.procName, fnT, false)
+    s.procIsGlobal = isG
+    s.procSlot = pSlot
+
+    let savedScope = tc.scope
+    let savedRet = tc.curRet
+    let savedProcId = tc.curProcId
+    let savedLocalCount = tc.curLocalCount
+    let newPid = tc.nextProcId; inc tc.nextProcId
+    s.procId = newPid
+    tc.curProcId = newPid
+    tc.curLocalCount = 0
+    tc.scope = newScope(savedScope)
+    let savedExprBlocks = tc.exprBlockStack
+    tc.exprBlockStack = @[]
+    tc.fnStack.add((newPid, false))
+    s.procResultSlot = -1
+    if retT.kind != tkVoid:
+      let (_, rSlot) = tc.allocVarSlot("result", retT, true)
+      s.procResultSlot = rSlot
+    for p in pTypes:
+      discard tc.allocVarSlot(p.name, p.typ, p.isVar)
+    tc.curRet = retT
+    for i in 0 ..< s.procBody.len:
+      if i == s.procBody.len - 1 and retT.kind != tkVoid and s.procBody[i].kind == skExpr:
+        let exprT = tc.checkExpr(s.procBody[i].exprStmt)
+        if sameType(retT, exprT):
+          s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
+          continue
+      tc.checkStmt(s.procBody[i])
+    s.procLocalCount = tc.curLocalCount
+    s.procUsesUp = tc.fnStack[^1].usesUp
+    discard tc.fnStack.pop()
+    tc.exprBlockStack = savedExprBlocks
+    tc.scope = savedScope
+    tc.curRet = savedRet
+    tc.curProcId = savedProcId
+    tc.curLocalCount = savedLocalCount
+
+  of skReturn:
+    if tc.curProcId == 0:
+      cfail("TypeError", "'return' is only allowed inside a proc", s.line, tc.curFile)
+    if tc.exprBlockStack.len > 0:
+      cfail("TypeError", "'return' cannot leave a block expression", s.line, tc.curFile)
+    if s.retExpr.isNil:
+      if tc.curRet.kind != tkVoid and false: discard # bare 'return' returns 'result'!
+    else:
+      let rt = tc.checkExpr(s.retExpr)
+      if not sameType(tc.curRet, rt):
+        cfail("TypeError", "Return type mismatch: expected " & $tc.curRet & ", got " & $rt, s.line, tc.curFile)
+
+  of skBreak:
+    if s.breakLabel.len > 0:
+      if s.breakLabel notin tc.blockLabels:
+        cfail("TypeError", "'break " & s.breakLabel & "': no enclosing block with that label", s.line, tc.curFile)
+      if tc.exprBlockStack.len > 0:
+        var li = tc.blockLabels.len - 1
+        while li >= 0 and tc.blockLabels[li] != s.breakLabel: dec li
+        if li < tc.exprBlockStack[^1].labelBase:
+          cfail("TypeError", "'break " & s.breakLabel & "' cannot leave a block expression", s.line, tc.curFile)
+    elif tc.loopDepth == 0 and tc.blockDepth == 0:
+      cfail("TypeError", "'break' only allowed inside a loop or a block", s.line, tc.curFile)
+  of skContinue:
+    if tc.loopDepth == 0:
+      cfail("TypeError", "'continue' only allowed inside a loop", s.line, tc.curFile)
+    if tc.exprBlockStack.len > 0 and tc.loopDepth <= tc.exprBlockStack[^1].loopBase:
+      cfail("TypeError", "'continue' cannot leave a block expression", s.line, tc.curFile)
+  of skDefer:
+    cfail("ParseError", "'defer' must be written inside a statement block", s.line, tc.curFile)
+  of skBlock:
+    inc tc.blockDepth
+    if s.blockLabel.len > 0: tc.blockLabels.add(s.blockLabel)
+    tc.checkBlockScoped(s.blockBody)
+    if s.blockLabel.len > 0: tc.blockLabels.setLen(tc.blockLabels.len - 1)
+    dec tc.blockDepth
+  of skDiscard:
+    discard
+

@@ -1,0 +1,26 @@
+#!/usr/bin/env nash
+
+var round = block:
+  var res = 0
+  var argv = args()
+  if argv.len == 0:
+    res = 1
+  else:
+    try:
+      res = parseInt(argv[0])
+    except:
+      res = 1
+  res 
+
+for i in 0..<round:
+  echo "Python"
+  var res = !?time ./mergeCode.py 
+  var dis = res.output.splitLines[1..2]
+  echo dis.join("\n")
+  echo ""
+  echo "Nash"
+  res = !?time ./mergeCode.nash
+  dis = res.output.splitLines[1..2]
+  echo dis.join("\n")
+
+  echo "=========================="

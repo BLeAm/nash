@@ -1,0 +1,450 @@
+proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+  template reqCount(lo, hi: int) =
+    if args.len < lo or args.len > hi:
+      cfail("TypeError", "'" & name & "' expects " & $lo & (if lo != hi: ".." & $hi else: "") &
+            " argument(s), got " & $args.len, line, tc.curFile)
+  template argT(idx: int): NType = tc.checkExpr(args[idx])
+
+  case name
+  # Input & Terminal
+  of "readLine", "readKey", "readPassword":
+    reqCount(0, 1)
+    if args.len == 1 and not sameType(argT(0), tStr):
+      cfail("TypeError", "'" & name & "' prompt must be string", line, tc.curFile)
+    return (true, tStr)
+  # Shell & OS
+  of "sh":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'sh' requires string", line, tc.curFile)
+    return (true, tInt)
+  of "shOut", "quoteShell", "expandTilde", "absolutePath", "parentDir", "extractFilename":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "shExec":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'shExec' requires string", line, tc.curFile)
+    return (true, NType(kind: tkTuple, tupFields: @[("output", tStr), ("code", tInt)]))
+  # Shell-script helpers
+  of "sleep":
+    reqCount(1, 1)
+    if not sameType(argT(0), tInt): cfail("TypeError", "'sleep' requires milliseconds (int)", line, tc.curFile)
+    return (true, tVoid)
+  of "findExe":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'findExe' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "fileSize", "fileMtime":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires a path (string)", line, tc.curFile)
+    return (true, tInt)
+  of "walkDirRec":
+    reqCount(1, 2)
+    if not sameType(argT(0), tStr) or (args.len == 2 and not sameType(argT(1), tBool)):
+      cfail("TypeError", "'walkDirRec' requires (dir: string, yieldDirs: bool = false)", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "parseArgs":
+    reqCount(0, 2)
+    let strSeq = NType(kind: tkSeq, seqElem: tStr)
+    if (args.len >= 1 and not sameType(argT(0), strSeq)) or (args.len == 2 and not sameType(argT(1), strSeq)):
+      cfail("TypeError", "'parseArgs' requires (argv: seq[string] = args(), valueOpts: seq[string] = @[])", line, tc.curFile)
+    return (true, NType(kind: tkTuple, tupFields: @[
+      ("opts", NType(kind: tkTable, tabKey: tStr, tabVal: tStr)),
+      ("flags", strSeq), ("rest", strSeq)]))
+  # Reference types
+  of "isNil":
+    reqCount(1, 1)
+    let nt = argT(0)
+    if not (nt.isRef or nt.kind == tkNil):
+      cfail("TypeError", "'isNil' requires a 'ref' value", line, tc.curFile)
+    return (true, tBool)
+  of "newRef":
+    reqCount(1, 1)
+    let nt = argT(0)
+    if nt.kind notin {tkSeq, tkTable, tkTuple, tkObject}:
+      cfail("TypeError", "'newRef' requires a seq, Table, tuple or object value", line, tc.curFile)
+    return (true, refType(nt))
+  of "deref":
+    reqCount(1, 1)
+    let nt = argT(0)
+    if not nt.isRef:
+      cfail("TypeError", "'deref' requires a 'ref' value", line, tc.curFile)
+    return (true, unrefType(nt))
+  # Regex
+  of "re":
+    reqCount(1, 2)
+    if not sameType(argT(0), tStr) or (args.len == 2 and not sameType(argT(1), tStr)):
+      cfail("TypeError", "'re' requires (pattern: string, flags: string = \"\")", line, tc.curFile)
+    return (true, tRegex)
+  of "escapeRe":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'escapeRe' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "match", "findBounds", "findAll", "search":
+    if args.len < 2 or argT(1).kind != tkRegex: return (false, nil)
+    if name == "findAll":
+      reqCount(2, 2)
+    else:
+      reqCount(2, 3)
+    if not sameType(argT(0), tStr) or (args.len == 3 and not sameType(argT(2), tInt)):
+      cfail("TypeError", "'" & name & "' requires (string, Regex" & (if name == "findAll": ")" else: ", start: int = 0)"), line, tc.curFile)
+    case name
+    of "match": return (true, tBool)
+    of "findAll": return (true, NType(kind: tkSeq, seqElem: tStr))
+    of "findBounds":
+      return (true, NType(kind: tkTuple, tupFields: @[("first", tInt), ("last", tInt)]))
+    else:
+      return (true, NType(kind: tkTuple, tupFields: @[("found", tBool), ("text", tStr),
+        ("first", tInt), ("last", tInt), ("groups", NType(kind: tkSeq, seqElem: tStr)),
+        ("named", NType(kind: tkTable, tabKey: tStr, tabVal: tStr))]))
+  # Process API
+  of "startProcess":
+    reqCount(1, 4)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'startProcess' command must be string", line, tc.curFile)
+    if args.len >= 2 and not sameType(argT(1), NType(kind: tkSeq, seqElem: tStr)):
+      cfail("TypeError", "'startProcess' arguments must be seq[string]", line, tc.curFile)
+    if args.len >= 3 and not sameType(argT(2), tStr):
+      cfail("TypeError", "'startProcess' working directory must be string", line, tc.curFile)
+    if args.len == 4 and not sameType(argT(3), tBool):
+      cfail("TypeError", "'startProcess' mergeStderr must be bool", line, tc.curFile)
+    return (true, tProcess)
+  of "startShell":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'startShell' requires string", line, tc.curFile)
+    return (true, tProcess)
+  of "running", "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll",
+     "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close":
+    if args.len == 0 or argT(0).kind != tkProcess: return (false, nil)
+    case name
+    of "running":
+      reqCount(1, 1)
+      return (true, tBool)
+    of "wait":
+      reqCount(1, 2)
+      if args.len == 2 and not sameType(argT(1), tInt):
+        cfail("TypeError", "'wait' timeout must be int (milliseconds)", line, tc.curFile)
+      return (true, tInt)
+    of "exitCode", "pid":
+      reqCount(1, 1)
+      return (true, tInt)
+    of "readStdout", "readStderr", "readStdoutAll", "readStderrAll":
+      reqCount(1, 1)
+      return (true, tStr)
+    of "writeStdin":
+      reqCount(2, 2)
+      if not sameType(argT(1), tStr): cfail("TypeError", "'writeStdin' requires string", line, tc.curFile)
+      return (true, tVoid)
+    else:
+      reqCount(1, 1)
+      return (true, tVoid)
+  of "joinPath":
+    reqCount(2, 2)
+    if not sameType(argT(0), tStr) or not sameType(argT(1), tStr):
+      cfail("TypeError", "'joinPath' requires (string, string)", line, tc.curFile)
+    return (true, tStr)
+  of "splitFile":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'splitFile' requires string", line, tc.curFile)
+    return (true, NType(kind: tkTuple, tupFields: @[("dir", tStr), ("name", tStr), ("ext", tStr)]))
+  # File & Directory I/O
+  of "readFile":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'readFile' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "readLines", "walkFiles":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "listFiles":
+    reqCount(0, 1)
+    if args.len == 1 and not sameType(argT(0), tStr): cfail("TypeError", "'listFiles' requires string", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "listDir":
+    reqCount(0, 1)
+    if args.len == 1 and not sameType(argT(0), tStr): cfail("TypeError", "'listDir' requires string", line, tc.curFile)
+    let entryT = NType(kind: tkTuple, tupFields: @[("kind", tStr), ("path", tStr)])
+    return (true, NType(kind: tkSeq, seqElem: entryT))
+  of "writeFile", "appendFile", "copyFile", "moveFile", "putEnv":
+    reqCount(2, 2)
+    if not sameType(argT(0), tStr) or not sameType(argT(1), tStr):
+      cfail("TypeError", "'" & name & "' requires (string, string)", line, tc.curFile)
+    return (true, tVoid)
+  of "writeLines":
+    reqCount(2, 2)
+    let t1 = argT(1)
+    if not sameType(argT(0), tStr) or t1.kind != tkSeq or not sameType(t1.seqElem, tStr):
+      cfail("TypeError", "'writeLines' requires (string, seq[string])", line, tc.curFile)
+    return (true, tVoid)
+  of "removeFile", "createDir", "removeDir", "setCurrentDir":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, tVoid)
+  of "fileExists", "dirExists":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, tBool)
+  of "getEnv":
+    reqCount(1, 2)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'getEnv' key must be string", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tStr): cfail("TypeError", "'getEnv' default must be string", line, tc.curFile)
+    return (true, tStr)
+  of "getCurrentDir":
+    reqCount(0, 0); return (true, tStr)
+  of "args":
+    reqCount(0, 0); return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "quit":
+    reqCount(0, 1)
+    if args.len == 1 and not sameType(argT(0), tInt): cfail("TypeError", "'quit' code must be int", line, tc.curFile)
+    return (true, tVoid)
+  # JSON
+  of "toJson":
+    reqCount(1, 2)
+    if argT(0).kind == tkVoid: cfail("TypeError", "Cannot serialize void to JSON", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tBool): cfail("TypeError", "'toJson' pretty flag must be bool", line, tc.curFile)
+    return (true, tStr)
+  of "toJsonPretty":
+    reqCount(1, 1)
+    if argT(0).kind == tkVoid: cfail("TypeError", "Cannot serialize void to JSON", line, tc.curFile)
+    return (true, tStr)
+  of "parseJson":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'parseJson' requires string", line, tc.curFile)
+    return (true, tJson)
+  of "toJsonNode":
+    reqCount(1, 1)
+    if argT(0).kind == tkVoid: cfail("TypeError", "Cannot convert void to JsonNode", line, tc.curFile)
+    return (true, tJson)
+  of "getStr":
+    reqCount(1, 2)
+    if not sameType(argT(0), tJson): cfail("TypeError", "'getStr' requires JsonNode", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tStr): cfail("TypeError", "'getStr' default must be string", line, tc.curFile)
+    return (true, tStr)
+  of "getInt":
+    reqCount(1, 2)
+    if not sameType(argT(0), tJson): cfail("TypeError", "'getInt' requires JsonNode", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tInt): cfail("TypeError", "'getInt' default must be int", line, tc.curFile)
+    return (true, tInt)
+  of "getFloat":
+    reqCount(1, 2)
+    if not sameType(argT(0), tJson): cfail("TypeError", "'getFloat' requires JsonNode", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tFloat): cfail("TypeError", "'getFloat' default must be float", line, tc.curFile)
+    return (true, tFloat)
+  of "getBool":
+    reqCount(1, 2)
+    if not sameType(argT(0), tJson): cfail("TypeError", "'getBool' requires JsonNode", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tBool): cfail("TypeError", "'getBool' default must be bool", line, tc.curFile)
+    return (true, tBool)
+  # Conversions & General
+  of "len":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind notin {tkStr, tkSeq, tkTable, tkTuple, tkJson, tkAny}:
+      cfail("TypeError", "'len' not supported on type '" & $t0 & "'", line, tc.curFile)
+    return (true, tInt)
+  of "ord":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind notin {tkEnum, tkInt, tkBool, tkStr}:
+      cfail("TypeError", "'ord' requires enum, int, bool, or 1-char string", line, tc.curFile)
+    return (true, tInt)
+  of "chr":
+    reqCount(1, 1)
+    if not sameType(argT(0), tInt): cfail("TypeError", "'chr' requires int", line, tc.curFile)
+    return (true, tStr)
+  of "int", "parseInt":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if name == "parseInt" and not sameType(t0, tStr): cfail("TypeError", "'parseInt' requires string", line, tc.curFile)
+    return (true, tInt)
+  of "float", "parseFloat":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if name == "parseFloat" and not sameType(t0, tStr): cfail("TypeError", "'parseFloat' requires string", line, tc.curFile)
+    return (true, tFloat)
+  of "bool", "parseBool":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if name == "parseBool" and not sameType(t0, tStr): cfail("TypeError", "'parseBool' requires string", line, tc.curFile)
+    return (true, tBool)
+  # strutils
+  of "strip", "toLower", "toLowerAscii", "toUpper", "toUpperAscii":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "isEmptyOrWhitespace":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'isEmptyOrWhitespace' requires string", line, tc.curFile)
+    return (true, tBool)
+  of "splitLines", "splitWhitespace":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "split":
+    reqCount(1, 2)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'split' requires string", line, tc.curFile)
+    if args.len == 2:
+      let sepT = argT(1)
+      if not (sameType(sepT, tStr) or sameType(sepT, tRegex)):
+        cfail("TypeError", "'split' separator must be string or Regex", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "join":
+    reqCount(1, 2)
+    let t0 = argT(0)
+    if t0.kind != tkSeq or not sameType(t0.seqElem, tStr):
+      cfail("TypeError", "'join' requires seq[string]", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tStr):
+      cfail("TypeError", "'join' separator must be string", line, tc.curFile)
+    return (true, tStr)
+  of "replace":
+    reqCount(3, 3)
+    let patT = argT(1)
+    if not sameType(argT(0), tStr) or not (sameType(patT, tStr) or sameType(patT, tRegex)) or
+       not sameType(argT(2), tStr):
+      cfail("TypeError", "'replace' requires (string, string|Regex, string)", line, tc.curFile)
+    return (true, tStr)
+  of "startsWith", "endsWith":
+    reqCount(2, 2)
+    let sufT = argT(1)
+    if not sameType(argT(0), tStr) or not (sameType(sufT, tStr) or sameType(sufT, tRegex)):
+      cfail("TypeError", "'" & name & "' requires (string, string|Regex)", line, tc.curFile)
+    return (true, tBool)
+  of "find":
+    reqCount(2, 3)
+    let t0 = argT(0); let t1 = argT(1)
+    if t1.kind == tkRegex and sameType(t0, tStr):
+      if args.len == 3 and not sameType(argT(2), tInt):
+        cfail("TypeError", "'find' start must be int", line, tc.curFile)
+      return (true, tInt)
+    if args.len == 3: cfail("TypeError", "'find' takes a start offset only with a Regex", line, tc.curFile)
+    if sameType(t0, tStr) and sameType(t1, tStr): return (true, tInt)
+    if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tInt)
+    cfail("TypeError", "'find' requires (string, string) or (seq[T], T)", line, tc.curFile)
+  of "repeat":
+    reqCount(2, 2)
+    if not sameType(argT(0), tStr) or not sameType(argT(1), tInt):
+      cfail("TypeError", "'repeat' requires (string, int)", line, tc.curFile)
+    return (true, tStr)
+  of "contains":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t1.kind == tkRegex and sameType(t0, tStr): return (true, tBool)
+    if sameType(t0, tStr) and sameType(t1, tStr): return (true, tBool)
+    if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tBool)
+    cfail("TypeError", "'contains' requires (string, string) or (seq[T], T)", line, tc.curFile)
+  of "count":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t1.kind == tkRegex and sameType(t0, tStr): return (true, tInt)
+    if sameType(t0, tStr) and sameType(t1, tStr): return (true, tInt)
+    if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tInt)
+    cfail("TypeError", "'count' requires (string, string) or (seq[T], T)", line, tc.curFile)
+  # seq & sequtils
+  of "add":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind == tkJson and sameType(t1, tJson): return (true, tVoid)
+    if not tc.isMutableLVal(args[0]):
+      cfail("TypeError", "Cannot call 'add' on immutable seq; declare with 'var'", line, tc.curFile)
+    if t0.kind != tkSeq or not sameType(t0.seqElem, t1):
+      cfail("TypeError", "'add' expects (seq[T], T), got (" & $t0 & ", " & $t1 & ")", line, tc.curFile)
+    return (true, tVoid)
+  of "pop":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not tc.isMutableLVal(args[0]) or t0.kind != tkSeq:
+      cfail("TypeError", "'pop' requires mutable seq[T]", line, tc.curFile)
+    return (true, t0.seqElem)
+  of "delete":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if not tc.isMutableLVal(args[0]) or t0.kind != tkSeq or not sameType(t1, tInt):
+      cfail("TypeError", "'delete' requires (var seq[T], int)", line, tc.curFile)
+    return (true, tVoid)
+  of "deduplicate", "reversed":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkSeq: cfail("TypeError", "'" & name & "' requires seq[T]", line, tc.curFile)
+    return (true, t0)
+  of "concat":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind != tkSeq or not sameType(t0, t1):
+      cfail("TypeError", "'concat' requires two seq[T] of matching element types", line, tc.curFile)
+    return (true, t0)
+  of "zip":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind != tkSeq or t1.kind != tkSeq:
+      cfail("TypeError", "'zip' requires (seq[A], seq[B])", line, tc.curFile)
+    let tup = NType(kind: tkTuple, tupFields: @[("a", t0.seqElem), ("b", t1.seqElem)])
+    return (true, NType(kind: tkSeq, seqElem: tup))
+  of "map":
+    reqCount(2, 2)
+    let t0 = argT(0); let fn = argT(1)
+    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(t0.seqElem, fn.procParams[0].typ):
+      cfail("TypeError", "'map' requires (seq[T], proc(x: T): R)", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: fn.procRet))
+  of "filter":
+    reqCount(2, 2)
+    let t0 = argT(0); let fn = argT(1)
+    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(t0.seqElem, fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
+      cfail("TypeError", "'filter' requires (seq[T], proc(x: T): bool)", line, tc.curFile)
+    return (true, t0)
+  of "any", "all":
+    reqCount(2, 2)
+    let t0 = argT(0); let fn = argT(1)
+    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(t0.seqElem, fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
+      cfail("TypeError", "'" & name & "' requires (seq[T], proc(x: T): bool)", line, tc.curFile)
+    return (true, tBool)
+  of "foldl":
+    reqCount(3, 3)
+    let t0 = argT(0); let initT = argT(1); let fn = argT(2)
+    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 2 or
+       not sameType(fn.procParams[0].typ, initT) or not sameType(fn.procParams[1].typ, t0.seqElem) or
+       not sameType(fn.procRet, initT):
+      cfail("TypeError", "'foldl' requires (seq[T], init: R, proc(acc: R, x: T): R)", line, tc.curFile)
+    return (true, initT)
+  # Table & JsonNode operations
+  of "hasKey":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind == tkJson and sameType(t1, tStr): return (true, tBool)
+    if t0.kind != tkTable or not sameType(t0.tabKey, t1):
+      cfail("TypeError", "'hasKey' requires (Table[K, V], K) or (JsonNode, string)", line, tc.curFile)
+    return (true, tBool)
+  of "getOrDefault":
+    reqCount(3, 3)
+    let t0 = argT(0); let t1 = argT(1); let t2 = argT(2)
+    if t0.kind != tkTable or not sameType(t0.tabKey, t1) or not sameType(t0.tabVal, t2):
+      cfail("TypeError", "'getOrDefault' requires (Table[K, V], K, V)", line, tc.curFile)
+    return (true, t0.tabVal)
+  of "del":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind == tkJson and sameType(t1, tStr): return (true, tVoid)
+    if not tc.isMutableLVal(args[0]) or t0.kind != tkTable or not sameType(t0.tabKey, t1):
+      cfail("TypeError", "'del' requires (var Table[K, V], K) or (JsonNode, string)", line, tc.curFile)
+    return (true, tVoid)
+  of "clear":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not tc.isMutableLVal(args[0]) or t0.kind != tkTable:
+      cfail("TypeError", "'clear' requires var Table[K, V]", line, tc.curFile)
+    return (true, tVoid)
+  of "keys":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind == tkJson: return (true, NType(kind: tkSeq, seqElem: tStr))
+    if t0.kind != tkTable: cfail("TypeError", "'keys' requires Table[K, V]", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: t0.tabKey))
+  of "values":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkTable: cfail("TypeError", "'values' requires Table[K, V]", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: t0.tabVal))
+  else:
+    return (false, nil)
+
