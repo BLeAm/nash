@@ -2,14 +2,22 @@
 {
 "include":[],
 "exclude":[
+  "./buildNash",
+  "./genInterface.nash",
+  "./genInterface.py",
+  "./interfaces.txt",
+  "./manual.chatgpt.md",
+  "./manual.md",
   "./mbconfig.json",
-  "./buildNash.nsh.bak",
   "./mergeCode.nash",
+  "./buildNash.nsh.bak",
   "./nash",
+  "./nash_clang",
   "./patcher.py",
+  "./plan.pdf",
+  "./result.txt",
   "./runner.nash",
   "./test_all.nsh",
-  "./result.txt",
-  "./plan.pdf"
+  "./test_expr.nash"
 ]
 }

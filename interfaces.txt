@@ -1,0 +1,411 @@
+### This file consists of the Nash project's structure and all interfaces within each file, helping the user and AI communicate, reference, and collaborate to develop the project.
+
+=====================
+Project structure
+
+./nash.nim
+./src/01_diagnostics.nim
+./src/02_regex_engine.nim
+./src/03_process_handles.nim
+./src/04_types_ast.nim
+./src/05_values_json.nim
+./src/06_lexer.nim
+./src/07_parser.nim
+./src/08_typechecker_core.nim
+./src/09_typechecker_builtins.nim
+./src/10_typechecker_expr.nim
+./src/11_typechecker_stmt.nim
+./src/12_vm_core.nim
+./src/13_vm_builtins.nim
+./src/14_vm_eval.nim
+./src/15_vm_exec.nim
+./src/16_runner_docs.nim
+./src/17_repl_highlight.nim
+./src/18_terminal_raw.nim
+./src/19_completion.nim
+./src/20_line_editor.nim
+./src/21_repl_engine.nim
+./src/22_pager_manual.nim
+./src/23_block_editor.nim
+./src/24_repl_loop.nim
+./src/25_cli_main.nim
+
+=======================
+Interfaces within each file.
+
+
+------------- ./nash.nim ------------
+import std/[os, osproc, tables, hashes, strutils, sequtils, terminal, json, streams, algorithm, times, monotimes]
+from std/posix import nil
+
+# ---- source parts (textual `include`, order matters) ----
+include "src/01_diagnostics.nim"
+include "src/02_regex_engine.nim"
+include "src/03_process_handles.nim"
+include "src/04_types_ast.nim"
+include "src/05_values_json.nim"
+include "src/06_lexer.nim"
+include "src/07_parser.nim"
+include "src/08_typechecker_core.nim"
+include "src/09_typechecker_builtins.nim"
+include "src/10_typechecker_expr.nim"
+include "src/11_typechecker_stmt.nim"
+include "src/12_vm_core.nim"
+include "src/13_vm_builtins.nim"
+include "src/14_vm_eval.nim"
+include "src/15_vm_exec.nim"
+include "src/16_runner_docs.nim"
+include "src/17_repl_highlight.nim"
+include "src/18_terminal_raw.nim"
+include "src/19_completion.nim"
+include "src/20_line_editor.nim"
+include "src/21_repl_engine.nim"
+include "src/22_pager_manual.nim"
+include "src/23_block_editor.nim"
+include "src/24_repl_loop.nim"
+include "src/25_cli_main.nim"
+
+
+------------- ./src/01_diagnostics.nim ------------
+type
+  NashCompileError = object of CatchableError
+    line: int
+    file: string
+proc cfail(kind, msg: string, line = 0, file = "") {.noreturn.} =
+proc rfail(msg: string, line = 0) {.noreturn.} =
+
+------------- ./src/02_regex_engine.nim ------------
+type
+  RxKind = enum
+    rxEmpty, rxChar, rxLit, rxAny, rxSet, rxSeq, rxAlt, rxRepeat, rxGroup, rxBackref,
+    rxBol, rxEol, rxWordB, rxNotWordB, rxStartText, rxEndText, rxEndTextNl, rxLook
+proc rxFail(msg, pat: string) {.noreturn.} =
+proc rxDecode(s: string, i: int): (int, int) =
+proc rxEncode(cp: int): string =
+proc rxCpNode(cp: int, icase: bool): RxNode =
+proc rxAddRange(node: RxNode, lo, hi: int) =
+proc rxFoldSet(node: RxNode) =
+proc rxAddClassEscape(node: RxNode, c: char): bool =
+proc rxAddPosix(node: RxNode, name: string): bool =
+proc rxSimpleEscape(c: char): int =
+proc rxReadCp(p: var RxParser): int =
+proc rxParseHex(p: var RxParser): int =
+proc rxParseAlt(p: var RxParser): RxNode
+
+proc rxParseClass(p: var RxParser): RxNode =
+proc rxParseEscape(p: var RxParser): RxNode =
+proc rxParseGroup(p: var RxParser): RxNode =
+proc rxParseAtom(p: var RxParser): RxNode =
+proc rxParseQuant(p: var RxParser, atom: RxNode): RxNode =
+proc rxMergeLiterals(items: seq[RxNode]): seq[RxNode] =
+proc rxParseSeq(p: var RxParser): RxNode =
+proc rxParseAlt(p: var RxParser): RxNode =
+proc rxPrefixOf(n: RxNode): string =
+proc rxCompile(pattern, flags: string): RegexObj =
+proc rxGet(pattern, flags: string): RegexObj =
+proc rxIsWordAt(s: string, i: int): bool =
+proc rxSetAdv(n: RxNode, s: string, i: int): int =
+proc rxSingleAdv(n: RxNode, s: string, i: int): int =
+proc rxMatch(m: RxMatcher, n: RxNode, i: int, k: RxCont): bool
+proc rxRepeatGeneral(m: RxMatcher, n: RxNode, count: int, i: int, k: RxCont): bool
+
+proc rxMatchSeq(m: RxMatcher, kids: seq[RxNode], idx: int, i: int, k: RxCont): bool =
+proc rxRepeatGeneral(m: RxMatcher, n: RxNode, count: int, i: int, k: RxCont): bool =
+proc rxMatch(m: RxMatcher, n: RxNode, i: int, k: RxCont): bool =
+proc rxNewMatcher(re: RegexObj, s: string): RxMatcher =
+proc rxTryAt(re: RegexObj, m: RxMatcher, pos: int): bool =
+proc rxSearch(re: RegexObj, s: string, start: int): seq[int] =
+proc rxMatchAt(re: RegexObj, s: string, start: int): seq[int] =
+proc rxEndsWith(re: RegexObj, s: string): bool =
+proc rxGroupText(s: string, caps: seq[int], g: int): string =
+proc rxFindAllCaps(re: RegexObj, s: string): seq[seq[int]] =
+proc rxExpandTemplate(re: RegexObj, by, s: string, caps: seq[int]): string =
+proc rxReplace(re: RegexObj, s, by: string): string =
+proc rxSplit(re: RegexObj, s: string): seq[string] =
+proc rxEscape(s: string): string =
+
+------------- ./src/03_process_handles.nim ------------
+type
+  ProcHandle = ref object
+    p: Process
+    cmd: string
+    outBuf: string
+    errBuf: string
+    outEof: bool
+    errEof: bool
+    exitCode: int
+proc phWrap(p: Process, cmd: string, mergedErr: bool): ProcHandle =
+proc phReadAvail(fd: FileHandle, timeoutMs: int, eof: var bool): string =
+proc phDrain(h: ProcHandle) =
+proc phTakeOut(h: ProcHandle): string =
+proc phTakeErr(h: ProcHandle): string =
+proc phPoll(h: ProcHandle, timeoutMs: int) =
+proc phReadAllOut(h: ProcHandle): string =
+proc phReadAllErr(h: ProcHandle): string =
+proc phRunning(h: ProcHandle): bool =
+proc phWait(h: ProcHandle, timeoutMs: int): int =
+proc phStart(cmd: string, args: seq[string], cwd: string, mergeErr: bool): ProcHandle =
+proc shFastArgv(cmd: string): seq[string] =
+proc shellExe(): string =
+proc shArgv(cmd: string): (string, seq[string]) =
+proc stripTrailingNl(s: string): string =
+proc runShellExitCode(cmd: string): int =
+proc runShellOutput(cmd: string): string =
+proc runShellBoth(cmd: string): (string, int) =
+
+------------- ./src/04_types_ast.nim ------------
+type
+  TypeKind = enum
+    tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr,
+    tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil
+proc `$`(t: NType): string =
+
+------------- ./src/05_values_json.nim ------------
+proc isStaticFieldActive(objType: NType, activeTag: string, f: ObjectFieldDef): bool =
+proc discTagOf(v: Val): string =
+proc defaultVal(t: NType): Val =
+proc refType(t: NType): NType =
+proc unrefType(t: NType): NType =
+proc isShared(v: Val): bool =
+proc cloneValueSemantics(v: Val): Val
+
+# Always copies the top-level container (used by deref); nested values follow their own semantics.
+proc cloneDeep(v: Val): Val =
+proc cloneValueSemantics(v: Val): Val =
+proc cloneElems(xs: seq[Val]): seq[Val] =
+proc exprMayAlias(e: Expr): bool =
+proc cloneFor(e: Expr, v: Val): Val {.inline.} =
+proc sameInstance(a, b: Val): bool =
+proc valToStr(v: Val, quoteStrings = false): string =
+proc valToJsonNode(v: Val): JsonNode =
+proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
+
+------------- ./src/06_lexer.nim ------------
+type
+  TokKind = enum
+    tokEof, tokNewline, tokIndent, tokDedent,
+    tokInt, tokFloat, tokBool, tokStr, tokFmtStr,
+    tokShellCode, tokShellOut, tokShellBoth, tokBangOut, tokBangBoth, tokIdent,
+    tokVar, tokLet, tokConst, tokType, tokEnum, tokTuple, tokObject,
+    tokCase, tokOf, tokIf, tokElif, tokElse, tokWhile, tokFor, tokIn, tokNotin,
+    tokProc, tokReturn, tokBreak, tokContinue, tokDiscard, tokEcho, tokBlock, tokNil, tokDefer,
+    tokTry, tokExcept, tokFinally, tokRaise, tokImport,
+    tokAnd, tokOr, tokNot, tokDiv, tokMod,
+    tokOp, tokAssign, tokArrow, tokColon, tokComma, tokDot, tokCaret, tokAt, tokDollar,
+    tokLParen, tokRParen, tokLBracket, tokRBracket, tokLBrace, tokRBrace
+proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
+proc readRawStr(src: string, i: var int, line: int, file = ""): string =
+proc tokenize(src: string, file = ""): seq[Token] =
+
+------------- ./src/07_parser.nim ------------
+type
+  Parser = object
+    toks: seq[Token]
+    pos: int
+    prevLine: int
+    file: string
+proc cur(p: Parser): Token =
+proc peek(p: Parser, offset = 1): Token =
+proc advance(p: var Parser): Token =
+proc match(p: var Parser, k: TokKind): bool =
+proc expect(p: var Parser, k: TokKind, msg = ""): Token =
+proc parseExpr(p: var Parser, minPrec = 0): Expr
+proc parseStmt(p: var Parser): Stmt
+proc parseBlock(p: var Parser): seq[Stmt]
+proc parseTypeNode(p: var Parser): TypeNode
+
+proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
+proc isArrowAfterParen(p: Parser): bool =
+proc parseParamList(p: var Parser): seq[ParamDecl] =
+proc parseTypeNode(p: var Parser): TypeNode =
+proc parsePrimary(p: var Parser): Expr =
+proc parseUnary(p: var Parser): Expr =
+proc binPrec(t: Token): int =
+proc parseExpr(p: var Parser, minPrec = 0): Expr =
+proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
+proc parseBlock(p: var Parser): seq[Stmt] =
+proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
+proc parseSingleTypeDecl(p: var Parser): Stmt =
+proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
+proc parseImportItem(p: var Parser): string =
+proc parseStmt(p: var Parser): Stmt =
+proc parseProgram(src: string, file = ""): seq[Stmt] =
+
+------------- ./src/08_typechecker_core.nim ------------
+type
+  SymInfo = object
+    typ: NType
+    mutable: bool
+    isGlobal: bool
+    isEnumConst: bool
+    slot: int
+    ownerProcId: int
+proc newScope(parent: TypeScope = nil): TypeScope =
+proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bool, int) =
+proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
+proc sameType(a, b: NType): bool =
+proc resolveType(tc: TypeChecker, tn: TypeNode): NType
+
+proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
+proc resolveType(tc: TypeChecker, tn: TypeNode): NType =
+proc checkExpr(tc: TypeChecker, e: Expr): NType
+proc checkStmt(tc: TypeChecker, s: Stmt)
+
+proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
+
+------------- ./src/09_typechecker_builtins.nim ------------
+proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+
+------------- ./src/10_typechecker_expr.nim ------------
+proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
+proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
+proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+proc checkExpr(tc: TypeChecker, e: Expr): NType =
+
+------------- ./src/11_typechecker_stmt.nim ------------
+proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
+proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
+proc checkStmt(tc: TypeChecker, s: Stmt) =
+
+------------- ./src/12_vm_core.nim ------------
+type
+  SigKind = enum sigNone, sigReturn, sigBreak, sigContinue
+  ExecSig = object
+    kind: SigKind
+    hasRetVal: bool
+    label: string
+    val: Val
+proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
+proc syncWithTypeChecker(vm: VM, tc: TypeChecker) =
+proc setSlot(vm: VM, isGlobal: bool, slot: int, fp: int, v: Val) {.inline.} =
+proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
+proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
+proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
+
+proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
+proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
+proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
+
+------------- ./src/13_vm_builtins.nim ------------
+proc readPasswordCompat(prompt: string): string =
+proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
+proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
+
+------------- ./src/14_vm_eval.nim ------------
+proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
+proc callUfcsOrExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val {.inline.} =
+
+------------- ./src/15_vm_exec.nim ------------
+proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
+proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
+proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
+
+------------- ./src/16_runner_docs.nim ------------
+type
+  BuiltinDoc = object
+    name: string
+    sig: string
+    category: string
+    desc: string
+proc reportError(ex: ref Exception) =
+proc execTop(vm: VM, stmts: seq[Stmt]) =
+proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
+proc runScript(src, path: string, scriptArgs: seq[string]): int =
+proc checkScript(src, path: string): int =
+
+------------- ./src/17_repl_highlight.nim ------------
+proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
+proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
+
+------------- ./src/18_terminal_raw.nim ------------
+type
+  KeyKind = enum
+    kkChar, kkEnter, kkTab, kkShiftTab, kkBackspace, kkDelete,
+    kkLeft, kkRight, kkUp, kkDown, kkHome, kkEnd,
+    kkWordLeft, kkWordRight, kkPageUp, kkPageDown,
+    kkCtrlA, kkCtrlB, kkCtrlC, kkCtrlD, kkCtrlE, kkCtrlF,
+    kkCtrlK, kkCtrlL, kkCtrlN, kkCtrlP, kkCtrlR, kkCtrlU, kkCtrlW, kkCtrlY,
+    kkAltBackspace, kkAltD, kkAltEnter, kkEsc, kkEof, kkUnknown
+proc utf8CharLen(b: char): int {.inline.} =
+proc prevUtf8Boundary(s: string, pos: int): int =
+proc nextUtf8Boundary(s: string, pos: int): int =
+proc displayCols(s: string, stopByte = -1): int =
+proc readKeyEvent(): KeyEvent =
+
+------------- ./src/19_completion.nim ------------
+proc methodsForType(t: NType): seq[string] =
+proc completeFilePath(prefix: string): seq[string] =
+proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
+proc longestCommonPrefix(strs: seq[string]): string =
+
+------------- ./src/20_line_editor.nim ------------
+type
+  ReadOutcome = enum
+    roSubmit, roSubmitBlock, roInterrupt, roEof
+proc loadHistory(ed: LineEditor) =
+proc addHistory(ed: LineEditor, entry: string) =
+proc findGhostSuggestion(ed: LineEditor, buf: string, tc: TypeChecker): string =
+proc renderEditorLine(promptVis, promptStyled, buf: string, cursor: int,
+                      ghost: string, menuItems: seq[string], menuIdx: int,
+                      searchMode: bool, searchQuery: string, searchMatch: string,
+                      tc: TypeChecker, prevMenuLines: var int) =
+proc clearMenuBelow(prevMenuLines: var int) =
+proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
+                         initialIndent: string, tc: TypeChecker,
+                         outLine: var string): ReadOutcome =
+
+------------- ./src/21_repl_engine.nim ------------
+type
+  TcSnapshot = object
+    scope: TypeScope
+    blockDepth: int
+    blockLabels: seq[string]
+    exprBlockStack: seq[tuple[loopBase: int, labelBase: int]]
+    fnStack: seq[tuple[procId: int, usesUp: bool]]
+    globalSyms: Table[string, SymInfo]
+    types: Table[string, NType]
+    nextGlobalSlot: int
+    nextProcId: int
+    curProcId: int
+    curLocalCount: int
+    loopDepth: int
+    curRet: NType
+    curFile: string
+    dirStack: seq[string]
+    loadedModules: Table[string, bool]
+    loadingStack: seq[string]
+proc snapshot(tc: TypeChecker): TcSnapshot =
+proc restore(tc: TypeChecker, s: TcSnapshot) =
+proc setReplVar(tc: TypeChecker, vm: VM, name: string, typ: NType, rawVal: Val) =
+proc scanOpen(buf: string): (int, bool) =
+proc stripComment(line: string): string =
+proc opensBlock(code: string): bool =
+proc leadingIndentCount(line: string): int =
+proc printReplHelp() =
+proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
+proc printWhosTable(tc: TypeChecker, vm: VM) =
+proc formatDurationNs(ns: int64): string =
+proc evalReplInput(tc: TypeChecker, vm: VM, src: string, cellNum: int, isTty: bool): bool =
+proc runTimeCommand(tc: TypeChecker, vm: VM, code: string, cellNum: int, isTty: bool) =
+proc runTimeitCommand(tc: TypeChecker, vm: VM, code: string) =
+proc replTypeOf(tc: TypeChecker, exprSrc: string) =
+
+------------- ./src/22_pager_manual.nim ------------
+proc displayWithPager(title, content: string) =
+proc getFullHelpManual(): string =
+
+------------- ./src/23_block_editor.nim ------------
+proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
+                       lines: seq[string], curRow, curCol: int,
+                       ghost: string, searchMode: bool, searchQuery, searchMatch: string,
+                       tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int) =
+proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
+                          tc: TypeChecker, outBlock: var string): ReadOutcome =
+
+------------- ./src/24_repl_loop.nim ------------
+proc replLoop(tcIn: TypeChecker, vmIn: VM) =
+
+------------- ./src/25_cli_main.nim ------------
+proc printUsage() =
+proc main() =
