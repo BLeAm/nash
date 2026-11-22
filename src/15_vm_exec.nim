@@ -163,7 +163,8 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     echo outStr
 
   of skExpr:
-    discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+    if s.isValue: vm.lastTail = vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+    else: discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
 
   of skIf:
     for br in s.ifBranches:
@@ -324,11 +325,13 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
             outSig = sig
             break
     finally:
+      let keepTail = vm.lastTail            # a `finally` must not clobber a block-expression value
       for st in s.finallyBody:
         let sig = vm.execStmt(fp, curClosure, st)
         if sig.kind != sigNone:
           outSig = sig
           break
+      vm.lastTail = keepTail
     return outSig
 
   of skRaise:

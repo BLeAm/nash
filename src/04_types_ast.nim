@@ -191,6 +191,7 @@ type
 
   Stmt = ref object
     line: int
+    isValue: bool        # tail expression whose value feeds a block expression (if/case/try)
     case kind: StmtKind
     of skVar:
       varIsLet: bool

@@ -1,62 +1,64 @@
 #!/usr/bin/env python3
 """
-patcher.py - add Nim-style `try` *expressions* to the Nash interpreter.
+patcher.py - Nim-style value-producing `try` / `if` / `case` for the Nash interpreter.
 
-After patching, all of these work (and yield the value of the last expression
-of the `try` body, or of the `except` body when an exception was raised):
+After patching, the last statement of a `block:` may be a multi-line
+`if`/`elif`/`else`, a `case`, or a `try`/`except` (nested to any depth), and the
+block takes the value of the branch that ran:
 
-    var a = try: parseInt("x") except: 0
+    files = block:
+      if argv.rest.len > 0:
+        argv.rest
+      else:
+        if config.include.len > 0:
+          config.include
+        else:
+          walkDirRec(".").filter((e: string) => not e.endsWith(".bak"))
 
-    var b = try:
+    var a = try: parseInt("x") except: 0          # one-liner
+    var b = try:                                  # multi-line
       parseInt("x")
     except:
       0
+    var c = if n > 0:                             # `if` / `case` directly as expression
+      "pos"
+    else:
+      "non-pos"
 
-    var c = block:
-      try:
-        parseInt("x")
-      except:
-        0
+Rules (same as Nim): all branches must have the same type; a branch that ends in
+raise / return / break / continue does not count; an `if` without `else` is void.
 
-It also lets `try`/`except`/`finally` (and therefore `defer`) appear as the
-last statement of a `block:` expression, and nested `try` expressions.
+This script works on BOTH the original sources and sources already patched by the
+previous (try-only) version of patcher.py: it upgrades that patch in place.
 
-How it works (3 files touched, nothing else):
-  src/07_parser.nim         `try:` in expression position is wrapped into a
-                            block expression:  ekBlock(blkBody = @[<try stmt>])
-  src/10_typechecker_expr.nim  a block expression whose LAST statement is a
-                            `try` gets the type of the try body / except body
-                            (they must agree, unless one of them ends in
-                            raise / return / break / continue).
-  src/14_vm_eval.nim        the same case in the VM: evaluate the try and
-                            return the value of its tail expression.
+Files touched:
+  src/04_types_ast.nim            Stmt gets a flag `isValue` (tail expr that feeds a block)
+  src/07_parser.nim               `try:` / multi-line `if` / `case` accepted as expressions
+  src/10_typechecker_expr.nim     type of a block whose tail is if/case/try
+  src/12_vm_core.nim              VM gets `lastTail` (where a flagged tail stores its value)
+  src/14_vm_eval.nim              block expression returns the tail value
+  src/15_vm_exec.nim              flagged expression statements store their value;
+                                  `finally` no longer clobbers it
 
 Usage:
     python3 patcher.py                 # run from the project root (where src/ is)
     python3 patcher.py /path/to/nash   # or give the project directory
     python3 patcher.py --dry-run       # only check that everything would apply
-    python3 patcher.py --revert        # restore the *.bak files made by the patch
+    python3 patcher.py --revert        # restore the *.bak files (= the original sources)
 
-The script is idempotent (safe to run twice), checks every anchor BEFORE
-writing anything, and keeps a one-time backup as <file>.bak.
+Idempotent; every anchor is verified BEFORE anything is written; one-time backups
+are kept as <file>.bak (an existing .bak from the earlier patch is left untouched,
+so --revert always returns to the original sources).
 """
 import os
 import shutil
 import sys
 
-# --------------------------------------------------------------------------- #
-# Patch definitions
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
+# Old (v1 = try-only) texts that must be recognised / replaced
+# =========================================================================== #
 
-PARSER_FILE = "src/07_parser.nim"
-TC_FILE = "src/10_typechecker_expr.nim"
-VM_FILE = "src/14_vm_eval.nim"
-
-# ---- 1. parser: `try:` as an expression -------------------------------------
-PARSER_OLD = """\
-    return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
-"""
-PARSER_NEW = """\
+V1_PARSER_NEW = """\
     return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
   of tokTry:
     # `try:` used as an expression (Nim: `var x = try: f() except: 0`).
@@ -64,11 +66,8 @@ PARSER_NEW = """\
     # statement; the type checker / VM then use the tail-try as the block value.
     return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
 """
-PARSER_MARKER = "`try:` used as an expression"
 
-# ---- 2. type checker ---------------------------------------------------------
-TC_HELPERS_ANCHOR = "proc checkExpr(tc: TypeChecker, e: Expr): NType =\n"
-TC_HELPERS = """\
+V1_TC_HELPERS = """\
 # ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
 proc stmtDiverges(s: Stmt): bool =
   s.kind in {skRaise, skReturn, skBreak, skContinue}
@@ -121,15 +120,8 @@ proc checkTryValue(tc: TypeChecker, s: Stmt): NType =
   bodyT
 
 """
-TC_MARKER = "proc checkTryValue(tc: TypeChecker, s: Stmt): NType =\n"
 
-TC_BLOCK_OLD = """\
-      if idx == e.blkBody.len - 1 and st.kind == skExpr:
-        blkType = tc.checkExpr(st.exprStmt)
-      else:
-        tc.checkStmt(st)
-"""
-TC_BLOCK_NEW = """\
+V1_TC_BLOCK_NEW = """\
       if idx == e.blkBody.len - 1 and st.kind == skExpr:
         blkType = tc.checkExpr(st.exprStmt)
       elif idx == e.blkBody.len - 1 and st.kind == skTry:
@@ -137,11 +129,8 @@ TC_BLOCK_NEW = """\
       else:
         tc.checkStmt(st)
 """
-TC_BLOCK_MARKER = "blkType = tc.checkTryValue(st)"
 
-# ---- 3. VM -------------------------------------------------------------------
-VM_HELPERS_ANCHOR = "proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =\n"
-VM_HELPERS = """\
+V1_VM_HELPERS = """\
 # ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
 proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val)
 
@@ -183,13 +172,8 @@ proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val)
   (outSig, outVal)
 
 """
-VM_MARKER = "proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val) =\n"
 
-VM_BLOCK_OLD = """\
-      if bi == blkLen - 1 and bst.kind == skExpr:
-        return vm.evalExpr(fp, curClosure, bst.exprStmt)
-"""
-VM_BLOCK_NEW = """\
+V1_VM_BLOCK_NEW = """\
       if bi == blkLen - 1 and bst.kind == skExpr:
         return vm.evalExpr(fp, curClosure, bst.exprStmt)
       if bi == blkLen - 1 and bst.kind == skTry:
@@ -200,26 +184,245 @@ VM_BLOCK_NEW = """\
           rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
         return tr[1]
 """
-VM_BLOCK_MARKER = "let tr = vm.execTryValue(fp, curClosure, bst)"
 
-# Each step: (file, description, marker (already applied?), old, new)
-# "insert-before" steps use old == anchor and new == helpers + anchor.
+# =========================================================================== #
+# Original (unpatched) texts
+# =========================================================================== #
+
+ORIG_PARSER_BLOCK = """\
+    return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
+"""
+ORIG_TC_BLOCK = """\
+      if idx == e.blkBody.len - 1 and st.kind == skExpr:
+        blkType = tc.checkExpr(st.exprStmt)
+      else:
+        tc.checkStmt(st)
+"""
+ORIG_VM_BLOCK = """\
+      if bi == blkLen - 1 and bst.kind == skExpr:
+        return vm.evalExpr(fp, curClosure, bst.exprStmt)
+"""
+
+# =========================================================================== #
+# New (v2) texts
+# =========================================================================== #
+
+# ---- 04_types_ast.nim -------------------------------------------------------
+AST_OLD = """\
+  Stmt = ref object
+    line: int
+    case kind: StmtKind
+"""
+AST_NEW = """\
+  Stmt = ref object
+    line: int
+    isValue: bool        # tail expression whose value feeds a block expression (if/case/try)
+    case kind: StmtKind
+"""
+AST_MARKER = "isValue: bool"
+
+# ---- 07_parser.nim ----------------------------------------------------------
+PARSER_NEW = """\
+    return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
+  of tokTry, tokCase:
+    # `try:` / `case` used as an expression (Nim: `var x = try: f() except: 0`).
+    # Wrapped into a block expression whose only (= tail) statement is that
+    # statement; the type checker / VM then use the tail as the block's value.
+    return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
+"""
+PARSER_MARKER = "of tokTry, tokCase:"
+
+PARSER_IF_OLD = """\
+  of tokIf:
+    discard p.advance()
+    let cond = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
+"""
+PARSER_IF_NEW = """\
+  of tokIf:
+    let ifStart = p.pos
+    let ifPrev = p.prevLine
+    discard p.advance()
+    let cond = p.parseExpr()
+    discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
+    if p.cur.kind == tokNewline:
+      # multi-line `if ...:` / `elif` / `else:` used as an expression:
+      # re-parse it as a statement and wrap it into a block expression
+      p.pos = ifStart
+      p.prevLine = ifPrev
+      return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
+"""
+PARSER_IF_MARKER = "let ifStart = p.pos"
+
+# ---- 10_typechecker_expr.nim ------------------------------------------------
+TC_HELPERS_ANCHOR = "proc checkExpr(tc: TypeChecker, e: Expr): NType =\n"
+TC_HELPERS = """\
+# ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
+# These run AFTER the statement was type-checked: they read the types the checker
+# stored on the tail expressions and flag those expressions (Stmt.isValue) so that
+# the VM keeps their value.  Returns (type, alwaysLeaves).
+proc joinTailTypes(tc: TypeChecker, parts: seq[(NType, bool)], what: string,
+                   line: int): (NType, bool) =
+  var res: NType = nil
+  for p in parts:
+    if p[1]: continue                      # this branch always leaves (raise/return/...)
+    if res.isNil: res = p[0]
+    elif not sameType(res, p[0]):
+      cfail("TypeError", "'" & what & "' expression branches have mismatched types: " &
+            $res & " vs " & $p[0], line, tc.curFile)
+  if res.isNil: return (tVoid, true)
+  (res, false)
+
+proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+  if stmts.len == 0: return (tVoid, false)
+  let st = stmts[^1]
+  case st.kind
+  of skExpr:
+    st.isValue = true
+    if st.exprStmt.typ.isNil: return (tVoid, false)
+    return (st.exprStmt.typ, false)
+  of skRaise, skReturn, skBreak, skContinue:
+    return (tVoid, true)
+  of skIf:
+    if st.ifElse.len == 0: return (tVoid, false)     # `if` without `else` has no value
+    var parts: seq[(NType, bool)]
+    for br in st.ifBranches: parts.add(tc.stmtsTailType(br.body))
+    parts.add(tc.stmtsTailType(st.ifElse))
+    return tc.joinTailTypes(parts, "if", st.line)
+  of skCase:
+    var parts: seq[(NType, bool)]
+    for br in st.caseBranches: parts.add(tc.stmtsTailType(br.body))
+    if st.caseElse.len > 0: parts.add(tc.stmtsTailType(st.caseElse))
+    return tc.joinTailTypes(parts, "case", st.line)
+  of skTry:
+    var parts: seq[(NType, bool)]
+    parts.add(tc.stmtsTailType(st.tryBody))
+    if st.hasExcept: parts.add(tc.stmtsTailType(st.exceptBody))
+    return tc.joinTailTypes(parts, "try", st.line)
+  else:
+    return (tVoid, false)
+
+"""
+TC_HELPERS_MARKER = "proc stmtsTailType(tc: TypeChecker"
+
+TC_BLOCK_NEW = """\
+      if idx == e.blkBody.len - 1 and st.kind == skExpr:
+        blkType = tc.checkExpr(st.exprStmt)
+      elif idx == e.blkBody.len - 1 and st.kind in {skIf, skCase, skTry}:
+        tc.checkStmt(st)
+        blkType = tc.stmtsTailType(@[st])[0]    # value of the branch that ran
+      else:
+        tc.checkStmt(st)
+"""
+TC_BLOCK_MARKER = "blkType = tc.stmtsTailType(@[st])[0]"
+
+# ---- 12_vm_core.nim ---------------------------------------------------------
+VMCORE_OLD = """\
+    scriptArgs: seq[string]
+    executedModules: Table[string, bool]
+"""
+VMCORE_NEW = """\
+    scriptArgs: seq[string]
+    executedModules: Table[string, bool]
+    lastTail: Val        # value of the last flagged (Stmt.isValue) tail expression
+"""
+VMCORE_MARKER = "lastTail: Val"
+
+# ---- 14_vm_eval.nim ---------------------------------------------------------
+VM_BLOCK_NEW = """\
+      if bi == blkLen - 1 and bst.kind == skExpr:
+        return vm.evalExpr(fp, curClosure, bst.exprStmt)
+      if bi == blkLen - 1 and bst.kind in {skIf, skCase, skTry}:
+        vm.lastTail = defaultVal(e.typ)                 # value when no branch yields one
+        let tsig = vm.execStmt(fp, curClosure, bst)     # flagged tail exprs fill vm.lastTail
+        if tsig.kind == sigBreak and (tsig.label.len == 0 or tsig.label == e.blkLabel):
+          return defaultVal(e.typ)
+        if tsig.kind != sigNone:
+          rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
+        return vm.lastTail
+"""
+VM_BLOCK_MARKER = "vm.lastTail = defaultVal(e.typ)"
+
+# ---- 15_vm_exec.nim ---------------------------------------------------------
+EXEC_EXPR_OLD = """\
+  of skExpr:
+    discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+"""
+EXEC_EXPR_NEW = """\
+  of skExpr:
+    if s.isValue: vm.lastTail = vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+    else: discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+"""
+EXEC_EXPR_MARKER = "if s.isValue: vm.lastTail"
+
+EXEC_FINALLY_OLD = """\
+    finally:
+      for st in s.finallyBody:
+        let sig = vm.execStmt(fp, curClosure, st)
+        if sig.kind != sigNone:
+          outSig = sig
+          break
+    return outSig
+"""
+EXEC_FINALLY_NEW = """\
+    finally:
+      let keepTail = vm.lastTail            # a `finally` must not clobber a block-expression value
+      for st in s.finallyBody:
+        let sig = vm.execStmt(fp, curClosure, st)
+        if sig.kind != sigNone:
+          outSig = sig
+          break
+      vm.lastTail = keepTail
+    return outSig
+"""
+EXEC_FINALLY_MARKER = "let keepTail = vm.lastTail"
+
+# =========================================================================== #
+# Steps:  (file, description, done-marker or None, [(old, new), ...], optional)
+# The first (old, new) whose `old` occurs exactly once is applied.  Order matters
+# where one old text is a substring of another (v1 texts are tried first).
+# =========================================================================== #
+
+F_AST = "src/04_types_ast.nim"
+F_PARSER = "src/07_parser.nim"
+F_TC = "src/10_typechecker_expr.nim"
+F_VMCORE = "src/12_vm_core.nim"
+F_VMEVAL = "src/14_vm_eval.nim"
+F_VMEXEC = "src/15_vm_exec.nim"
+
 STEPS = [
-    (PARSER_FILE, "parser: accept `try:` in expression position",
-     PARSER_MARKER, PARSER_OLD, PARSER_NEW),
-    (TC_FILE, "typechecker: helpers for value-producing try",
-     TC_MARKER, TC_HELPERS_ANCHOR, TC_HELPERS + TC_HELPERS_ANCHOR),
-    (TC_FILE, "typechecker: block expression may end with try",
-     TC_BLOCK_MARKER, TC_BLOCK_OLD, TC_BLOCK_NEW),
-    (VM_FILE, "vm: helpers for value-producing try",
-     VM_MARKER, VM_HELPERS_ANCHOR, VM_HELPERS + VM_HELPERS_ANCHOR),
-    (VM_FILE, "vm: block expression may end with try",
-     VM_BLOCK_MARKER, VM_BLOCK_OLD, VM_BLOCK_NEW),
+    (F_AST, "ast: Stmt.isValue flag", AST_MARKER,
+     [(AST_OLD, AST_NEW)], False),
+
+    (F_PARSER, "parser: `try:` and `case` accepted as expressions", PARSER_MARKER,
+     [(V1_PARSER_NEW, PARSER_NEW), (ORIG_PARSER_BLOCK, PARSER_NEW)], False),
+    (F_PARSER, "parser: multi-line `if` accepted as expression", PARSER_IF_MARKER,
+     [(PARSER_IF_OLD, PARSER_IF_NEW)], False),
+
+    (F_TC, "typechecker: remove try-only helpers of the earlier patch", None,
+     [(V1_TC_HELPERS, "")], True),
+    (F_TC, "typechecker: tail-value helpers for if/case/try", TC_HELPERS_MARKER,
+     [(TC_HELPERS_ANCHOR, TC_HELPERS + TC_HELPERS_ANCHOR)], False),
+    (F_TC, "typechecker: block expression may end with if/case/try", TC_BLOCK_MARKER,
+     [(V1_TC_BLOCK_NEW, TC_BLOCK_NEW), (ORIG_TC_BLOCK, TC_BLOCK_NEW)], False),
+
+    (F_VMCORE, "vm core: VM.lastTail", VMCORE_MARKER,
+     [(VMCORE_OLD, VMCORE_NEW)], False),
+
+    (F_VMEVAL, "vm eval: remove try-only helpers of the earlier patch", None,
+     [(V1_VM_HELPERS, "")], True),
+    (F_VMEVAL, "vm eval: block expression returns the tail value", VM_BLOCK_MARKER,
+     [(V1_VM_BLOCK_NEW, VM_BLOCK_NEW), (ORIG_VM_BLOCK, VM_BLOCK_NEW)], False),
+
+    (F_VMEXEC, "vm exec: flagged expression statements keep their value", EXEC_EXPR_MARKER,
+     [(EXEC_EXPR_OLD, EXEC_EXPR_NEW)], False),
+    (F_VMEXEC, "vm exec: `finally` keeps the block value", EXEC_FINALLY_MARKER,
+     [(EXEC_FINALLY_OLD, EXEC_FINALLY_NEW)], False),
 ]
 
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 # Machinery
-# --------------------------------------------------------------------------- #
+# =========================================================================== #
 
 
 def read_text(path):
@@ -236,9 +439,13 @@ def write_text(path, text, crlf):
         f.write(text)
 
 
+def all_files():
+    return sorted({s[0] for s in STEPS})
+
+
 def revert(root):
     restored = 0
-    for rel in sorted({s[0] for s in STEPS}):
+    for rel in all_files():
         path = os.path.join(root, rel)
         bak = path + ".bak"
         if os.path.exists(bak):
@@ -246,15 +453,12 @@ def revert(root):
             os.remove(bak)
             print("  restored  " + rel)
             restored += 1
-        else:
-            print("  (no backup for " + rel + ")")
     print("Reverted %d file(s)." % restored)
     return 0
 
 
 def main(argv):
     dry = "--dry-run" in argv
-    do_revert = "--revert" in argv
     args = [a for a in argv if not a.startswith("--")]
     root = args[0] if args else os.getcwd()
 
@@ -263,50 +467,56 @@ def main(argv):
         print("       Run the script from the project root or pass the path as an argument.")
         return 1
 
-    if do_revert:
+    if "--revert" in argv:
         return revert(root)
 
-    # Load every file once, work on in-memory copies.
     files = {}
-    for rel in sorted({s[0] for s in STEPS}):
+    for rel in all_files():
         path = os.path.join(root, rel)
         if not os.path.isfile(path):
             print("error: missing file " + rel)
             return 1
-        files[rel] = list(read_text(path))  # [text, crlf]
-
-    plan = []      # (rel, description, status)
+        files[rel] = list(read_text(path))      # [text, crlf]
+    changed = set()
     problems = []
-    for rel, desc, marker, old, new in STEPS:
-        text = files[rel][0]
-        if marker in text:
-            plan.append((rel, desc, "already applied"))
-            continue
-        n = text.count(old)
-        if n != 1:
-            problems.append("%s: %s -> anchor found %d time(s), expected exactly 1" % (rel, desc, n))
-            continue
-        files[rel][0] = text.replace(old, new, 1)
-        plan.append((rel, desc, "will patch" if dry else "patched"))
 
-    for rel, desc, status in plan:
+    for rel, desc, marker, alts, optional in STEPS:
+        text = files[rel][0]
+        if marker is not None and marker in text:
+            status = "already applied"
+        else:
+            status = None
+            for old, new in alts:
+                n = text.count(old)
+                if n == 1:
+                    files[rel][0] = text.replace(old, new, 1)
+                    changed.add(rel)
+                    status = "will patch" if dry else "patched"
+                    break
+                if n > 1:
+                    problems.append("%s: %s -> anchor found %d times, expected exactly 1" % (rel, desc, n))
+                    status = "ERROR"
+                    break
+            if status is None:
+                if optional:
+                    status = "not needed"
+                else:
+                    problems.append("%s: %s -> anchor not found" % (rel, desc))
+                    status = "ERROR"
         print("  [%-15s] %s  (%s)" % (status, desc, rel))
 
     if problems:
-        print("")
-        print("Nothing was written. These anchors could not be matched (the source has")
+        print("\nNothing was written. These anchors could not be matched (the source has")
         print("probably changed since this patcher was written):")
         for p in problems:
             print("  - " + p)
         return 2
 
-    changed = [rel for rel in files
-               if any(r == rel and s in ("patched", "will patch") for r, _, s in plan)]
     if dry:
         print("\nDry run OK: %d file(s) would change." % len(changed))
         return 0
 
-    for rel in changed:
+    for rel in sorted(changed):
         path = os.path.join(root, rel)
         bak = path + ".bak"
         if not os.path.exists(bak):
@@ -314,7 +524,7 @@ def main(argv):
         write_text(path, files[rel][0], files[rel][1])
 
     if changed:
-        print("\nDone. Patched: " + ", ".join(changed))
+        print("\nDone. Patched: " + ", ".join(sorted(changed)))
         print("Rebuild with your usual command, e.g.:  nim c -d:release nash.nim")
     else:
         print("\nNothing to do - already patched.")

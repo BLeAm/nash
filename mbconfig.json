@@ -9,6 +9,7 @@
   "./patcher.py",
   "./runner.nash",
   "./test_all.nsh",
-  "./result.txt"
+  "./result.txt",
+  "./plan.pdf"
 ]
 }

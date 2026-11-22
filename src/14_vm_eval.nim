@@ -1,43 +1,3 @@
-# ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
-proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val)
-
-# Runs `stmts`; when the last one is an expression (or a nested `try`) its value
-# is returned together with the control-flow signal (if any).
-proc execTailValue(vm: VM, fp: int, curClosure: ProcRef, stmts: seq[Stmt]): (ExecSig, Val) =
-  for i in 0 ..< stmts.len:
-    let st = stmts[i]
-    if i == stmts.len - 1:
-      if st.kind == skExpr:
-        return (ExecSig(kind: sigNone), vm.evalExpr(fp, curClosure, st.exprStmt))
-      if st.kind == skTry:
-        return vm.execTryValue(fp, curClosure, st)
-    let sig = vm.execStmt(fp, curClosure, st)
-    if sig.kind != sigNone: return (sig, Val(kind: vkVoid))
-  (ExecSig(kind: sigNone), Val(kind: vkVoid))
-
-proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val) =
-  var outSig = ExecSig(kind: sigNone)
-  var outVal = Val(kind: vkVoid)
-  try:
-    try:
-      let r = vm.execTailValue(fp, curClosure, s.tryBody)
-      outSig = r[0]
-      outVal = r[1]
-    except CatchableError as ex:
-      if not s.hasExcept: raise
-      if s.excVar.len > 0:
-        vm.setSlot(s.excIsGlobal, s.excSlot, fp, Val(kind: vkStr, vStr: ex.msg))
-      let r = vm.execTailValue(fp, curClosure, s.exceptBody)
-      outSig = r[0]
-      outVal = r[1]
-  finally:
-    for st in s.finallyBody:
-      let sig = vm.execStmt(fp, curClosure, st)
-      if sig.kind != sigNone:
-        outSig = sig
-        break
-  (outSig, outVal)
-
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -317,13 +277,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let bst = e.blkBody[bi]
       if bi == blkLen - 1 and bst.kind == skExpr:
         return vm.evalExpr(fp, curClosure, bst.exprStmt)
-      if bi == blkLen - 1 and bst.kind == skTry:
-        let tr = vm.execTryValue(fp, curClosure, bst)   # `try` as the value of the block
-        if tr[0].kind == sigBreak and (tr[0].label.len == 0 or tr[0].label == e.blkLabel):
+      if bi == blkLen - 1 and bst.kind in {skIf, skCase, skTry}:
+        vm.lastTail = defaultVal(e.typ)                 # value when no branch yields one
+        let tsig = vm.execStmt(fp, curClosure, bst)     # flagged tail exprs fill vm.lastTail
+        if tsig.kind == sigBreak and (tsig.label.len == 0 or tsig.label == e.blkLabel):
           return defaultVal(e.typ)
-        if tr[0].kind != sigNone:
+        if tsig.kind != sigNone:
           rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
-        return tr[1]
+        return vm.lastTail
       let bsig = vm.execStmt(fp, curClosure, bst)
       if bsig.kind == sigBreak and (bsig.label.len == 0 or bsig.label == e.blkLabel):
         return defaultVal(e.typ)      # `break` inside a block expression yields the type's default value

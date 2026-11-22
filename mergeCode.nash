@@ -8,21 +8,20 @@ let
   argv = parseArgs()
   config = fromJson(readFile("mbconfig.json"), Config)
   files = block:
-    var res:seq[string] = @[]
     if argv.rest.len > 0:
-      res = argv.rest
+      argv.rest
     else:
       if config.include.len > 0:
-        res = config.include
+        config.include
       else:
-        res = walkDirRec(".")
-        res = res.filter((e:string) => not(
+        walkDirRec(".").filter((e:string) => not(
           e in config.exclude 
             or 
           e.endsWith(".bak")
+            or
+          e.contains("/.git/")
         ))
         
-    res
   rfile = "result.txt"
 
 writeFile(rfile,"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending, with each file's content separated by a #=========== (filename) ======== comment.\n\n\n")

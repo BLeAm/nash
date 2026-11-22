@@ -42,56 +42,50 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int):
   except NashCompileError:
     return (false, nil)
 
-# ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
-proc stmtDiverges(s: Stmt): bool =
-  s.kind in {skRaise, skReturn, skBreak, skContinue}
+# ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
+# These run AFTER the statement was type-checked: they read the types the checker
+# stored on the tail expressions and flag those expressions (Stmt.isValue) so that
+# the VM keeps their value.  Returns (type, alwaysLeaves).
+proc joinTailTypes(tc: TypeChecker, parts: seq[(NType, bool)], what: string,
+                   line: int): (NType, bool) =
+  var res: NType = nil
+  for p in parts:
+    if p[1]: continue                      # this branch always leaves (raise/return/...)
+    if res.isNil: res = p[0]
+    elif not sameType(res, p[0]):
+      cfail("TypeError", "'" & what & "' expression branches have mismatched types: " &
+            $res & " vs " & $p[0], line, tc.curFile)
+  if res.isNil: return (tVoid, true)
+  (res, false)
 
-proc checkTryValue(tc: TypeChecker, s: Stmt): NType
-
-# Checks `stmts` in a fresh scope. The result is the type of the last statement
-# when that one yields a value (an expression or a nested `try`), else void.
-proc checkTailValue(tc: TypeChecker, stmts: seq[Stmt]): NType =
-  let saved = tc.scope
-  tc.scope = newScope(saved)
-  result = tVoid
-  for idx in 0 ..< stmts.len:
-    let st = stmts[idx]
-    if idx == stmts.len - 1 and st.kind == skExpr:
-      result = tc.checkExpr(st.exprStmt)
-    elif idx == stmts.len - 1 and st.kind == skTry:
-      result = tc.checkTryValue(st)
-    else:
-      tc.checkStmt(st)
-  tc.scope = saved
-
-proc checkTryValue(tc: TypeChecker, s: Stmt): NType =
-  let bodyT = tc.checkTailValue(s.tryBody)
-  var exceptT = tVoid
-  if s.hasExcept:
-    let saved = tc.scope
-    tc.scope = newScope(saved)
-    if s.excVar.len > 0:
-      let (isG, sl) = tc.allocVarSlot(s.excVar, tStr, false)
-      s.excIsGlobal = isG
-      s.excSlot = sl
-    exceptT = tc.checkTailValue(s.exceptBody)
-    tc.scope = saved
-  if s.finallyBody.len > 0:
-    let savedF = tc.scope
-    tc.scope = newScope(savedF)
-    for st in s.finallyBody: tc.checkStmt(st)
-    tc.scope = savedF
-  if not s.hasExcept:
-    return bodyT
-  let bodyEnds = s.tryBody.len > 0 and stmtDiverges(s.tryBody[^1])
-  let excEnds = s.exceptBody.len > 0 and stmtDiverges(s.exceptBody[^1])
-  if bodyT.kind == tkVoid and exceptT.kind == tkVoid: return tVoid
-  if bodyT.kind == tkVoid and bodyEnds: return exceptT      # body always leaves (raise/return/...)
-  if exceptT.kind == tkVoid and excEnds: return bodyT       # except always leaves
-  if not sameType(bodyT, exceptT):
-    cfail("TypeError", "'try' expression: body has type '" & $bodyT &
-          "' but 'except' has type '" & $exceptT & "'", s.line, tc.curFile)
-  bodyT
+proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+  if stmts.len == 0: return (tVoid, false)
+  let st = stmts[^1]
+  case st.kind
+  of skExpr:
+    st.isValue = true
+    if st.exprStmt.typ.isNil: return (tVoid, false)
+    return (st.exprStmt.typ, false)
+  of skRaise, skReturn, skBreak, skContinue:
+    return (tVoid, true)
+  of skIf:
+    if st.ifElse.len == 0: return (tVoid, false)     # `if` without `else` has no value
+    var parts: seq[(NType, bool)]
+    for br in st.ifBranches: parts.add(tc.stmtsTailType(br.body))
+    parts.add(tc.stmtsTailType(st.ifElse))
+    return tc.joinTailTypes(parts, "if", st.line)
+  of skCase:
+    var parts: seq[(NType, bool)]
+    for br in st.caseBranches: parts.add(tc.stmtsTailType(br.body))
+    if st.caseElse.len > 0: parts.add(tc.stmtsTailType(st.caseElse))
+    return tc.joinTailTypes(parts, "case", st.line)
+  of skTry:
+    var parts: seq[(NType, bool)]
+    parts.add(tc.stmtsTailType(st.tryBody))
+    if st.hasExcept: parts.add(tc.stmtsTailType(st.exceptBody))
+    return tc.joinTailTypes(parts, "try", st.line)
+  else:
+    return (tVoid, false)
 
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
@@ -352,8 +346,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       let st = e.blkBody[idx]
       if idx == e.blkBody.len - 1 and st.kind == skExpr:
         blkType = tc.checkExpr(st.exprStmt)
-      elif idx == e.blkBody.len - 1 and st.kind == skTry:
-        blkType = tc.checkTryValue(st)          # `try` as the value of the block
+      elif idx == e.blkBody.len - 1 and st.kind in {skIf, skCase, skTry}:
+        tc.checkStmt(st)
+        blkType = tc.stmtsTailType(@[st])[0]    # value of the branch that ran
       else:
         tc.checkStmt(st)
     tc.scope = blkSaved

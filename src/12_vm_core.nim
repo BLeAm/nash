@@ -22,6 +22,7 @@ type
     frames: seq[ActiveFrame]
     scriptArgs: seq[string]
     executedModules: Table[string, bool]
+    lastTail: Val        # value of the last flagged (Stmt.isValue) tail expression
 
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(

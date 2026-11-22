@@ -1,8 +1,8 @@
 #!/usr/bin/env nash
 
-var argv = parseArgs()
+#var argv = parseArgs()
 
-if argv.rest.len > 0:
-  !ln -sfn {argv.rest[0]} nash.nim
+#if argv.rest.len > 0:
+#  !ln -sfn {argv.rest[0]} nash.nim
 
 !nim c -d:danger --opt:speed --mm:orc --passC:"-O3 -march=native -flto" --passL:"-flto" -d:strip nash.nim

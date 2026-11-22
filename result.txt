@@ -1359,6 +1359,7 @@ type
 
   Stmt = ref object
     line: int
+    isValue: bool        # tail expression whose value feeds a block expression (if/case/try)
     case kind: StmtKind
     of skVar:
       varIsLet: bool
@@ -2330,10 +2331,10 @@ proc parsePrimary(p: var Parser): Expr =
     if p.cur.kind == tokIdent: blabel = p.advance().lexeme
     discard p.expect(tokColon, "Expected ':' after 'block'")
     return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
-  of tokTry:
-    # `try:` used as an expression (Nim: `var x = try: f() except: 0`).
-    # It becomes a block expression whose only (= tail) statement is the try
-    # statement; the type checker / VM then use the tail-try as the block value.
+  of tokTry, tokCase:
+    # `try:` / `case` used as an expression (Nim: `var x = try: f() except: 0`).
+    # Wrapped into a block expression whose only (= tail) statement is that
+    # statement; the type checker / VM then use the tail as the block's value.
     return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
   of tokFmtStr:
     let raw = p.advance().lexeme
@@ -2362,9 +2363,17 @@ proc parsePrimary(p: var Parser): Expr =
     result = Expr(line: ln, kind: ekShell, shMode: smBoth,
                   shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
   of tokIf:
+    let ifStart = p.pos
+    let ifPrev = p.prevLine
     discard p.advance()
     let cond = p.parseExpr()
     discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
+    if p.cur.kind == tokNewline:
+      # multi-line `if ...:` / `elif` / `else:` used as an expression:
+      # re-parse it as a statement and wrap it into a block expression
+      p.pos = ifStart
+      p.prevLine = ifPrev
+      return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
     let tExpr = p.parseExpr()
     discard p.expect(tokElse, "Inline 'if' expression requires 'else:'")
     discard p.expect(tokColon, "Expected ':' after 'else'")
@@ -3572,56 +3581,50 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int):
   except NashCompileError:
     return (false, nil)
 
-# ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
-proc stmtDiverges(s: Stmt): bool =
-  s.kind in {skRaise, skReturn, skBreak, skContinue}
+# ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
+# These run AFTER the statement was type-checked: they read the types the checker
+# stored on the tail expressions and flag those expressions (Stmt.isValue) so that
+# the VM keeps their value.  Returns (type, alwaysLeaves).
+proc joinTailTypes(tc: TypeChecker, parts: seq[(NType, bool)], what: string,
+                   line: int): (NType, bool) =
+  var res: NType = nil
+  for p in parts:
+    if p[1]: continue                      # this branch always leaves (raise/return/...)
+    if res.isNil: res = p[0]
+    elif not sameType(res, p[0]):
+      cfail("TypeError", "'" & what & "' expression branches have mismatched types: " &
+            $res & " vs " & $p[0], line, tc.curFile)
+  if res.isNil: return (tVoid, true)
+  (res, false)
 
-proc checkTryValue(tc: TypeChecker, s: Stmt): NType
-
-# Checks `stmts` in a fresh scope. The result is the type of the last statement
-# when that one yields a value (an expression or a nested `try`), else void.
-proc checkTailValue(tc: TypeChecker, stmts: seq[Stmt]): NType =
-  let saved = tc.scope
-  tc.scope = newScope(saved)
-  result = tVoid
-  for idx in 0 ..< stmts.len:
-    let st = stmts[idx]
-    if idx == stmts.len - 1 and st.kind == skExpr:
-      result = tc.checkExpr(st.exprStmt)
-    elif idx == stmts.len - 1 and st.kind == skTry:
-      result = tc.checkTryValue(st)
-    else:
-      tc.checkStmt(st)
-  tc.scope = saved
-
-proc checkTryValue(tc: TypeChecker, s: Stmt): NType =
-  let bodyT = tc.checkTailValue(s.tryBody)
-  var exceptT = tVoid
-  if s.hasExcept:
-    let saved = tc.scope
-    tc.scope = newScope(saved)
-    if s.excVar.len > 0:
-      let (isG, sl) = tc.allocVarSlot(s.excVar, tStr, false)
-      s.excIsGlobal = isG
-      s.excSlot = sl
-    exceptT = tc.checkTailValue(s.exceptBody)
-    tc.scope = saved
-  if s.finallyBody.len > 0:
-    let savedF = tc.scope
-    tc.scope = newScope(savedF)
-    for st in s.finallyBody: tc.checkStmt(st)
-    tc.scope = savedF
-  if not s.hasExcept:
-    return bodyT
-  let bodyEnds = s.tryBody.len > 0 and stmtDiverges(s.tryBody[^1])
-  let excEnds = s.exceptBody.len > 0 and stmtDiverges(s.exceptBody[^1])
-  if bodyT.kind == tkVoid and exceptT.kind == tkVoid: return tVoid
-  if bodyT.kind == tkVoid and bodyEnds: return exceptT      # body always leaves (raise/return/...)
-  if exceptT.kind == tkVoid and excEnds: return bodyT       # except always leaves
-  if not sameType(bodyT, exceptT):
-    cfail("TypeError", "'try' expression: body has type '" & $bodyT &
-          "' but 'except' has type '" & $exceptT & "'", s.line, tc.curFile)
-  bodyT
+proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+  if stmts.len == 0: return (tVoid, false)
+  let st = stmts[^1]
+  case st.kind
+  of skExpr:
+    st.isValue = true
+    if st.exprStmt.typ.isNil: return (tVoid, false)
+    return (st.exprStmt.typ, false)
+  of skRaise, skReturn, skBreak, skContinue:
+    return (tVoid, true)
+  of skIf:
+    if st.ifElse.len == 0: return (tVoid, false)     # `if` without `else` has no value
+    var parts: seq[(NType, bool)]
+    for br in st.ifBranches: parts.add(tc.stmtsTailType(br.body))
+    parts.add(tc.stmtsTailType(st.ifElse))
+    return tc.joinTailTypes(parts, "if", st.line)
+  of skCase:
+    var parts: seq[(NType, bool)]
+    for br in st.caseBranches: parts.add(tc.stmtsTailType(br.body))
+    if st.caseElse.len > 0: parts.add(tc.stmtsTailType(st.caseElse))
+    return tc.joinTailTypes(parts, "case", st.line)
+  of skTry:
+    var parts: seq[(NType, bool)]
+    parts.add(tc.stmtsTailType(st.tryBody))
+    if st.hasExcept: parts.add(tc.stmtsTailType(st.exceptBody))
+    return tc.joinTailTypes(parts, "try", st.line)
+  else:
+    return (tVoid, false)
 
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
@@ -3882,8 +3885,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       let st = e.blkBody[idx]
       if idx == e.blkBody.len - 1 and st.kind == skExpr:
         blkType = tc.checkExpr(st.exprStmt)
-      elif idx == e.blkBody.len - 1 and st.kind == skTry:
-        blkType = tc.checkTryValue(st)          # `try` as the value of the block
+      elif idx == e.blkBody.len - 1 and st.kind in {skIf, skCase, skTry}:
+        tc.checkStmt(st)
+        blkType = tc.stmtsTailType(@[st])[0]    # value of the branch that ran
       else:
         tc.checkStmt(st)
     tc.scope = blkSaved
@@ -4412,6 +4416,7 @@ type
     frames: seq[ActiveFrame]
     scriptArgs: seq[string]
     executedModules: Table[string, bool]
+    lastTail: Val        # value of the last flagged (Stmt.isValue) tail expression
 
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(
@@ -5052,46 +5057,6 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
 #========== end - ./src/13_vm_builtins.nim ============
 
 #========== begin - ./src/14_vm_eval.nim ============
-# ---- value-producing `try` (tail of a block expression / `var x = try: ...`) ----
-proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val)
-
-# Runs `stmts`; when the last one is an expression (or a nested `try`) its value
-# is returned together with the control-flow signal (if any).
-proc execTailValue(vm: VM, fp: int, curClosure: ProcRef, stmts: seq[Stmt]): (ExecSig, Val) =
-  for i in 0 ..< stmts.len:
-    let st = stmts[i]
-    if i == stmts.len - 1:
-      if st.kind == skExpr:
-        return (ExecSig(kind: sigNone), vm.evalExpr(fp, curClosure, st.exprStmt))
-      if st.kind == skTry:
-        return vm.execTryValue(fp, curClosure, st)
-    let sig = vm.execStmt(fp, curClosure, st)
-    if sig.kind != sigNone: return (sig, Val(kind: vkVoid))
-  (ExecSig(kind: sigNone), Val(kind: vkVoid))
-
-proc execTryValue(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): (ExecSig, Val) =
-  var outSig = ExecSig(kind: sigNone)
-  var outVal = Val(kind: vkVoid)
-  try:
-    try:
-      let r = vm.execTailValue(fp, curClosure, s.tryBody)
-      outSig = r[0]
-      outVal = r[1]
-    except CatchableError as ex:
-      if not s.hasExcept: raise
-      if s.excVar.len > 0:
-        vm.setSlot(s.excIsGlobal, s.excSlot, fp, Val(kind: vkStr, vStr: ex.msg))
-      let r = vm.execTailValue(fp, curClosure, s.exceptBody)
-      outSig = r[0]
-      outVal = r[1]
-  finally:
-    for st in s.finallyBody:
-      let sig = vm.execStmt(fp, curClosure, st)
-      if sig.kind != sigNone:
-        outSig = sig
-        break
-  (outSig, outVal)
-
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -5371,13 +5336,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let bst = e.blkBody[bi]
       if bi == blkLen - 1 and bst.kind == skExpr:
         return vm.evalExpr(fp, curClosure, bst.exprStmt)
-      if bi == blkLen - 1 and bst.kind == skTry:
-        let tr = vm.execTryValue(fp, curClosure, bst)   # `try` as the value of the block
-        if tr[0].kind == sigBreak and (tr[0].label.len == 0 or tr[0].label == e.blkLabel):
+      if bi == blkLen - 1 and bst.kind in {skIf, skCase, skTry}:
+        vm.lastTail = defaultVal(e.typ)                 # value when no branch yields one
+        let tsig = vm.execStmt(fp, curClosure, bst)     # flagged tail exprs fill vm.lastTail
+        if tsig.kind == sigBreak and (tsig.label.len == 0 or tsig.label == e.blkLabel):
           return defaultVal(e.typ)
-        if tr[0].kind != sigNone:
+        if tsig.kind != sigNone:
           rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
-        return tr[1]
+        return vm.lastTail
       let bsig = vm.execStmt(fp, curClosure, bst)
       if bsig.kind == sigBreak and (bsig.label.len == 0 or bsig.label == e.blkLabel):
         return defaultVal(e.typ)      # `break` inside a block expression yields the type's default value
@@ -5620,7 +5586,8 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     echo outStr
 
   of skExpr:
-    discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+    if s.isValue: vm.lastTail = vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
+    else: discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
 
   of skIf:
     for br in s.ifBranches:
@@ -5781,11 +5748,13 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
             outSig = sig
             break
     finally:
+      let keepTail = vm.lastTail            # a `finally` must not clobber a block-expression value
       for st in s.finallyBody:
         let sig = vm.execStmt(fp, curClosure, st)
         if sig.kind != sigNone:
           outSig = sig
           break
+      vm.lastTail = keepTail
     return outSig
 
   of skRaise:
@@ -8232,3 +8201,72 @@ proc main() =
 when isMainModule:
   main()
 #========== end - ./src/25_cli_main.nim ============
+
+#========== begin - ./test_expr.nash ============
+# Smoke test for value-producing if/case/try. Expected output is in the comments.
+
+var a = try: parseInt("zzz") except: -1
+echo a                          # -1
+
+var b = try:
+  parseInt("42")
+except:
+  0
+echo b                          # 42
+
+var c = block:
+  try:
+    parseInt("zzz")
+  except:
+    7
+echo c                          # 7
+
+proc classify(n: int): string =
+  var r = block:
+    if n < 0:
+      "negative"
+    elif n == 0:
+      "zero"
+    else:
+      "positive"
+  return r
+
+echo classify(-5), classify(0), classify(9)   # negativezeropositive
+
+var xs: seq[string] = @["a", "b"]
+var ys: seq[string] = @[]
+var pick = block:
+  if xs.len > 3:
+    xs
+  else:
+    if ys.len > 0:
+      ys
+    else:
+      @["fallback"]
+echo pick                       # @[fallback]  (or however Nash prints a seq)
+
+var d = if xs.len > 1:
+  "many"
+else:
+  "few"
+echo d                          # many
+
+var e = case xs.len
+  of 0: "none"
+  of 1..2: "some"
+  else: "lots"
+echo e                          # some
+
+var f = block:
+  try:
+    if xs.len == 2:
+      parseInt("oops")
+    else:
+      1
+  except:
+    99
+  finally:
+    echo "cleanup"              # printed once, before the next line
+echo f                          # 99
+
+#========== end - ./test_expr.nash ============

@@ -176,10 +176,10 @@ proc parsePrimary(p: var Parser): Expr =
     if p.cur.kind == tokIdent: blabel = p.advance().lexeme
     discard p.expect(tokColon, "Expected ':' after 'block'")
     return Expr(line: ln, kind: ekBlock, blkLabel: blabel, blkBody: p.parseBlock())
-  of tokTry:
-    # `try:` used as an expression (Nim: `var x = try: f() except: 0`).
-    # It becomes a block expression whose only (= tail) statement is the try
-    # statement; the type checker / VM then use the tail-try as the block value.
+  of tokTry, tokCase:
+    # `try:` / `case` used as an expression (Nim: `var x = try: f() except: 0`).
+    # Wrapped into a block expression whose only (= tail) statement is that
+    # statement; the type checker / VM then use the tail as the block's value.
     return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
   of tokFmtStr:
     let raw = p.advance().lexeme
@@ -208,9 +208,17 @@ proc parsePrimary(p: var Parser): Expr =
     result = Expr(line: ln, kind: ekShell, shMode: smBoth,
                   shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
   of tokIf:
+    let ifStart = p.pos
+    let ifPrev = p.prevLine
     discard p.advance()
     let cond = p.parseExpr()
     discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
+    if p.cur.kind == tokNewline:
+      # multi-line `if ...:` / `elif` / `else:` used as an expression:
+      # re-parse it as a statement and wrap it into a block expression
+      p.pos = ifStart
+      p.prevLine = ifPrev
+      return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
     let tExpr = p.parseExpr()
     discard p.expect(tokElse, "Inline 'if' expression requires 'else:'")
     discard p.expect(tokColon, "Expected ':' after 'else'")
