@@ -1,0 +1,44 @@
+# case statement, block, labelled break, block expr, try/except/finally, defer
+type
+  Color = enum
+    Red, Green, Blue
+proc describe(c: Color): string =
+  result = ""
+  case c
+  of Red: result = "r"
+  of Green: result = "g"
+  of Blue: result = "b"
+echo describe(Green)
+let n = 42
+case n
+of 1..10: echo "small"
+of 11..100:
+  echo "medium"
+else: echo "large"
+case "banana"
+of "apple", "pear": echo "pome"
+of "banana": echo "berry"
+else: echo "other"
+block outer:
+  for i in 1..3:
+    for j in 1..3:
+      if i * j == 4: break outer
+      echo &"{i},{j}"
+let v = block:
+  let t = 10
+  t * 2
+echo $v
+try:
+  raise "boom"
+except e:
+  echo "caught: " & e
+finally:
+  echo "finally"
+try:
+  echo "no error"
+except:
+  echo "never"
+proc withDefer() =
+  defer: echo "cleanup"
+  echo "working"
+withDefer()

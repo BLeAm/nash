@@ -1,0 +1,28 @@
+# enum / object / tuple
+type
+  Color = enum
+    Red, Green, Blue
+  Point = object
+    x: int
+    y: int
+  Person = object
+    name: string
+    age: int
+var p = Point(x: 1, y: 2)
+p.x = 10
+echo $p.x
+echo $p.y
+let alice = Person(name: "Alice", age: 30)
+echo alice.name
+echo $alice.age
+var c = Green
+echo $c
+echo $(c == Green)
+let tup = (a: 1, b: "two")
+echo $tup.a
+echo tup.b
+let (q, r) = (7, 8)
+echo $(q + r)
+let colors = @[Red, Blue]
+for col in colors:
+  echo $col

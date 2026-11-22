@@ -15,7 +15,8 @@ type
     fboAddFloat, fboSubFloat, fboMulFloat, fboDivFloat,
     fboEqInt, fboNeInt, fboLtInt, fboLeInt, fboGtInt, fboGeInt,
     fboLtFloat, fboLeFloat, fboGtFloat, fboGeFloat,
-    fboConcatStr, fboConcatSeq, fboJoinPath, fboAnd, fboOr
+    fboConcatStr, fboConcatSeq, fboJoinPath, fboAnd, fboOr,
+    fboAndInt, fboOrInt, fboXorInt, fboXorBool, fboShlInt, fboShrInt, fboAshrInt
 
   ObjectFieldDef = object
     name: string

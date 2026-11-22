@@ -1,0 +1,2 @@
+# expect-error: requires (bool, bool) or (int, int)
+echo $(1 and true)

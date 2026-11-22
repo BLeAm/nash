@@ -1,0 +1,81 @@
+# if / case / try as values: implicit proc result, let/assign/echo, lambda
+type
+  Color = enum
+    Red, Green, Blue
+
+proc colorName(c: Color): string =
+  case c
+  of Red: "red"
+  of Green: "green"
+  of Blue: "blue"
+
+proc classify(n: int): string =
+  if n < 0:
+    "negative"
+  elif n == 0:
+    "zero"
+  else:
+    "positive"
+
+proc grade(score: int): string =
+  case score
+  of 90..100: "A"
+  of 80..89: "B"
+  else: "F"
+
+proc safeDiv(a, b: int): int =
+  try:
+    a div b
+  except:
+    -1
+
+proc early(n: int): int =
+  case n
+  of 0: return 100
+  of 1: 10
+  else: n * 2
+
+proc withDefer(): int =
+  defer: echo "done"
+  42
+
+echo colorName(Green)
+echo classify(-5)
+echo classify(0)
+echo classify(7)
+echo grade(95)
+echo grade(85)
+echo grade(10)
+echo $safeDiv(10, 2)
+echo $safeDiv(1, 0)
+echo $early(0)
+echo $early(1)
+echo $early(5)
+echo $withDefer()
+
+let n = 7
+let size = case n
+  of 0: "none"
+  of 1..5: "few"
+  else: "many"
+echo size
+
+var label = ""
+label = case n
+  of 7: "seven"
+  else: "other"
+echo label
+
+let sign = proc(k: int): string =
+  if k > 0:
+    "pos"
+  else:
+    "nonpos"
+echo sign(3)
+echo sign(-3)
+
+let c = Blue
+echo case c
+  of Red: "R"
+  of Green: "G"
+  of Blue: "B"

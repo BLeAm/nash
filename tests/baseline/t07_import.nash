@@ -1,0 +1,4 @@
+# import of a module relative to this file
+import lib/helper
+echo $triple(4)
+echo $helperConst

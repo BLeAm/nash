@@ -1,0 +1,28 @@
+# seq / Table / slices / value semantics
+var xs = @[10, 20, 30, 40, 50]
+echo $xs[0]
+echo $xs[^1]
+echo $xs[1..2]
+echo $xs[1..<3]
+xs[0] = 99
+xs &= @[60]
+echo $xs
+echo $xs.len
+for x in xs:
+  echo $x
+for i, x in xs:
+  echo &"{i}:{x}"
+var t = {"one": 1, "two": 2}
+t["three"] = 3
+echo $t["two"]
+echo $("one" in t)
+for k, v in t:
+  echo &"{k}={v}"
+var a = @[1, 2, 3]
+var b = a
+b[0] = 99
+echo $a
+echo $b
+let word = "nash"
+for ch in word:
+  echo ch

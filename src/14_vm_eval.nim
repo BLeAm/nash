@@ -1,3 +1,21 @@
+# ---- bitwise shift helpers: shl/shr are logical (like Nim), ashr is arithmetic ----
+# Shift counts >= 64 saturate (shl/shr -> 0, ashr -> 0 or -1); negative counts are an error.
+proc nashShl(a, b: int, line: int): int =
+  if b < 0: rfail("Negative shift count", line)
+  if b >= 64: return 0
+  cast[int](cast[uint](a) shl b)
+
+proc nashShr(a, b: int, line: int): int =
+  if b < 0: rfail("Negative shift count", line)
+  if b >= 64: return 0
+  cast[int](cast[uint](a) shr b)
+
+proc nashAshr(a, b: int, line: int): int =
+  if b < 0: rfail("Negative shift count", line)
+  let n = min(b, 63)
+  if a >= 0: cast[int](cast[uint](a) shr n)
+  else: not cast[int](cast[uint](not a) shr n)
+
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -39,7 +57,9 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   of ekUnary:
     let v = vm.evalExpr(fp, curClosure, e.unExpr)
     case e.unOp
-    of "not": Val(kind: vkBool, vBool: not v.vBool)
+    of "not":
+      if v.kind == vkInt: Val(kind: vkInt, vInt: not v.vInt)
+      else: Val(kind: vkBool, vBool: not v.vBool)
     of "-":
       if v.kind == vkInt: Val(kind: vkInt, vInt: -v.vInt)
       else: Val(kind: vkFloat, vFloat: -v.vFloat)
@@ -114,6 +134,34 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let l = vm.evalExpr(fp, curClosure, e.binLeft)
       if l.vBool: return l
       return vm.evalExpr(fp, curClosure, e.binRight)
+    of fboAndInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: l and r)
+    of fboOrInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: l or r)
+    of fboXorInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: l xor r)
+    of fboXorBool:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vBool
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vBool
+      return Val(kind: vkBool, vBool: l xor r)
+    of fboShlInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: nashShl(l, r, e.line))
+    of fboShrInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: nashShr(l, r, e.line))
+    of fboAshrInt:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      return Val(kind: vkInt, vInt: nashAshr(l, r, e.line))
     of fboGeneric:
       let l = vm.evalExpr(fp, curClosure, e.binLeft)
       let r = vm.evalExpr(fp, curClosure, e.binRight)

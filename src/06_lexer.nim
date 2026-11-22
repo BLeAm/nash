@@ -204,6 +204,23 @@ proc tokenize(src: string, file = ""): seq[Token] =
         result.add(Token(kind: tokOp, lexeme: $ch, line: line)); inc i
     of '0'..'9':
       let start = i
+      if src[i] == '0' and i + 1 < src.len and src[i+1] in {'x', 'X', 'b', 'B', 'o', 'O'}:
+        let radix = src[i+1].toLowerAscii()
+        i += 2
+        let dStart = i
+        while i < src.len and src[i] in {'0'..'9', 'a'..'z', 'A'..'Z', '_'}: inc i
+        let digits = src[dStart ..< i].replace("_", "")
+        var litVal = 0
+        try:
+          if digits.len == 0: raise newException(ValueError, "empty literal")
+          litVal = case radix
+            of 'x': parseHexInt(digits)
+            of 'b': parseBinInt(digits)
+            else: parseOctInt(digits)
+        except ValueError:
+          cfail("LexerError", "Invalid integer literal '" & src[start ..< i] & "'", line, file)
+        result.add(Token(kind: tokInt, lexeme: $litVal, line: line))
+        continue
       var isFloat = false
       while i < src.len and src[i] in {'0'..'9', '_'}: inc i
       if i + 1 < src.len and src[i] == '.' and src[i+1] in {'0'..'9'}:
@@ -268,6 +285,7 @@ proc tokenize(src: string, file = ""): seq[Token] =
         of "not": tokNot
         of "div": tokDiv
         of "mod": tokMod
+        of "xor", "shl", "shr", "ashr": tokOp
         of "true", "false": tokBool
         else: tokIdent
       result.add(Token(kind: k, lexeme: word, line: line))

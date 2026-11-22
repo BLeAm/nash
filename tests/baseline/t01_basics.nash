@@ -1,0 +1,32 @@
+# basics: variables, arithmetic, strings, control flow
+var a = 10
+let b = 3
+echo $(a + b)
+echo $(a - b)
+echo $(a * b)
+echo $(a div b)
+echo $(a mod b)
+echo $(a / b)
+var s = "hello"
+s &= " world"
+echo s
+echo $s.len
+echo &"a={a} b={b} sum={a + b}"
+if a > b:
+  echo "greater"
+elif a == b:
+  echo "equal"
+else:
+  echo "less"
+var i = 0
+while i < 5:
+  i += 1
+  if i == 2: continue
+  if i == 4: break
+  echo $i
+for k in 1..3:
+  echo $k
+for k in 0..<3:
+  echo $k
+let msg = if a > 5: "big" else: "small"
+echo msg

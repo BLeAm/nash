@@ -1,0 +1,2 @@
+# expect-error: 'shl' requires (int, int)
+echo $(1 shl 2.5)

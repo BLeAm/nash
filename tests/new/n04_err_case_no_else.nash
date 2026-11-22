@@ -1,0 +1,5 @@
+# expect-error: 'else' branch
+let s = case 5
+  of 1: "a"
+  of 2: "b"
+echo s

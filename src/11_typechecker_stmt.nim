@@ -312,6 +312,8 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
           s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
           continue
       tc.checkStmt(s.procBody[i])
+      if i == s.procBody.len - 1 and retT.kind != tkVoid:
+        convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp
     discard tc.fnStack.pop()

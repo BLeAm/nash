@@ -78,7 +78,12 @@ proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
     var parts: seq[(NType, bool)]
     for br in st.caseBranches: parts.add(tc.stmtsTailType(br.body))
     if st.caseElse.len > 0: parts.add(tc.stmtsTailType(st.caseElse))
-    return tc.joinTailTypes(parts, "case", st.line)
+    let caseRes = tc.joinTailTypes(parts, "case", st.line)
+    if caseRes[0].kind != tkVoid and st.caseElse.len == 0 and
+       not (not st.caseExpr.typ.isNil and st.caseExpr.typ.kind == tkEnum):
+      cfail("TypeError", "'case' expression must have an 'else' branch (not all cases are covered)",
+            st.line, tc.curFile)
+    return caseRes
   of skTry:
     var parts: seq[(NType, bool)]
     parts.add(tc.stmtsTailType(st.tryBody))
@@ -86,6 +91,84 @@ proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
     return tc.joinTailTypes(parts, "try", st.line)
   else:
     return (tVoid, false)
+
+# ---- implicit result: `if` / `case` / `try` as the LAST statement of a proc body ----
+# Runs AFTER the statement was type-checked (it only reads types stored on the exprs).
+# 0 = not a value tail, 1 = yields a value of `retT`, 2 = always leaves (raise / return)
+proc tailValueKind(st: Stmt, retT: NType): int
+
+proc tailValueKindSeq(stmts: seq[Stmt], retT: NType): int =
+  if stmts.len == 0: return 0
+  tailValueKind(stmts[^1], retT)
+
+proc tailValueKind(st: Stmt, retT: NType): int =
+  case st.kind
+  of skExpr:
+    let t = st.exprStmt.typ
+    if t.isNil or t.kind == tkVoid: return 0
+    if sameType(retT, t): return 1
+    return 0
+  of skRaise, skReturn:
+    return 2
+  of skIf:
+    if st.ifElse.len == 0: return 0
+    var anyValue = false
+    for br in st.ifBranches:
+      let k = tailValueKindSeq(br.body, retT)
+      if k == 0: return 0
+      if k == 1: anyValue = true
+    let ke = tailValueKindSeq(st.ifElse, retT)
+    if ke == 0: return 0
+    if ke == 1: anyValue = true
+    return (if anyValue: 1 else: 2)
+  of skCase:
+    let ct = st.caseExpr.typ
+    let exhaustive = st.caseElse.len > 0 or (not ct.isNil and ct.kind == tkEnum)
+    if not exhaustive: return 0
+    var anyValue = false
+    for br in st.caseBranches:
+      let k = tailValueKindSeq(br.body, retT)
+      if k == 0: return 0
+      if k == 1: anyValue = true
+    if st.caseElse.len > 0:
+      let ke = tailValueKindSeq(st.caseElse, retT)
+      if ke == 0: return 0
+      if ke == 1: anyValue = true
+    return (if anyValue: 1 else: 2)
+  of skTry:
+    var anyValue = false
+    let kb = tailValueKindSeq(st.tryBody, retT)
+    if kb == 0: return 0
+    if kb == 1: anyValue = true
+    if st.hasExcept:
+      let ke = tailValueKindSeq(st.exceptBody, retT)
+      if ke == 0: return 0
+      if ke == 1: anyValue = true
+    return (if anyValue: 1 else: 2)
+  else:
+    return 0
+
+proc applyTailReturn(stmts: var seq[Stmt]) =
+  if stmts.len == 0: return
+  let st = stmts[^1]
+  case st.kind
+  of skExpr:
+    stmts[^1] = Stmt(line: st.line, kind: skReturn, retExpr: st.exprStmt)
+  of skIf:
+    for bi in 0 ..< st.ifBranches.len: applyTailReturn(st.ifBranches[bi].body)
+    applyTailReturn(st.ifElse)
+  of skCase:
+    for bi in 0 ..< st.caseBranches.len: applyTailReturn(st.caseBranches[bi].body)
+    applyTailReturn(st.caseElse)
+  of skTry:
+    applyTailReturn(st.tryBody)
+    if st.hasExcept: applyTailReturn(st.exceptBody)
+  else: discard
+
+# Rewrites the value-producing leaves of the tail statement into `return <expr>`.
+proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
+  if stmts.len > 0 and tailValueKind(stmts[^1], retT) == 1:
+    applyTailReturn(stmts)
 
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
@@ -139,8 +222,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let sub = tc.checkExpr(e.unExpr)
     case e.unOp
     of "not":
-      if not sameType(sub, tBool): cfail("TypeError", "'not' requires bool, got " & $sub, e.line, tc.curFile)
-      e.typ = tBool
+      if sub.kind == tkInt: e.typ = tInt
+      elif sameType(sub, tBool): e.typ = tBool
+      else: cfail("TypeError", "'not' requires bool or int, got " & $sub, e.line, tc.curFile)
     of "-":
       if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '-' requires int or float", e.line, tc.curFile)
       e.typ = sub
@@ -214,10 +298,23 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         cfail("TypeError", "Comparison '" & e.binOp & "' not valid for (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
     of "and":
       if sameType(lt, tBool) and sameType(rt, tBool): e.fastOp = fboAnd; e.typ = tBool
-      else: cfail("TypeError", "'and' requires (bool, bool)", e.line, tc.curFile)
+      elif lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboAndInt; e.typ = tInt
+      else: cfail("TypeError", "'and' requires (bool, bool) or (int, int), got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
     of "or":
       if sameType(lt, tBool) and sameType(rt, tBool): e.fastOp = fboOr; e.typ = tBool
-      else: cfail("TypeError", "'or' requires (bool, bool)", e.line, tc.curFile)
+      elif lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboOrInt; e.typ = tInt
+      else: cfail("TypeError", "'or' requires (bool, bool) or (int, int), got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+    of "xor":
+      if sameType(lt, tBool) and sameType(rt, tBool): e.fastOp = fboXorBool; e.typ = tBool
+      elif lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboXorInt; e.typ = tInt
+      else: cfail("TypeError", "'xor' requires (bool, bool) or (int, int), got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+    of "shl", "shr", "ashr":
+      if lt.kind == tkInt and rt.kind == tkInt:
+        if e.binOp == "shl": e.fastOp = fboShlInt
+        elif e.binOp == "shr": e.fastOp = fboShrInt
+        else: e.fastOp = fboAshrInt
+        e.typ = tInt
+      else: cfail("TypeError", "'" & e.binOp & "' requires (int, int), got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
     of "in", "notin":
       if rt.kind == tkSeq and sameType(lt, rt.seqElem): e.typ = tBool
       elif rt.kind == tkTable and sameType(lt, rt.tabKey): e.typ = tBool
@@ -399,6 +496,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             e.lamBody[i] = Stmt(line: e.lamBody[i].line, kind: skReturn, retExpr: e.lamBody[i].exprStmt)
             continue
         tc.checkStmt(e.lamBody[i])
+        if i == e.lamBody.len - 1 and retT.kind != tkVoid:
+          convertTailValue(e.lamBody, retT)
     e.lamLocalCount = tc.curLocalCount
     e.lamUsesUp = tc.fnStack[^1].usesUp
     discard tc.fnStack.pop()

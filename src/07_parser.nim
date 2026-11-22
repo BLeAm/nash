@@ -375,6 +375,8 @@ proc binPrec(t: Token): int =
     of "&": 5
     of "+", "-": 6
     of "*", "/": 7
+    of "shl", "shr", "ashr": 7
+    of "xor": 1
     else: -1
   else: -1
 

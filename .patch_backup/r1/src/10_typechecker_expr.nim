@@ -1,0 +1,485 @@
+proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
+  case e.kind
+  of ekIdent:
+    let (ok, info) = tc.scope.lookupSym(e.identName)
+    if ok and info.typ.kind == tkEnum and e.identName in info.typ.enumMembers:
+      return (true, e.identName)
+  of ekDot:
+    if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
+      let et = tc.types[e.dotTarget.identName]
+      if et.kind == tkEnum and e.dotField in et.enumMembers:
+        return (true, e.dotField)
+  of ekInt: return (true, $e.intVal)
+  of ekBool: return (true, $e.boolVal)
+  else: discard
+  (false, "")
+
+proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
+  var minArgs = 0
+  for p in fnT.procParams:
+    if not p.hasDefault: inc minArgs
+  if args.len < minArgs or args.len > fnT.procParams.len:
+    cfail("TypeError", label & " expects " & $minArgs &
+          (if minArgs != fnT.procParams.len: ".." & $fnT.procParams.len else: "") &
+          " arg(s), got " & $args.len, line, tc.curFile)
+  for i, a in args:
+    let at = tc.checkExpr(a)
+    if not sameType(fnT.procParams[i].typ, at):
+      cfail("TypeError", "Argument " & $(i+1) & " of " & label & " expects " &
+            $fnT.procParams[i].typ & ", got " & $at, line, tc.curFile)
+    if fnT.procParams[i].isVar and not tc.isMutableLVal(a):
+      cfail("TypeError", "Argument " & $(i+1) & " of " & label &
+            " is 'var' parameter and requires a mutable variable", line, tc.curFile)
+
+# Like Nim's overload resolution: a user proc whose signature accepts the call wins over a
+# builtin of the same name; otherwise the builtin (if any) is used.
+proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+  let (ok, sinfo) = tc.scope.lookupSym(name)
+  if not ok or sinfo.typ.isNil or sinfo.typ.kind != tkProc: return (false, nil)
+  try:
+    tc.checkProcCallSig(sinfo.typ, args, line, "'" & name & "'")
+    return (true, sinfo.typ.procRet)
+  except NashCompileError:
+    return (false, nil)
+
+# ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
+# These run AFTER the statement was type-checked: they read the types the checker
+# stored on the tail expressions and flag those expressions (Stmt.isValue) so that
+# the VM keeps their value.  Returns (type, alwaysLeaves).
+proc joinTailTypes(tc: TypeChecker, parts: seq[(NType, bool)], what: string,
+                   line: int): (NType, bool) =
+  var res: NType = nil
+  for p in parts:
+    if p[1]: continue                      # this branch always leaves (raise/return/...)
+    if res.isNil: res = p[0]
+    elif not sameType(res, p[0]):
+      cfail("TypeError", "'" & what & "' expression branches have mismatched types: " &
+            $res & " vs " & $p[0], line, tc.curFile)
+  if res.isNil: return (tVoid, true)
+  (res, false)
+
+proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+  if stmts.len == 0: return (tVoid, false)
+  let st = stmts[^1]
+  case st.kind
+  of skExpr:
+    st.isValue = true
+    if st.exprStmt.typ.isNil: return (tVoid, false)
+    return (st.exprStmt.typ, false)
+  of skRaise, skReturn, skBreak, skContinue:
+    return (tVoid, true)
+  of skIf:
+    if st.ifElse.len == 0: return (tVoid, false)     # `if` without `else` has no value
+    var parts: seq[(NType, bool)]
+    for br in st.ifBranches: parts.add(tc.stmtsTailType(br.body))
+    parts.add(tc.stmtsTailType(st.ifElse))
+    return tc.joinTailTypes(parts, "if", st.line)
+  of skCase:
+    var parts: seq[(NType, bool)]
+    for br in st.caseBranches: parts.add(tc.stmtsTailType(br.body))
+    if st.caseElse.len > 0: parts.add(tc.stmtsTailType(st.caseElse))
+    return tc.joinTailTypes(parts, "case", st.line)
+  of skTry:
+    var parts: seq[(NType, bool)]
+    parts.add(tc.stmtsTailType(st.tryBody))
+    if st.hasExcept: parts.add(tc.stmtsTailType(st.exceptBody))
+    return tc.joinTailTypes(parts, "try", st.line)
+  else:
+    return (tVoid, false)
+
+proc checkExpr(tc: TypeChecker, e: Expr): NType =
+  case e.kind
+  of ekInt: e.typ = tInt
+  of ekFloat: e.typ = tFloat
+  of ekBool: e.typ = tBool
+  of ekStr: e.typ = tStr
+  of ekIdent:
+    let (ok, info) = tc.scope.lookupSym(e.identName)
+    if not ok:
+      cfail("TypeError", "Undeclared identifier '" & e.identName & "'", e.line, tc.curFile)
+    if info.isEnumConst:
+      e.vaKind = vaEnumConst
+      e.vaSlot = info.slot
+      e.vaEnumType = info.typ
+    elif info.isGlobal:
+      e.vaKind = vaGlobal
+      e.vaSlot = info.slot
+    elif info.ownerProcId == tc.curProcId:
+      e.vaKind = vaLocal
+      e.vaSlot = info.slot
+    else:
+      e.vaKind = vaOuterLocal
+      e.vaSlot = info.slot
+      e.vaOwnerProc = info.ownerProcId
+      var fi = tc.fnStack.len - 1
+      while fi >= 0 and tc.fnStack[fi].procId != info.ownerProcId:
+        tc.fnStack[fi].usesUp = true
+        dec fi
+    e.typ = info.typ
+  of ekShell:
+    for p in e.shParts: discard tc.checkExpr(p)
+    e.typ = case e.shMode
+      of smExitCode: tInt
+      of smOutput: tStr
+      of smBoth: NType(kind: tkTuple, tupFields: @[("output", tStr), ("code", tInt)])
+  of ekFromJson:
+    if not sameType(tc.checkExpr(e.fjExpr), tStr):
+      cfail("TypeError", "'fromJson' source must be string", e.line, tc.curFile)
+    e.fjTargetType = tc.resolveType(e.fjTypeNode)
+    e.typ = e.fjTargetType
+  of ekIfExpr:
+    if not sameType(tc.checkExpr(e.ifeCond), tBool):
+      cfail("TypeError", "Inline 'if' condition must be bool", e.line, tc.curFile)
+    let tt = tc.checkExpr(e.ifeThen)
+    let et = tc.checkExpr(e.ifeElse)
+    if not sameType(tt, et):
+      cfail("TypeError", "Inline 'if' branches have mismatched types: " & $tt & " vs " & $et, e.line, tc.curFile)
+    e.typ = tt
+  of ekUnary:
+    let sub = tc.checkExpr(e.unExpr)
+    case e.unOp
+    of "not":
+      if not sameType(sub, tBool): cfail("TypeError", "'not' requires bool, got " & $sub, e.line, tc.curFile)
+      e.typ = tBool
+    of "-":
+      if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '-' requires int or float", e.line, tc.curFile)
+      e.typ = sub
+    of "$":
+      if sub.kind == tkVoid: cfail("TypeError", "Cannot stringify void expression", e.line, tc.curFile)
+      e.typ = tStr
+    else:
+      cfail("TypeError", "Unknown unary operator '" & e.unOp & "'", e.line, tc.curFile)
+  of ekBinary:
+    let lt = tc.checkExpr(e.binLeft)
+    let rt = tc.checkExpr(e.binRight)
+    e.fastOp = fboGeneric
+    case e.binOp
+    of "+":
+      if lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboAddInt; e.typ = tInt
+      elif lt.kind == tkFloat and rt.kind == tkFloat: e.fastOp = fboAddFloat; e.typ = tFloat
+      elif lt.kind in {tkInt, tkFloat} and sameType(lt, rt): e.typ = lt
+      else: cfail("TypeError", "'+' requires matching int or float, got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+    of "-":
+      if lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboSubInt; e.typ = tInt
+      elif lt.kind == tkFloat and rt.kind == tkFloat: e.fastOp = fboSubFloat; e.typ = tFloat
+      elif lt.kind in {tkInt, tkFloat} and sameType(lt, rt): e.typ = lt
+      else: cfail("TypeError", "'-' requires matching int or float", e.line, tc.curFile)
+    of "*":
+      if lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboMulInt; e.typ = tInt
+      elif lt.kind == tkFloat and rt.kind == tkFloat: e.fastOp = fboMulFloat; e.typ = tFloat
+      elif lt.kind in {tkInt, tkFloat} and sameType(lt, rt): e.typ = lt
+      else: cfail("TypeError", "'*' requires matching int or float", e.line, tc.curFile)
+    of "/":
+      if sameType(lt, tStr) and sameType(rt, tStr):
+        e.fastOp = fboJoinPath; e.typ = tStr
+      elif lt.kind in {tkInt, tkFloat} and sameType(lt, rt):
+        e.fastOp = fboDivFloat; e.typ = tFloat
+      else:
+        cfail("TypeError", "'/' requires (string, string) for path join or matching numbers", e.line, tc.curFile)
+    of "div":
+      if sameType(lt, tInt) and sameType(rt, tInt): e.fastOp = fboDivInt; e.typ = tInt
+      else: cfail("TypeError", "'div' requires (int, int)", e.line, tc.curFile)
+    of "mod":
+      if sameType(lt, tInt) and sameType(rt, tInt): e.fastOp = fboModInt; e.typ = tInt
+      else: cfail("TypeError", "'mod' requires (int, int)", e.line, tc.curFile)
+    of "..", "..<":
+      if sameType(lt, tInt) and sameType(rt, tInt): e.typ = NType(kind: tkSeq, seqElem: tInt)
+      else: cfail("TypeError", "Range '" & e.binOp & "' requires (int, int)", e.line, tc.curFile)
+    of "&":
+      if sameType(lt, tStr) and sameType(rt, tStr): e.fastOp = fboConcatStr; e.typ = tStr
+      elif lt.kind == tkSeq and sameType(lt, rt): e.fastOp = fboConcatSeq; e.typ = lt
+      else: cfail("TypeError", "'&' requires (string, string) or (seq[T], seq[T])", e.line, tc.curFile)
+    of "==", "!=":
+      if not sameType(lt, rt):
+        cfail("TypeError", "Cannot compare '" & $lt & "' and '" & $rt & "'", e.line, tc.curFile)
+      if lt.kind == tkInt and rt.kind == tkInt:
+        e.fastOp = if e.binOp == "==": fboEqInt else: fboNeInt
+      e.typ = tBool
+    of "<", "<=", ">", ">=":
+      if lt.kind in {tkInt, tkFloat, tkStr, tkEnum} and sameType(lt, rt):
+        if lt.kind == tkInt and rt.kind == tkInt:
+          e.fastOp = case e.binOp
+            of "<": fboLtInt
+            of "<=": fboLeInt
+            of ">": fboGtInt
+            else: fboGeInt
+        elif lt.kind == tkFloat and rt.kind == tkFloat:
+          e.fastOp = case e.binOp
+            of "<": fboLtFloat
+            of "<=": fboLeFloat
+            of ">": fboGtFloat
+            else: fboGeFloat
+        e.typ = tBool
+      else:
+        cfail("TypeError", "Comparison '" & e.binOp & "' not valid for (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+    of "and":
+      if sameType(lt, tBool) and sameType(rt, tBool): e.fastOp = fboAnd; e.typ = tBool
+      else: cfail("TypeError", "'and' requires (bool, bool)", e.line, tc.curFile)
+    of "or":
+      if sameType(lt, tBool) and sameType(rt, tBool): e.fastOp = fboOr; e.typ = tBool
+      else: cfail("TypeError", "'or' requires (bool, bool)", e.line, tc.curFile)
+    of "in", "notin":
+      if rt.kind == tkSeq and sameType(lt, rt.seqElem): e.typ = tBool
+      elif rt.kind == tkTable and sameType(lt, rt.tabKey): e.typ = tBool
+      elif rt.kind == tkJson and sameType(lt, tStr): e.typ = tBool
+      elif sameType(lt, tStr) and sameType(rt, tStr): e.typ = tBool
+      else: cfail("TypeError", "'" & e.binOp & "' invalid for (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+    else:
+      cfail("TypeError", "Unknown operator '" & e.binOp & "'", e.line, tc.curFile)
+  of ekSeqLit:
+    if e.seqItems.len == 0:
+      e.typ = NType(kind: tkSeq, seqElem: tAny)
+    else:
+      let first = tc.checkExpr(e.seqItems[0])
+      for i in 1 ..< e.seqItems.len:
+        let it = tc.checkExpr(e.seqItems[i])
+        if not sameType(first, it):
+          cfail("TypeError", "Seq elements must match: expected " & $first & ", got " & $it, e.line, tc.curFile)
+      e.typ = NType(kind: tkSeq, seqElem: first)
+  of ekTableLit:
+    if e.tabPairs.len == 0:
+      e.typ = NType(kind: tkTable, tabKey: tAny, tabVal: tAny)
+    else:
+      let k0 = tc.checkExpr(e.tabPairs[0].k)
+      let v0 = tc.checkExpr(e.tabPairs[0].v)
+      if k0.kind notin {tkStr, tkInt, tkBool, tkEnum}:
+        cfail("TypeError", "Table key must be string, int, bool, or enum", e.line, tc.curFile)
+      for i in 1 ..< e.tabPairs.len:
+        let ki = tc.checkExpr(e.tabPairs[i].k)
+        let vi = tc.checkExpr(e.tabPairs[i].v)
+        if not sameType(k0, ki) or not sameType(v0, vi):
+          cfail("TypeError", "Inconsistent key/value types in Table literal", e.line, tc.curFile)
+      e.typ = NType(kind: tkTable, tabKey: k0, tabVal: v0)
+  of ekTupleLit:
+    var fs: seq[tuple[name: string, typ: NType]]
+    for it in e.tupItems: fs.add((it.name, tc.checkExpr(it.val)))
+    e.typ = NType(kind: tkTuple, tupFields: fs)
+  of ekIndex:
+    let tt = tc.checkExpr(e.idxTarget)
+    let it = tc.checkExpr(e.idxExpr)
+    case tt.kind
+    of tkSeq:
+      if not sameType(it, tInt): cfail("TypeError", "Seq index must be int", e.line, tc.curFile)
+      e.typ = tt.seqElem
+    of tkStr:
+      if not sameType(it, tInt): cfail("TypeError", "String index must be int", e.line, tc.curFile)
+      e.typ = tStr
+    of tkTable:
+      if e.idxFromBack: cfail("TypeError", "'^' index is not valid on Table", e.line, tc.curFile)
+      if not sameType(it, tt.tabKey):
+        cfail("TypeError", "Table key mismatch: expected " & $tt.tabKey & ", got " & $it, e.line, tc.curFile)
+      e.typ = tt.tabVal
+    of tkJson:
+      if e.idxFromBack: cfail("TypeError", "'^' index is not valid on JsonNode", e.line, tc.curFile)
+      if it.kind notin {tkStr, tkInt}:
+        cfail("TypeError", "JsonNode index must be string or int", e.line, tc.curFile)
+      e.typ = tJson
+    of tkTuple:
+      if e.idxExpr.kind != ekInt or e.idxFromBack:
+        cfail("TypeError", "Tuple index must be a constant non-negative int literal", e.line, tc.curFile)
+      let idx = e.idxExpr.intVal
+      if idx < 0 or idx >= tt.tupFields.len:
+        cfail("TypeError", "Tuple index " & $idx & " out of bounds", e.line, tc.curFile)
+      e.typ = tt.tupFields[idx].typ
+    else:
+      cfail("TypeError", "Cannot index value of type '" & $tt & "'", e.line, tc.curFile)
+  of ekSlice:
+    let tt = tc.checkExpr(e.slTarget)
+    if tt.kind notin {tkStr, tkSeq}:
+      cfail("TypeError", "Slicing is only supported on string and seq[T], got " & $tt, e.line, tc.curFile)
+    if not sameType(tc.checkExpr(e.slStart), tInt) or not sameType(tc.checkExpr(e.slEnd), tInt):
+      cfail("TypeError", "Slice bounds must be int", e.line, tc.curFile)
+    e.typ = tt
+  of ekDot:
+    if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
+      let et = tc.types[e.dotTarget.identName]
+      if et.kind == tkEnum:
+        if e.dotField notin et.enumMembers:
+          cfail("TypeError", "'" & e.dotField & "' is not a member of enum '" & et.enumName & "'", e.line, tc.curFile)
+        e.typ = et; return e.typ
+    let tt = tc.checkExpr(e.dotTarget)
+    if e.dotField == "len" and tt.kind in {tkSeq, tkStr, tkTable, tkTuple, tkJson}:
+      e.typ = tInt; return e.typ
+    var hasField = false
+    if tt.kind == tkTuple:
+      for f in tt.tupFields:
+        if f.name == e.dotField: hasField = true
+    elif tt.kind == tkObject:
+      for f in tt.objFields:
+        if f.name == e.dotField: hasField = true
+    if not hasField:
+      # Nim lets you drop the parentheses: `x.name` means `name(x)`
+      let (userProc, _) = tc.userProcAccepts(e.dotField, @[e.dotTarget], e.line)
+      var isBuiltin = false
+      if not userProc:
+        let (okSym, symInfo) = tc.scope.lookupSym(e.dotField)
+        let userDeclared = okSym and symInfo.typ.kind == tkProc
+        if not userDeclared:
+          let (bOk, _) = tc.checkBuiltinCall(e.dotField, @[e.dotTarget], e.line)
+          isBuiltin = bOk
+      if isBuiltin or userProc:
+        let dotCopy = Expr(line: e.line, kind: ekDot, dotTarget: e.dotTarget, dotField: e.dotField)
+        let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
+        e[] = callNode[]
+        return tc.checkExpr(e)
+    case tt.kind
+    of tkTuple:
+      for f in tt.tupFields:
+        if f.name == e.dotField: e.typ = f.typ; return e.typ
+      cfail("TypeError", "Tuple has no field '" & e.dotField & "'", e.line, tc.curFile)
+    of tkObject:
+      for f in tt.objFields:
+        if f.name == e.dotField: e.typ = f.typ; return e.typ
+      cfail("TypeError", "Object '" & tt.objName & "' has no field '" & e.dotField & "'", e.line, tc.curFile)
+    else:
+      cfail("TypeError", "Cannot access field '" & e.dotField & "' on type '" & $tt & "'", e.line, tc.curFile)
+  of ekNil:
+    e.typ = tNil
+  of ekBlock:
+    inc tc.blockDepth
+    tc.exprBlockStack.add((tc.loopDepth, tc.blockLabels.len))
+    if e.blkLabel.len > 0: tc.blockLabels.add(e.blkLabel)
+    let blkSaved = tc.scope
+    tc.scope = newScope(blkSaved)
+    var blkType = tVoid
+    for idx in 0 ..< e.blkBody.len:
+      let st = e.blkBody[idx]
+      if idx == e.blkBody.len - 1 and st.kind == skExpr:
+        blkType = tc.checkExpr(st.exprStmt)
+      elif idx == e.blkBody.len - 1 and st.kind in {skIf, skCase, skTry}:
+        tc.checkStmt(st)
+        blkType = tc.stmtsTailType(@[st])[0]    # value of the branch that ran
+      else:
+        tc.checkStmt(st)
+    tc.scope = blkSaved
+    if e.blkLabel.len > 0: tc.blockLabels.setLen(tc.blockLabels.len - 1)
+    discard tc.exprBlockStack.pop()
+    dec tc.blockDepth
+    e.typ = blkType
+  of ekLambda:
+    var pTypes: seq[ProcParamType]
+    for p in e.lamParams:
+      let pt = tc.resolveType(p.typ)
+      if not p.defaultExpr.isNil and not sameType(pt, tc.checkExpr(p.defaultExpr)):
+        cfail("TypeError", "Default value mismatch for parameter '" & p.name & "'", e.line, tc.curFile)
+      pTypes.add(ProcParamType(name: p.name, typ: pt, isVar: p.isVar,
+                               hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr))
+    let savedScope = tc.scope
+    let savedRet = tc.curRet
+    let savedProcId = tc.curProcId
+    let savedLocalCount = tc.curLocalCount
+    let newPid = tc.nextProcId; inc tc.nextProcId
+    tc.curProcId = newPid
+    tc.curLocalCount = 0
+    tc.scope = newScope(savedScope)
+    let savedExprBlocks = tc.exprBlockStack
+    tc.exprBlockStack = @[]
+    tc.fnStack.add((newPid, false))
+    e.lamProcId = newPid
+    e.lamResultSlot = -1
+    var retT: NType
+    if e.lamInferRet:
+      for p in pTypes: discard tc.allocVarSlot(p.name, p.typ, p.isVar)
+      let lamExpr = (if e.lamBody[0].kind == skReturn: e.lamBody[0].retExpr
+                     else: e.lamBody[0].exprStmt)
+      retT = tc.checkExpr(lamExpr)
+      if retT.kind != tkVoid:
+        e.lamBody[0] = Stmt(line: e.line, kind: skReturn, retExpr: lamExpr)
+    else:
+      retT = tc.resolveType(e.lamRet)
+      if retT.kind != tkVoid:
+        let (_, rSlot) = tc.allocVarSlot("result", retT, true)
+        e.lamResultSlot = rSlot
+      for p in pTypes: discard tc.allocVarSlot(p.name, p.typ, p.isVar)
+      tc.curRet = retT
+      for i in 0 ..< e.lamBody.len:
+        if i == e.lamBody.len - 1 and retT.kind != tkVoid and e.lamBody[i].kind == skExpr:
+          let exprT = tc.checkExpr(e.lamBody[i].exprStmt)
+          if sameType(retT, exprT):
+            e.lamBody[i] = Stmt(line: e.lamBody[i].line, kind: skReturn, retExpr: e.lamBody[i].exprStmt)
+            continue
+        tc.checkStmt(e.lamBody[i])
+    e.lamLocalCount = tc.curLocalCount
+    e.lamUsesUp = tc.fnStack[^1].usesUp
+    discard tc.fnStack.pop()
+    tc.exprBlockStack = savedExprBlocks
+    tc.scope = savedScope
+    tc.curRet = savedRet
+    tc.curProcId = savedProcId
+    tc.curLocalCount = savedLocalCount
+    e.typ = NType(kind: tkProc, procParams: pTypes, procRet: retT)
+  of ekCall:
+    if e.callTarget.kind == ekIdent and e.callTarget.identName in tc.types:
+      let ot = tc.types[e.callTarget.identName]
+      if ot.kind == tkObject:
+        if e.callArgs.len > 0:
+          cfail("TypeError", "Object '" & ot.objName & "' construction requires named fields (field: val)", e.line, tc.curFile)
+        var hasStaticDisc = false
+        var staticTag = ""
+        for na in e.callNamed:
+          if na.name == ot.discName:
+            let (ok, tg) = tc.staticLiteralTag(na.val)
+            if ok: hasStaticDisc = true; staticTag = tg
+        for na in e.callNamed:
+          var found = false
+          for fd in ot.objFields:
+            if fd.name == na.name:
+              found = true
+              let vt = tc.checkExpr(na.val)
+              if not sameType(fd.typ, vt):
+                cfail("TypeError", "Field '" & na.name & "' expects " & $fd.typ & ", got " & $vt, e.line, tc.curFile)
+              if hasStaticDisc and not isStaticFieldActive(ot, staticTag, fd):
+                cfail("TypeError", "Field '" & na.name & "' is not active when '" &
+                      ot.discName & "' is '" & staticTag & "'", e.line, tc.curFile)
+              break
+          if not found:
+            cfail("TypeError", "Object '" & ot.objName & "' has no field '" & na.name & "'", e.line, tc.curFile)
+        e.typ = ot; return e.typ
+
+    if e.callNamed.len > 0:
+      cfail("TypeError", "Named arguments are only supported for object construction", e.line, tc.curFile)
+
+    if e.callTarget.kind == ekDot:
+      let recv = e.callTarget.dotTarget
+      let mname = e.callTarget.dotField
+      let recvT = tc.checkExpr(recv)
+      var isFieldProc = false
+      if recvT.kind == tkObject:
+        for fd in recvT.objFields:
+          if fd.name == mname and fd.typ.kind == tkProc: isFieldProc = true
+      elif recvT.kind == tkTuple:
+        for fd in recvT.tupFields:
+          if fd.name == mname and fd.typ.kind == tkProc: isFieldProc = true
+      if not isFieldProc:
+        let ufcsArgs = @[recv] & e.callArgs
+        let (userOk, userT) = tc.userProcAccepts(mname, ufcsArgs, e.line)
+        if userOk:
+          e.callUser = true
+          e.typ = userT
+          return e.typ
+        let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
+        if isB: e.typ = bt; return e.typ
+        let (ok, sinfo) = tc.scope.lookupSym(mname)
+        if ok and sinfo.typ.kind == tkProc:
+          tc.checkProcCallSig(sinfo.typ, ufcsArgs, e.line, "'" & mname & "'")
+          e.typ = sinfo.typ.procRet; return e.typ
+        cfail("TypeError", "Unknown method or proc '" & mname & "' for type '" & $recvT & "'", e.line, tc.curFile)
+
+    if e.callTarget.kind == ekIdent:
+      let fnName = e.callTarget.identName
+      let (userOk, userT) = tc.userProcAccepts(fnName, e.callArgs, e.line)
+      if userOk:
+        discard tc.checkExpr(e.callTarget)     # resolves the proc's slot for the runtime call
+        e.callUser = true
+        e.typ = userT
+        return e.typ
+      let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line)
+      if isB: e.typ = bt; return e.typ
+
+    let fnT = tc.checkExpr(e.callTarget)
+    if fnT.kind != tkProc:
+      cfail("TypeError", "Cannot call non-proc value of type '" & $fnT & "'", e.line, tc.curFile)
+    tc.checkProcCallSig(fnT, e.callArgs, e.line, "proc")
+    e.typ = fnT.procRet
+  e.typ
+

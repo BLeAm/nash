@@ -1,38 +1,38 @@
+
 ### This file consists of the Nash project's structure and all interfaces within each file, helping the user and AI communicate, reference, and collaborate to develop the project.
 
 =====================
 Project structure
 
 ./nash.nim
-./src/01_diagnostics.nim
-./src/02_regex_engine.nim
-./src/03_process_handles.nim
-./src/04_types_ast.nim
-./src/05_values_json.nim
-./src/06_lexer.nim
-./src/07_parser.nim
-./src/08_typechecker_core.nim
-./src/09_typechecker_builtins.nim
-./src/10_typechecker_expr.nim
-./src/11_typechecker_stmt.nim
-./src/12_vm_core.nim
-./src/13_vm_builtins.nim
-./src/14_vm_eval.nim
-./src/15_vm_exec.nim
-./src/16_runner_docs.nim
-./src/17_repl_highlight.nim
-./src/18_terminal_raw.nim
-./src/19_completion.nim
-./src/20_line_editor.nim
-./src/21_repl_engine.nim
-./src/22_pager_manual.nim
-./src/23_block_editor.nim
-./src/24_repl_loop.nim
-./src/25_cli_main.nim
+src/01_diagnostics.nim
+src/02_regex_engine.nim
+src/03_process_handles.nim
+src/04_types_ast.nim
+src/05_values_json.nim
+src/06_lexer.nim
+src/07_parser.nim
+src/08_typechecker_core.nim
+src/09_typechecker_builtins.nim
+src/10_typechecker_expr.nim
+src/11_typechecker_stmt.nim
+src/12_vm_core.nim
+src/13_vm_builtins.nim
+src/14_vm_eval.nim
+src/15_vm_exec.nim
+src/16_runner_docs.nim
+src/17_repl_highlight.nim
+src/18_terminal_raw.nim
+src/19_completion.nim
+src/20_line_editor.nim
+src/21_repl_engine.nim
+src/22_pager_manual.nim
+src/23_block_editor.nim
+src/24_repl_loop.nim
+src/25_cli_main.nim
 
 =======================
 Interfaces within each file.
-
 
 ------------- ./nash.nim ------------
 import std/[os, osproc, tables, hashes, strutils, sequtils, terminal, json, streams, algorithm, times, monotimes]
@@ -66,7 +66,8 @@ include "src/24_repl_loop.nim"
 include "src/25_cli_main.nim"
 
 
-------------- ./src/01_diagnostics.nim ------------
+
+------------- src/01_diagnostics.nim ------------
 type
   NashCompileError = object of CatchableError
     line: int
@@ -74,7 +75,7 @@ type
 proc cfail(kind, msg: string, line = 0, file = "") {.noreturn.} =
 proc rfail(msg: string, line = 0) {.noreturn.} =
 
-------------- ./src/02_regex_engine.nim ------------
+------------- src/02_regex_engine.nim ------------
 type
   RxKind = enum
     rxEmpty, rxChar, rxLit, rxAny, rxSet, rxSeq, rxAlt, rxRepeat, rxGroup, rxBackref,
@@ -124,7 +125,7 @@ proc rxReplace(re: RegexObj, s, by: string): string =
 proc rxSplit(re: RegexObj, s: string): seq[string] =
 proc rxEscape(s: string): string =
 
-------------- ./src/03_process_handles.nim ------------
+------------- src/03_process_handles.nim ------------
 type
   ProcHandle = ref object
     p: Process
@@ -153,14 +154,15 @@ proc runShellExitCode(cmd: string): int =
 proc runShellOutput(cmd: string): string =
 proc runShellBoth(cmd: string): (string, int) =
 
-------------- ./src/04_types_ast.nim ------------
+------------- src/04_types_ast.nim ------------
 type
   TypeKind = enum
     tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr,
     tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil
 proc `$`(t: NType): string =
 
-------------- ./src/05_values_json.nim ------------
+------------- src/05_values_json.nim ------------
+
 proc isStaticFieldActive(objType: NType, activeTag: string, f: ObjectFieldDef): bool =
 proc discTagOf(v: Val): string =
 proc defaultVal(t: NType): Val =
@@ -180,7 +182,7 @@ proc valToStr(v: Val, quoteStrings = false): string =
 proc valToJsonNode(v: Val): JsonNode =
 proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
 
-------------- ./src/06_lexer.nim ------------
+------------- src/06_lexer.nim ------------
 type
   TokKind = enum
     tokEof, tokNewline, tokIndent, tokDedent,
@@ -197,7 +199,7 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
 proc readRawStr(src: string, i: var int, line: int, file = ""): string =
 proc tokenize(src: string, file = ""): seq[Token] =
 
-------------- ./src/07_parser.nim ------------
+------------- src/07_parser.nim ------------
 type
   Parser = object
     toks: seq[Token]
@@ -231,7 +233,7 @@ proc parseImportItem(p: var Parser): string =
 proc parseStmt(p: var Parser): Stmt =
 proc parseProgram(src: string, file = ""): seq[Stmt] =
 
-------------- ./src/08_typechecker_core.nim ------------
+------------- src/08_typechecker_core.nim ------------
 type
   SymInfo = object
     typ: NType
@@ -253,22 +255,25 @@ proc checkStmt(tc: TypeChecker, s: Stmt)
 
 proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
 
-------------- ./src/09_typechecker_builtins.nim ------------
+------------- src/09_typechecker_builtins.nim ------------
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 
-------------- ./src/10_typechecker_expr.nim ------------
+------------- src/10_typechecker_expr.nim ------------
+
 proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
 
-------------- ./src/11_typechecker_stmt.nim ------------
+------------- src/11_typechecker_stmt.nim ------------
+
 proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
 proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
 proc checkStmt(tc: TypeChecker, s: Stmt) =
 
-------------- ./src/12_vm_core.nim ------------
+------------- src/12_vm_core.nim ------------
 type
   SigKind = enum sigNone, sigReturn, sigBreak, sigContinue
   ExecSig = object
@@ -287,21 +292,24 @@ proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
 proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
 proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
 
-------------- ./src/13_vm_builtins.nim ------------
+------------- src/13_vm_builtins.nim ------------
+
 proc readPasswordCompat(prompt: string): string =
 proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
 
-------------- ./src/14_vm_eval.nim ------------
+------------- src/14_vm_eval.nim ------------
+
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
 proc callUfcsOrExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val {.inline.} =
 
-------------- ./src/15_vm_exec.nim ------------
+------------- src/15_vm_exec.nim ------------
+
 proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
-------------- ./src/16_runner_docs.nim ------------
+------------- src/16_runner_docs.nim ------------
 type
   BuiltinDoc = object
     name: string
@@ -314,11 +322,12 @@ proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
 proc runScript(src, path: string, scriptArgs: seq[string]): int =
 proc checkScript(src, path: string): int =
 
-------------- ./src/17_repl_highlight.nim ------------
+------------- src/17_repl_highlight.nim ------------
+
 proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
 proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
 
-------------- ./src/18_terminal_raw.nim ------------
+------------- src/18_terminal_raw.nim ------------
 type
   KeyKind = enum
     kkChar, kkEnter, kkTab, kkShiftTab, kkBackspace, kkDelete,
@@ -333,13 +342,14 @@ proc nextUtf8Boundary(s: string, pos: int): int =
 proc displayCols(s: string, stopByte = -1): int =
 proc readKeyEvent(): KeyEvent =
 
-------------- ./src/19_completion.nim ------------
+------------- src/19_completion.nim ------------
+
 proc methodsForType(t: NType): seq[string] =
 proc completeFilePath(prefix: string): seq[string] =
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
 proc longestCommonPrefix(strs: seq[string]): string =
 
-------------- ./src/20_line_editor.nim ------------
+------------- src/20_line_editor.nim ------------
 type
   ReadOutcome = enum
     roSubmit, roSubmitBlock, roInterrupt, roEof
@@ -355,7 +365,7 @@ proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
                          initialIndent: string, tc: TypeChecker,
                          outLine: var string): ReadOutcome =
 
-------------- ./src/21_repl_engine.nim ------------
+------------- src/21_repl_engine.nim ------------
 type
   TcSnapshot = object
     scope: TypeScope
@@ -391,11 +401,13 @@ proc runTimeCommand(tc: TypeChecker, vm: VM, code: string, cellNum: int, isTty: 
 proc runTimeitCommand(tc: TypeChecker, vm: VM, code: string) =
 proc replTypeOf(tc: TypeChecker, exprSrc: string) =
 
-------------- ./src/22_pager_manual.nim ------------
+------------- src/22_pager_manual.nim ------------
+
 proc displayWithPager(title, content: string) =
 proc getFullHelpManual(): string =
 
-------------- ./src/23_block_editor.nim ------------
+------------- src/23_block_editor.nim ------------
+
 proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                        lines: seq[string], curRow, curCol: int,
                        ghost: string, searchMode: bool, searchQuery, searchMatch: string,
@@ -403,9 +415,11 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
 proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                           tc: TypeChecker, outBlock: var string): ReadOutcome =
 
-------------- ./src/24_repl_loop.nim ------------
+------------- src/24_repl_loop.nim ------------
+
 proc replLoop(tcIn: TypeChecker, vmIn: VM) =
 
-------------- ./src/25_cli_main.nim ------------
+------------- src/25_cli_main.nim ------------
+
 proc printUsage() =
 proc main() =

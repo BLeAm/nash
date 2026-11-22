@@ -1,0 +1,3 @@
+proc triple(n: int): int =
+  n * 3
+let helperConst = 7

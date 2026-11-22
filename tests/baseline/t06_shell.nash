@@ -1,0 +1,8 @@
+# shell integration
+let o = $$"echo hello"
+echo o
+let code = $"true"
+echo $code
+let r = $$?"echo out"
+echo r.output
+echo $r.code

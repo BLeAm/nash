@@ -1,0 +1,31 @@
+# procs, default params, var params, recursion, closures, lambdas, UFCS
+proc add(a, b: int): int =
+  a + b
+proc greet(name: string, greeting: string = "Hello"): string =
+  result = greeting & ", " & name
+proc incr(x: var int) =
+  x += 1
+proc fact(n: int): int =
+  if n <= 1: return 1
+  n * fact(n - 1)
+proc apply(f: proc(int): int, v: int): int =
+  f(v)
+proc double(n: int): int = n * 2
+proc makeCounter(): proc(): int =
+  var n = 0
+  result = proc(): int =
+    n += 1
+    n
+echo $add(2, 3)
+echo greet("Bob")
+echo greet("Bob", "Hi")
+var counter = 5
+incr(counter)
+echo $counter
+echo $fact(5)
+echo $apply((n: int) => n + 1, 10)
+let k = 21
+echo $k.double()
+let c1 = makeCounter()
+echo $c1()
+echo $c1()

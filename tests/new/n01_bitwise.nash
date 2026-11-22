@@ -1,0 +1,37 @@
+# bitwise operators, hex/bin/oct literals
+echo $(5 and 3)
+echo $(5 or 3)
+echo $(5 xor 3)
+echo $(not 5)
+echo $(not 0)
+echo $(1 shl 4)
+echo $(256 shr 4)
+echo $(-16 shr 60)
+echo $(-16 ashr 2)
+echo $(1 shl 63)
+echo $(0xFF and 0x0F)
+echo $(0b1010 xor 0b0110)
+echo $(0o17)
+echo $(0xDEAD_BEEF)
+echo $(1 + 2 shl 3)
+echo $(6 and 3 or 8)
+echo $(5 xor 1 or 2)
+echo $(true xor false)
+echo $(true xor true)
+echo $(true and false)
+echo $(not true)
+var flags = 0
+flags = flags or (1 shl 2)
+flags = flags or (1 shl 0)
+echo $flags
+echo $((flags and 4) != 0)
+echo $((flags and 2) != 0)
+proc popcount(n: int): int =
+  var x = n
+  var c = 0
+  while x != 0:
+    c += x and 1
+    x = x shr 1
+  c
+echo $popcount(255)
+echo $popcount(0b1011)

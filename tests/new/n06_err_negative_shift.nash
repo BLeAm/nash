@@ -1,0 +1,3 @@
+# expect-error: Negative shift count
+let k = -1
+echo $(1 shl k)
