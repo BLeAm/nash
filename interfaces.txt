@@ -265,6 +265,12 @@ proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
+proc tailValueKind(st: Stmt, retT: NType): int
+
+proc tailValueKindSeq(stmts: seq[Stmt], retT: NType): int =
+proc tailValueKind(st: Stmt, retT: NType): int =
+proc applyTailReturn(stmts: var seq[Stmt]) =
+proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
 
 ------------- src/11_typechecker_stmt.nim ------------
@@ -300,6 +306,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
 
 ------------- src/14_vm_eval.nim ------------
 
+proc nashShl(a, b: int, line: int): int =
+proc nashShr(a, b: int, line: int): int =
+proc nashAshr(a, b: int, line: int): int =
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
 proc callUfcsOrExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val {.inline.} =
 
