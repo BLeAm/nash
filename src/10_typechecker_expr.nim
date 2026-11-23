@@ -88,6 +88,7 @@ proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
     var parts: seq[(NType, bool)]
     parts.add(tc.stmtsTailType(st.tryBody))
     if st.hasExcept: parts.add(tc.stmtsTailType(st.exceptBody))
+    for br in st.excMore: parts.add(tc.stmtsTailType(br.body))
     return tc.joinTailTypes(parts, "try", st.line)
   else:
     return (tVoid, false)
@@ -144,6 +145,10 @@ proc tailValueKind(st: Stmt, retT: NType): int =
       let ke = tailValueKindSeq(st.exceptBody, retT)
       if ke == 0: return 0
       if ke == 1: anyValue = true
+    for br in st.excMore:
+      let km = tailValueKindSeq(br.body, retT)
+      if km == 0: return 0
+      if km == 1: anyValue = true
     return (if anyValue: 1 else: 2)
   else:
     return 0
@@ -163,12 +168,46 @@ proc applyTailReturn(stmts: var seq[Stmt]) =
   of skTry:
     applyTailReturn(st.tryBody)
     if st.hasExcept: applyTailReturn(st.exceptBody)
+    for bi in 0 ..< st.excMore.len: applyTailReturn(st.excMore[bi].body)
   else: discard
 
 # Rewrites the value-producing leaves of the tail statement into `return <expr>`.
 proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
   if stmts.len > 0 and tailValueKind(stmts[^1], retT) == 1:
     applyTailReturn(stmts)
+
+# ---- exceptions: built-in hierarchy (child, parent); parents are listed before children ----
+const builtinExcDefs = [
+  ("CatchableError", "Exception"), ("Defect", "Exception"),
+  ("IOError", "CatchableError"), ("EOFError", "IOError"),
+  ("OSError", "CatchableError"), ("LibraryError", "OSError"),
+  ("ValueError", "CatchableError"), ("JsonParsingError", "ValueError"),
+  ("KeyError", "CatchableError"), ("ResourceExhaustedError", "CatchableError"),
+  ("ArithmeticDefect", "Defect"), ("DivByZeroDefect", "ArithmeticDefect"),
+  ("OverflowDefect", "ArithmeticDefect"), ("IndexDefect", "Defect"),
+  ("FieldDefect", "Defect"), ("RangeDefect", "Defect"), ("AssertionDefect", "Defect"),
+  ("NilAccessDefect", "Defect"), ("ReraiseDefect", "Defect")
+]
+
+# true when `t` is `name` or inherits from it (walks `object of Parent` links)
+proc excParentChainHas(t: NType, name: string): bool =
+  var cur = t
+  while not cur.isNil and cur.kind == tkObject:
+    if cur.objName == name: return true
+    cur = cur.objParent
+  false
+
+proc isExcType(t: NType): bool =
+  not t.isNil and t.kind == tkObject and excParentChainHas(t, "Exception")
+
+proc ensureExcTypes(tc: TypeChecker) =
+  if "Exception" in tc.types: return
+  tc.types["Exception"] = NType(kind: tkObject, objName: "Exception", isRef: true,
+                                objFields: @[ObjectFieldDef(name: "msg", typ: tStr)])
+  for (n, parent) in builtinExcDefs:
+    let pt = tc.types[parent]
+    tc.types[n] = NType(kind: tkObject, objName: n, isRef: true, objParent: pt, objFields: pt.objFields)
+  tc.types["IndexError"] = tc.types["IndexDefect"]
 
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
@@ -234,6 +273,16 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     else:
       cfail("TypeError", "Unknown unary operator '" & e.unOp & "'", e.line, tc.curFile)
   of ekBinary:
+    if e.binOp == "of":
+      let lt0 = tc.checkExpr(e.binLeft)
+      if e.binRight.kind != ekIdent or e.binRight.identName notin tc.types:
+        cfail("TypeError", "the right side of 'of' must be an object type name", e.line, tc.curFile)
+      let tt0 = tc.types[e.binRight.identName]
+      if lt0.kind != tkObject or tt0.kind != tkObject:
+        cfail("TypeError", "'of' requires object types, got " & $lt0 & " of " & $tt0, e.line, tc.curFile)
+      e.fastOp = fboOf
+      e.typ = tBool
+      return e.typ
     let lt = tc.checkExpr(e.binLeft)
     let rt = tc.checkExpr(e.binRight)
     e.fastOp = fboGeneric
@@ -397,6 +446,12 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let tt = tc.checkExpr(e.dotTarget)
     if e.dotField == "len" and tt.kind in {tkSeq, tkStr, tkTable, tkTuple, tkJson}:
       e.typ = tInt; return e.typ
+    if e.dotField == "name" and isExcType(tt):
+      var userName = false
+      for f in tt.objFields:
+        if f.name == "name": userName = true
+      if not userName:
+        e.typ = tStr; return e.typ
     var hasField = false
     if tt.kind == tkTuple:
       for f in tt.tupFields:
@@ -572,6 +627,19 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         e.callUser = true
         e.typ = userT
         return e.typ
+      if fnName == "newException":
+        ensureExcTypes(tc)
+        if e.callArgs.len != 2 or e.callArgs[0].kind != ekIdent or
+           e.callArgs[0].identName notin tc.types or not isExcType(tc.types[e.callArgs[0].identName]):
+          cfail("TypeError", "newException(ExceptionType, message: string) expects an exception type and a string", e.line, tc.curFile)
+        if not sameType(tc.checkExpr(e.callArgs[1]), tStr):
+          cfail("TypeError", "newException message must be a string", e.line, tc.curFile)
+        e.typ = tc.types[e.callArgs[0].identName]; return e.typ
+      if fnName == "getCurrentExceptionMsg" and e.callArgs.len == 0:
+        e.typ = tStr; return e.typ
+      if fnName == "getCurrentException" and e.callArgs.len == 0:
+        ensureExcTypes(tc)
+        e.typ = tc.types["Exception"]; return e.typ
       let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line)
       if isB: e.typ = bt; return e.typ
 

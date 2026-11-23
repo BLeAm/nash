@@ -49,7 +49,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     let raw = vm.evalExpr(fp, curClosure, e.fjExpr).vStr
     var jn: JsonNode
     try: jn = parseJson(raw)
-    except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, e.line)
+    except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, e.line, "JsonParsingError")
     jsonNodeToTypedVal(jn, e.fjTargetType, e.line)
   of ekIfExpr:
     if vm.evalExpr(fp, curClosure, e.ifeCond).vBool: vm.evalExpr(fp, curClosure, e.ifeThen)
@@ -76,12 +76,12 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     of fboDivInt:
       let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
       let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      if r == 0: rfail("Integer division by zero", e.line)
+      if r == 0: rfail("Integer division by zero", e.line, "DivByZeroDefect")
       return Val(kind: vkInt, vInt: l div r)
     of fboModInt:
       let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
       let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      if r == 0: rfail("Modulo by zero", e.line)
+      if r == 0: rfail("Modulo by zero", e.line, "DivByZeroDefect")
       return Val(kind: vkInt, vInt: l mod r)
     of fboAddFloat:
       return Val(kind: vkFloat, vFloat: vm.evalExpr(fp, curClosure, e.binLeft).vFloat + vm.evalExpr(fp, curClosure, e.binRight).vFloat)
@@ -94,7 +94,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let rv = vm.evalExpr(fp, curClosure, e.binRight)
       let lf = if lv.kind == vkInt: float(lv.vInt) else: lv.vFloat
       let rf = if rv.kind == vkInt: float(rv.vInt) else: rv.vFloat
-      if rf == 0.0: rfail("Division by zero", e.line)
+      if rf == 0.0: rfail("Division by zero", e.line, "DivByZeroDefect")
       return Val(kind: vkFloat, vFloat: lf / rf)
     of fboEqInt:
       return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt == vm.evalExpr(fp, curClosure, e.binRight).vInt)
@@ -162,6 +162,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
       let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
       return Val(kind: vkInt, vInt: nashAshr(l, r, e.line))
+    of fboOf:
+      let lv = vm.evalExpr(fp, curClosure, e.binLeft)
+      if lv.kind != vkObject: return Val(kind: vkBool, vBool: false)
+      return Val(kind: vkBool, vBool: excParentChainHas(lv.vObj.typ, e.binRight.identName))
     of fboGeneric:
       let l = vm.evalExpr(fp, curClosure, e.binLeft)
       let r = vm.evalExpr(fp, curClosure, e.binRight)
@@ -236,30 +240,30 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   of ekIndex:
     let t = vm.evalExpr(fp, curClosure, e.idxTarget)
     let k = vm.evalExpr(fp, curClosure, e.idxExpr)
-    if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line)
+    if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line, "NilAccessDefect")
     case t.kind
     of vkSeq:
       let idx = if e.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
       if idx < 0 or idx >= t.vSeq.data.len:
-        rfail("Seq index " & $idx & " out of bounds (len=" & $t.vSeq.data.len & ")", e.line)
+        rfail("Seq index " & $idx & " out of bounds (len=" & $t.vSeq.data.len & ")", e.line, "IndexDefect")
       t.vSeq.data[idx]
     of vkStr:
       let idx = if e.idxFromBack: t.vStr.len - k.vInt else: k.vInt
       if idx < 0 or idx >= t.vStr.len:
-        rfail("String index " & $idx & " out of bounds", e.line)
+        rfail("String index " & $idx & " out of bounds", e.line, "IndexDefect")
       Val(kind: vkStr, vStr: $t.vStr[idx])
     of vkTable:
       if not t.vTab.data.hasKey(k):
-        rfail("Key '" & valToStr(k) & "' not found in Table", e.line)
+        rfail("Key '" & valToStr(k) & "' not found in Table", e.line, "KeyError")
       t.vTab.data[k]
     of vkJson:
       if k.kind == vkStr:
         if t.vJson.kind != JObject or not t.vJson.hasKey(k.vStr):
-          rfail("JSON key '" & k.vStr & "' not found", e.line)
+          rfail("JSON key '" & k.vStr & "' not found", e.line, "KeyError")
         Val(kind: vkJson, vJson: t.vJson[k.vStr])
       else:
         if t.vJson.kind != JArray or k.vInt < 0 or k.vInt >= t.vJson.len:
-          rfail("JSON array index " & $k.vInt & " out of bounds", e.line)
+          rfail("JSON array index " & $k.vInt & " out of bounds", e.line, "IndexDefect")
         Val(kind: vkJson, vJson: t.vJson[k.vInt])
     of vkTuple:
       t.vTup.fields[k.vInt].val
@@ -289,7 +293,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
         return Val(kind: vkEnum, vEnumOrd: et.enumMembers.find(e.dotField), vEnumType: et)
     let t = vm.evalExpr(fp, curClosure, e.dotTarget)
     if t.kind == vkVoid:
-      rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line)
+      rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")
     if e.dotField == "len" and t.kind in {vkSeq, vkStr, vkTable, vkTuple, vkJson}:
       let n = case t.kind
         of vkSeq: t.vSeq.data.len
@@ -312,6 +316,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
           if fd.name == e.dotField and not isStaticFieldActive(ot, activeTag, fd):
             rfail("Cannot access inactive variant field '" & e.dotField &
                   "' when '" & ot.discName & "' is '" & activeTag & "'", e.line)
+      if e.dotField == "name" and not t.vObj.fields.hasKey("name") and excParentChainHas(ot, "Exception"):
+        return Val(kind: vkStr, vStr: ot.objName)
       t.vObj.fields[e.dotField]
     else:
       Val(kind: vkVoid)

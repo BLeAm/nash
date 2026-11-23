@@ -366,7 +366,7 @@ proc binPrec(t: Token): int =
   case t.kind
   of tokOr: 1
   of tokAnd: 2
-  of tokIn, tokNotin: 3
+  of tokIn, tokNotin, tokOf: 3
   of tokDiv, tokMod: 7
   of tokOp:
     case t.lexeme
@@ -452,6 +452,15 @@ proc parseSingleTypeDecl(p: var Parser): Stmt =
                 tdBody: TypeNode(line: ln, kind: tnEnum, tnEnumMembers: members))
 
   if p.match(tokObject):
+    var parentName = ""
+    if p.match(tokOf):
+      parentName = p.expect(tokIdent, "Expected parent type name after 'of'").lexeme
+      if not (p.cur.kind == tokNewline and p.peek().kind == tokIndent):
+        # `type MyError = object of CatchableError` with no fields
+        discard p.match(tokNewline)
+        return Stmt(line: ln, kind: skTypeDecl, tdName: name,
+                    tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnParent: parentName,
+                                     tnCommonFields: @[], tnDiscName: "", tnDiscType: nil, tnBranches: @[]))
     discard p.expect(tokNewline)
     discard p.expect(tokIndent)
     var
@@ -499,7 +508,7 @@ proc parseSingleTypeDecl(p: var Parser): Stmt =
         discard p.match(tokNewline)
     discard p.expect(tokDedent)
     return Stmt(line: ln, kind: skTypeDecl, tdName: name,
-                tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnCommonFields: common,
+                tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnParent: parentName, tnCommonFields: common,
                                  tnDiscName: discName, tnDiscType: discType, tnBranches: branches))
 
   let tn = p.parseTypeNode()
@@ -665,29 +674,45 @@ proc parseStmt(p: var Parser): Stmt =
     var eBody: seq[Stmt]
     var fBody: seq[Stmt]
     while p.match(tokNewline): discard
-    if p.match(tokExcept):
-      hasExc = true
+    var eTypes: seq[string]
+    var eMore: seq[ExcBranch]
+    while p.match(tokExcept):
+      var bTypes: seq[string]
+      var bVar = ""
       if p.cur.kind != tokColon:
-        let first = p.expect(tokIdent).lexeme
-        if p.cur.kind == tokIdent and p.cur.lexeme == "as":
-          discard p.advance()
-          excVar = p.expect(tokIdent).lexeme
-        elif not first[0].isUpperAscii():
-          excVar = first
+        let first = p.expect(tokIdent, "Expected exception type").lexeme
+        if p.cur.kind == tokColon and not first[0].isUpperAscii():
+          bVar = first                         # legacy form `except e:`  (e is the message string)
+        else:
+          bTypes.add(first)
+          while p.match(tokComma): bTypes.add(p.expect(tokIdent, "Expected exception type").lexeme)
+          if p.cur.kind == tokIdent and p.cur.lexeme == "as":
+            discard p.advance()
+            bVar = p.expect(tokIdent).lexeme
       discard p.expect(tokColon, "Expected ':' after 'except'")
-      eBody = p.parseBlock()
-    while p.match(tokNewline): discard
+      let bBody = p.parseBlock()
+      if not hasExc:
+        hasExc = true
+        eTypes = bTypes
+        excVar = bVar
+        eBody = bBody
+      else:
+        eMore.add(ExcBranch(types: bTypes, varName: bVar, body: bBody))
+      while p.match(tokNewline): discard
     if p.match(tokFinally):
       discard p.expect(tokColon, "Expected ':' after 'finally'")
       fBody = p.parseBlock()
     if not hasExc and fBody.len == 0:
       cfail("ParseError", "'try' requires 'except' or 'finally'", ln, p.file)
     return Stmt(line: ln, kind: skTry, tryBody: tBody, excVar: excVar,
-                hasExcept: hasExc, exceptBody: eBody, finallyBody: fBody)
+                hasExcept: hasExc, exceptBody: eBody, finallyBody: fBody,
+                excTypes: eTypes, excMore: eMore)
 
   of tokRaise:
     discard p.advance()
-    let e = p.parseExpr()
+    var e: Expr = nil                          # bare `raise` re-raises the current exception
+    if p.cur.kind notin {tokNewline, tokDedent, tokEof}:
+      e = p.parseExpr()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skRaise, raiseExpr: e)
 

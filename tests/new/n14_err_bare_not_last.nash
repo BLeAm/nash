@@ -1,0 +1,7 @@
+# expect-error: must be the last except branch
+try:
+  echo "x"
+except:
+  echo "a"
+except ValueError:
+  echo "b"

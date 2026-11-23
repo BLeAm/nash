@@ -6,6 +6,10 @@ type
 
 let
   argv = parseArgs()
+  rfile = try:
+    argv.opts["o"]
+  except:
+    "result.txt"
   config = fromJson(readFile("mbconfig.json"), Config)
   files = block:
     if argv.rest.len > 0:
@@ -19,10 +23,19 @@ let
             or 
           e.endsWith(".bak")
             or
-          e.contains("/.git/")
+          e.startsWith("./.")
+            or
+          e.startsWith("./tests/")
+            or
+          e.endsWith(".py")
+            or
+          not($$"file {e}".contains("text")) #is text file
         ))
-        
-  rfile = "result.txt"
+
+if "check" in argv.flags:
+  echo files.join("\n - ")
+  echo &"\n Including {files.len} file(s) and will write to: {rfile}"
+  quit(0)
 
 writeFile(rfile,"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending, with each file's content separated by a #=========== (filename) ======== comment.\n\n\n")
 
@@ -32,3 +45,5 @@ for f in files:
     footer = &"\n#========== end - {f} ============\n"
     data = readFile(f)
   appendFile(rfile,&"{header}{data}{footer}")
+
+echo &"Writed: {rfile}"

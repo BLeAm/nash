@@ -76,7 +76,7 @@ type
     category: string
     desc: string
 
-const BuiltinDocs: array[81, BuiltinDoc] = [
+const BuiltinDocs: array[84, BuiltinDoc] = [
   BuiltinDoc(name: "readLine", sig: "readLine(prompt: string = \"\"): string", category: "I/O", desc: "Read a line of text from standard input."),
   BuiltinDoc(name: "readKey", sig: "readKey(prompt: string = \"\"): string", category: "I/O", desc: "Read a single keystroke from standard input."),
   BuiltinDoc(name: "readPassword", sig: "readPassword(prompt: string = \"\"): string", category: "I/O", desc: "Read a password from standard input without echoing characters."),
@@ -157,12 +157,17 @@ const BuiltinDocs: array[81, BuiltinDoc] = [
   BuiltinDoc(name: "parseArgs", sig: "parseArgs(argv: seq[string] = args(), valueOpts: seq[string] = @[]): tuple[opts: Table[string, string], flags: seq[string], rest: seq[string]]", category: "OS/Env", desc: "Parse --key=value, --flag, -abc and positional arguments. Names listed in valueOpts take the next argument as value."),
   BuiltinDoc(name: "isNil", sig: "isNil(r: ref T): bool", category: "Ref", desc: "True when a `ref` value is nil."),
   BuiltinDoc(name: "newRef", sig: "newRef(x: T): ref T", category: "Ref", desc: "Wrap a seq, Table, tuple or object in a shared `ref` instance (reference semantics)."),
-  BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to.")
+  BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to."),
+  BuiltinDoc(name: "newException", sig: "newException(T, msg: string): ref T", category: "Exceptions", desc: "Create an exception object of type T (ValueError, IOError, or your own `object of CatchableError`). Use with `raise`."),
+  BuiltinDoc(name: "getCurrentException", sig: "getCurrentException(): ref Exception", category: "Exceptions", desc: "The exception being handled by the innermost `except` branch (nil outside one)."),
+  BuiltinDoc(name: "getCurrentExceptionMsg", sig: "getCurrentExceptionMsg(): string", category: "Exceptions", desc: "Message of the exception being handled by the innermost `except` branch (empty outside one).")
 ]
 
 proc reportError(ex: ref Exception) =
   let useColor = stderr.isatty()
   let msg = if ex of NashCompileError or ex of NashRuntimeError: ex.msg
+            elif ex of NashThrown:
+              "Error: unhandled exception: " & ex.msg & " [" & excTypeNameOf(NashThrown(ex).val) & "]"
             else: "[" & $ex.name & "] " & ex.msg
   if useColor:
     stderr.writeLine(CBold & CRed & msg & CReset)

@@ -1,0 +1,2 @@
+# expect-error: Unknown parent type
+type X = object of Nope

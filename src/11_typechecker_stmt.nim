@@ -17,7 +17,30 @@ proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
     if fileExists(c): return absolutePath(c)
   cfail("ImportError", "Module not found: '" & raw & "'", line, tc.curFile)
 
+# Checks one `except` branch; returns the (isGlobal, slot) of its variable.
+# Legacy `except e:` (no type) keeps `e` as the message string; `except T as e:` binds a `ref T`.
+proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
+                    body: seq[Stmt], line: int): (bool, int) =
+  var vt = tc.types["Exception"]
+  for tn in types:
+    if tn notin tc.types or not isExcType(tc.types[tn]):
+      cfail("TypeError", "'" & tn & "' is not an exception type", line, tc.curFile)
+  if types.len == 1: vt = tc.types[types[0]]
+  elif types.len == 0: vt = tStr
+  let saved = tc.scope
+  tc.scope = newScope(saved)
+  var isG = false
+  var sl = 0
+  if varName.len > 0:
+    let (g, s2) = tc.allocVarSlot(varName, vt, false)
+    isG = g
+    sl = s2
+  for st in body: tc.checkStmt(st)
+  tc.scope = saved
+  (isG, sl)
+
 proc checkStmt(tc: TypeChecker, s: Stmt) =
+  ensureExcTypes(tc)
   case s.kind
   of skGroup:
     for sub in s.grpStmts: tc.checkStmt(sub)
@@ -57,6 +80,18 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       tc.types[s.tdName] = objT       # registered early so `ref object` types can refer to themselves
       var fields: seq[ObjectFieldDef]
       var seen: Table[string, bool]
+      let parentName = s.tdBody.tnParent
+      if parentName.len > 0 and parentName != "RootObj":
+        if parentName notin tc.types or tc.types[parentName].kind != tkObject:
+          cfail("TypeError", "Unknown parent type '" & parentName & "' for object '" & s.tdName & "'", s.line, tc.curFile)
+        let pt = tc.types[parentName]
+        if pt.discName.len > 0:
+          cfail("TypeError", "Cannot inherit from case object '" & parentName & "'", s.line, tc.curFile)
+        objT.objParent = pt
+        if pt.isRef: objT.isRef = true
+        for pf in pt.objFields:
+          fields.add(pf)
+          seen[pf.name] = true
       for cf in s.tdBody.tnCommonFields:
         if cf.name in seen: cfail("TypeError", "Duplicate field '" & cf.name & "'", s.line, tc.curFile)
         seen[cf.name] = true
@@ -250,20 +285,26 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
   of skTry:
     tc.checkBlockScoped(s.tryBody)
     if s.hasExcept:
-      let saved = tc.scope
-      tc.scope = newScope(saved)
-      if s.excVar.len > 0:
-        let (isG, sl) = tc.allocVarSlot(s.excVar, tStr, false)
-        s.excIsGlobal = isG
-        s.excSlot = sl
-      for st in s.exceptBody: tc.checkStmt(st)
-      tc.scope = saved
+      let r0 = tc.checkExcBranch(s.excTypes, s.excVar, s.exceptBody, s.line)
+      s.excIsGlobal = r0[0]
+      s.excSlot = r0[1]
+      var prevBare = (s.excTypes.len == 0)
+      for bi in 0 ..< s.excMore.len:
+        if prevBare:
+          cfail("TypeError", "A bare 'except:' must be the last except branch", s.line, tc.curFile)
+        let rb = tc.checkExcBranch(s.excMore[bi].types, s.excMore[bi].varName, s.excMore[bi].body, s.line)
+        s.excMore[bi].isGlobal = rb[0]
+        s.excMore[bi].slot = rb[1]
+        prevBare = (s.excMore[bi].types.len == 0)
     if s.finallyBody.len > 0:
       tc.checkBlockScoped(s.finallyBody)
 
   of skRaise:
-    if not sameType(tc.checkExpr(s.raiseExpr), tStr):
-      cfail("TypeError", "'raise' message must be string", s.line, tc.curFile)
+    if not s.raiseExpr.isNil:
+      let rt = tc.checkExpr(s.raiseExpr)
+      if not (sameType(rt, tStr) or isExcType(rt)):
+        cfail("TypeError", "'raise' needs an exception object (e.g. newException(ValueError, \"msg\")) or a string, got " & $rt,
+              s.line, tc.curFile)
 
   of skProc:
     var pTypes: seq[ProcParamType]

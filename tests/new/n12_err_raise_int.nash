@@ -1,0 +1,2 @@
+# expect-error: 'raise' needs an exception object
+raise 5

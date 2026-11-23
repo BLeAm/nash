@@ -7,7 +7,7 @@ proc readPasswordCompat(prompt: string): string =
 proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
   result = vm.evalExpr(fp, curClosure, e)
   if isReceiver and result.kind == vkVoid and name notin ["isNil", "toJson", "toJsonPretty", "toJsonNode"]:
-    rfail("nil dereference: '" & name & "' was called on nil", line)
+    rfail("nil dereference: '" & name & "' was called on nil", line, "NilAccessDefect")
 
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
   template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
@@ -36,15 +36,15 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       try:
         return (true, Val(kind: vkInt, vInt: int(getFileSize(av(0).vStr))))
       except OSError as oe:
-        rfail("fileSize: " & oe.msg, line)
+        rfail("fileSize: " & oe.msg, line, "OSError")
     of "fileMtime":
       try:
         return (true, Val(kind: vkInt, vInt: int(getLastModificationTime(av(0).vStr).toUnix)))
       except OSError as oe:
-        rfail("fileMtime: " & oe.msg, line)
+        rfail("fileMtime: " & oe.msg, line, "OSError")
     of "walkDirRec":
       let root = av(0).vStr
-      if not dirExists(root): rfail("walkDirRec: no such directory '" & root & "'", line)
+      if not dirExists(root): rfail("walkDirRec: no such directory '" & root & "'", line, "OSError")
       let filter = (if args.len == 2 and av(1).vBool: {pcFile, pcLinkToFile, pcDir}
                     else: {pcFile, pcLinkToFile})
       var found: seq[string]
@@ -110,7 +110,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, nv)
     of "deref":
       let rv = av(0)
-      if rv.kind == vkVoid: rfail("nil dereference", line)
+      if rv.kind == vkVoid: rfail("nil dereference", line, "NilAccessDefect")
       return (true, cloneDeep(rv))
     # ---- Regex ----
     of "re":
@@ -289,7 +289,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkStr, vStr: valToJsonNode(av(0)).pretty()))
     of "parseJson":
       try: return (true, Val(kind: vkJson, vJson: parseJson(av(0).vStr)))
-      except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, line)
+      except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, line, "JsonParsingError")
     of "toJsonNode":
       return (true, Val(kind: vkJson, vJson: valToJsonNode(av(0))))
     of "getStr":
@@ -322,13 +322,13 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         of vkInt: v.vInt
         of vkBool: ord(v.vBool)
         of vkStr:
-          if v.vStr.len == 0: rfail("'ord' called on empty string", line)
+          if v.vStr.len == 0: rfail("'ord' called on empty string", line, "ValueError")
           ord(v.vStr[0])
         else: 0
       return (true, Val(kind: vkInt, vInt: n))
     of "chr":
       let code = av(0).vInt
-      if code < 0 or code > 255: rfail("'chr' out of range 0..255", line)
+      if code < 0 or code > 255: rfail("'chr' out of range 0..255", line, "RangeDefect")
       return (true, Val(kind: vkStr, vStr: $chr(code)))
     of "int", "parseInt":
       let v = av(0)
@@ -338,7 +338,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of vkBool: return (true, Val(kind: vkInt, vInt: ord(v.vBool)))
       of vkStr:
         try: return (true, Val(kind: vkInt, vInt: parseInt(v.vStr.strip())))
-        except ValueError: rfail("Cannot parse int from '" & v.vStr & "'", line)
+        except ValueError: rfail("Cannot parse int from '" & v.vStr & "'", line, "ValueError")
       else: return (true, Val(kind: vkInt, vInt: 0))
     of "float", "parseFloat":
       let v = av(0)
@@ -347,7 +347,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of vkInt: return (true, Val(kind: vkFloat, vFloat: float(v.vInt)))
       of vkStr:
         try: return (true, Val(kind: vkFloat, vFloat: parseFloat(v.vStr.strip())))
-        except ValueError: rfail("Cannot parse float from '" & v.vStr & "'", line)
+        except ValueError: rfail("Cannot parse float from '" & v.vStr & "'", line, "ValueError")
       else: return (true, Val(kind: vkFloat, vFloat: 0.0))
     of "bool", "parseBool":
       let v = av(0)
@@ -356,7 +356,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of vkInt: return (true, Val(kind: vkBool, vBool: v.vInt != 0))
       of vkStr:
         try: return (true, Val(kind: vkBool, vBool: parseBool(v.vStr.strip())))
-        except ValueError: rfail("Cannot parse bool from '" & v.vStr & "'", line)
+        except ValueError: rfail("Cannot parse bool from '" & v.vStr & "'", line, "ValueError")
       else: return (true, Val(kind: vkBool, vBool: false))
     # strutils
     of "strip": return (true, Val(kind: vkStr, vStr: av(0).vStr.strip()))
@@ -430,11 +430,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkVoid))
     of "pop":
       let s = av(0)
-      if s.vSeq.data.len == 0: rfail("'pop' on empty seq", line)
+      if s.vSeq.data.len == 0: rfail("'pop' on empty seq", line, "IndexDefect")
       return (true, s.vSeq.data.pop())
     of "delete":
       let s = av(0); let idx = av(1).vInt
-      if idx < 0 or idx >= s.vSeq.data.len: rfail("'delete' index out of bounds", line)
+      if idx < 0 or idx >= s.vSeq.data.len: rfail("'delete' index out of bounds", line, "IndexDefect")
       s.vSeq.data.delete(idx)
       return (true, Val(kind: vkVoid))
     of "deduplicate":
@@ -493,6 +493,14 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "clear":
       av(0).vTab.data.clear()
       return (true, Val(kind: vkVoid))
+    of "newException":
+      return (true, vm.makeExcVal(args[0].identName, av(1).vStr))
+    of "getCurrentExceptionMsg":
+      if vm.excStack.len == 0: return (true, Val(kind: vkStr, vStr: ""))
+      return (true, vm.excStack[^1].vObj.fields.getOrDefault("msg", Val(kind: vkStr, vStr: "")))
+    of "getCurrentException":
+      if vm.excStack.len == 0: return (true, Val(kind: vkVoid))
+      return (true, vm.excStack[^1])
     of "keys":
       let t = av(0)
       var ks: seq[Val]
@@ -508,7 +516,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     else:
       return (false, Val(kind: vkVoid))
   except IOError as ioe:
-    rfail(ioe.msg, line)
+    rfail(ioe.msg, line, "IOError")
   except OSError as ose:
-    rfail(ose.msg, line)
+    rfail(ose.msg, line, "OSError")
 

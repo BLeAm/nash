@@ -1,0 +1,24 @@
+0
+value: bad value
+net: net down
+app: app failed
+caught by ancestor
+NetError
+y
+inner finally
+outer: disk
+multi: KeyError
+multi: OSError
+true
+true
+false
+logging: inner
+rethrown: inner
+504
+timeout
+defect: DivByZeroDefect
+parse failed
+missing key
+legacy is a CatchableError
+bare
+oops

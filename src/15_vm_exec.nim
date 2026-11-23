@@ -60,13 +60,13 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
     case t.kind
     of vkSeq:
       let idx = if target.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
-      if idx < 0 or idx >= t.vSeq.data.len: rfail("Seq index out of bounds", line)
+      if idx < 0 or idx >= t.vSeq.data.len: rfail("Seq index out of bounds", line, "IndexDefect")
       t.vSeq.data[idx] = applyAssignOp(op, t.vSeq.data[idx], rhs)
     of vkTable:
       if op == "=":
         t.vTab.data[k] = rhs
       else:
-        if not t.vTab.data.hasKey(k): rfail("Key not found in Table", line)
+        if not t.vTab.data.hasKey(k): rfail("Key not found in Table", line, "KeyError")
         t.vTab.data[k] = applyAssignOp(op, t.vTab.data[k], rhs)
     of vkJson:
       let jv = valToJsonNode(rhs)
@@ -75,7 +75,7 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
         t.vJson[k.vStr] = jv
       else:
         if t.vJson.kind != JArray or k.vInt < 0 or k.vInt >= t.vJson.len:
-          rfail("JSON array index out of bounds", line)
+          rfail("JSON array index out of bounds", line, "IndexDefect")
         t.vJson.elems[k.vInt] = jv
     of vkTuple:
       t.vTup.fields[k.vInt].val = applyAssignOp(op, t.vTup.fields[k.vInt].val, rhs)
@@ -111,6 +111,23 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
     else: discard
   else:
     rfail("Invalid assignment target", line)
+
+# Runs one matching `except` branch: binds its variable and tracks the exception being handled.
+proc runExceptBody(vm: VM, fp: int, curClosure: ProcRef, ev: Val, rawMsg: string,
+                   types: seq[string], varName: string, isGlobal: bool, slot: int,
+                   body: seq[Stmt]): ExecSig =
+  result = ExecSig(kind: sigNone)
+  if varName.len > 0:
+    # legacy `except e:` (no type) -> e is the message string; `except T as e:` -> the exception object
+    vm.setSlot(isGlobal, slot, fp, (if types.len == 0: Val(kind: vkStr, vStr: rawMsg) else: ev))
+  vm.excStack.add(ev)
+  try:
+    for st in body:
+      let sig = vm.execStmt(fp, curClosure, st)
+      if sig.kind != sigNone:
+        return sig
+  finally:
+    discard vm.excStack.pop()
 
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
   case s.kind
@@ -317,13 +334,25 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
             break
       except CatchableError as ex:
         if not s.hasExcept: raise
-        if s.excVar.len > 0:
-          vm.setSlot(s.excIsGlobal, s.excSlot, fp, Val(kind: vkStr, vStr: ex.msg))
-        for st in s.exceptBody:
-          let sig = vm.execStmt(fp, curClosure, st)
-          if sig.kind != sigNone:
-            outSig = sig
-            break
+        let ev = vm.excToVal(ex)
+        var branchIdx = -2                    # -2 = no handler matches, -1 = first branch, 0.. = excMore
+        if excMatches(ev, s.excTypes):
+          branchIdx = -1
+        else:
+          for bi in 0 ..< s.excMore.len:
+            if excMatches(ev, s.excMore[bi].types):
+              branchIdx = bi
+              break
+        if branchIdx == -2: raise             # not handled here: propagate (finally still runs)
+        var hsig = ExecSig(kind: sigNone)
+        if branchIdx == -1:
+          hsig = vm.runExceptBody(fp, curClosure, ev, ex.msg, s.excTypes, s.excVar,
+                                  s.excIsGlobal, s.excSlot, s.exceptBody)
+        else:
+          let br = s.excMore[branchIdx]
+          hsig = vm.runExceptBody(fp, curClosure, ev, ex.msg, br.types, br.varName,
+                                  br.isGlobal, br.slot, br.body)
+        if hsig.kind != sigNone: outSig = hsig
     finally:
       let keepTail = vm.lastTail            # a `finally` must not clobber a block-expression value
       for st in s.finallyBody:
@@ -335,7 +364,13 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     return outSig
 
   of skRaise:
+    if s.raiseExpr.isNil:
+      if vm.excStack.len == 0: rfail("No exception to re-raise", s.line, "ReraiseDefect")
+      let cur = vm.excStack[^1]
+      raise NashThrown(msg: valToStr(cur.vObj.fields.getOrDefault("msg", Val(kind: vkStr, vStr: ""))), val: cur)
     let msgVal = vm.callUfcsOrExpr(fp, curClosure, s.raiseExpr)
+    if msgVal.kind == vkObject:
+      raise NashThrown(msg: valToStr(msgVal.vObj.fields.getOrDefault("msg", Val(kind: vkStr, vStr: ""))), val: msgVal)
     rfail(valToStr(msgVal), s.line)
 
   of skProc:

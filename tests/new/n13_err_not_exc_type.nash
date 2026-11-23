@@ -1,0 +1,7 @@
+# expect-error: is not an exception type
+type Point = object
+  x: int
+try:
+  echo "x"
+except Point:
+  echo "y"

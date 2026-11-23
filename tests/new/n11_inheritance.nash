@@ -1,0 +1,11 @@
+# object inheritance (fields are inherited) and the `of` test
+type
+  Animal = object of RootObj
+    name: string
+  Dog = object of Animal
+    breed: string
+let d = Dog(name: "Rex", breed: "Lab")
+echo d.name
+echo d.breed
+echo $(d of Animal)
+echo $(d of Dog)

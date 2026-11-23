@@ -1,0 +1,119 @@
+# exceptions: hierarchy, filtering, custom types, re-raise, finally
+type
+  AppError = object of CatchableError
+  NetError = object of AppError
+    code: int
+
+proc risky(n: int): int =
+  if n == 1:
+    raise newException(ValueError, "bad value")
+  elif n == 2:
+    raise newException(NetError, "net down")
+  elif n == 3:
+    raise newException(AppError, "app failed")
+  n * 10
+
+for i in 0..3:
+  try:
+    echo $risky(i)
+  except ValueError as e:
+    echo "value: " & e.msg
+  except NetError as e:
+    echo "net: " & e.msg
+  except AppError as e:
+    echo "app: " & e.msg
+
+try:
+  raise newException(NetError, "x")
+except AppError:
+  echo "caught by ancestor"
+
+try:
+  raise newException(NetError, "y")
+except CatchableError as e:
+  echo e.name
+  echo e.msg
+
+try:
+  try:
+    raise newException(IOError, "disk")
+  except ValueError:
+    echo "wrong handler"
+  finally:
+    echo "inner finally"
+except IOError as e:
+  echo "outer: " & e.msg
+
+for k in 0..1:
+  try:
+    if k == 0:
+      raise newException(KeyError, "k")
+    else:
+      raise newException(OSError, "o")
+  except KeyError, OSError as e:
+    echo "multi: " & e.name
+
+try:
+  raise newException(NetError, "z")
+except Exception as e:
+  echo $(e of NetError)
+  echo $(e of AppError)
+  echo $(e of ValueError)
+
+proc wrapper() =
+  try:
+    raise newException(ValueError, "inner")
+  except ValueError as e:
+    echo "logging: " & e.msg
+    raise
+
+try:
+  wrapper()
+except ValueError as e:
+  echo "rethrown: " & e.msg
+
+var ne = newException(NetError, "timeout")
+ne.code = 504
+try:
+  raise ne
+except NetError as e:
+  echo $e.code
+  echo e.msg
+
+try:
+  try:
+    let z = 0
+    echo $(10 div z)
+  except CatchableError:
+    echo "wrong: a defect is not a CatchableError"
+except Defect as e:
+  echo "defect: " & e.name
+
+try:
+  echo $parseInt("abc")
+except ValueError:
+  echo "parse failed"
+
+let tb = {"a": 1}
+try:
+  echo $tb["zzz"]
+except KeyError:
+  echo "missing key"
+
+try:
+  try:
+    raise "legacy"
+  except ValueError:
+    echo "no"
+except CatchableError:
+  echo "legacy is a CatchableError"
+
+try:
+  raise newException(OSError, "x")
+except:
+  echo "bare"
+
+try:
+  raise newException(ValueError, "oops")
+except:
+  echo getCurrentExceptionMsg()

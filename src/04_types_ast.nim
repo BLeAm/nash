@@ -16,7 +16,7 @@ type
     fboEqInt, fboNeInt, fboLtInt, fboLeInt, fboGtInt, fboGeInt,
     fboLtFloat, fboLeFloat, fboGtFloat, fboGeFloat,
     fboConcatStr, fboConcatSeq, fboJoinPath, fboAnd, fboOr,
-    fboAndInt, fboOrInt, fboXorInt, fboXorBool, fboShlInt, fboShrInt, fboAshrInt
+    fboAndInt, fboOrInt, fboXorInt, fboXorBool, fboShlInt, fboShrInt, fboAshrInt, fboOf
 
   ObjectFieldDef = object
     name: string
@@ -52,6 +52,7 @@ type
       discName: string
       discType: NType
       objFields: seq[ObjectFieldDef]
+      objParent: NType            # `object of Parent` (nil = no parent)
     of tkProc:
       procParams: seq[ProcParamType]
       procRet: NType
@@ -84,6 +85,7 @@ type
       tnDiscName: string
       tnDiscType: TypeNode
       tnBranches: seq[ObjBranchSyntax]
+      tnParent: string
     of tnProc:
       tnProcParams: seq[tuple[isVar: bool, typ: TypeNode]]
       tnProcRet: TypeNode
@@ -179,6 +181,15 @@ type
     of ekNil:
       discard
 
+  # One `except` branch. Branch 0 of a `try` lives in Stmt.excTypes/excVar/excSlot/excIsGlobal/exceptBody,
+  # branches 1.. live in Stmt.excMore.
+  ExcBranch = object
+    types: seq[string]     # empty = bare `except:` / legacy `except e:`
+    varName: string
+    slot: int
+    isGlobal: bool
+    body: seq[Stmt]
+
   CasePattern = object
     isRange: bool
     val: Expr
@@ -251,6 +262,8 @@ type
       hasExcept: bool
       exceptBody: seq[Stmt]
       finallyBody: seq[Stmt]
+      excTypes: seq[string]
+      excMore: seq[ExcBranch]
     of skRaise:
       raiseExpr: Expr
     of skImport:

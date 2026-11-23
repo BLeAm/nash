@@ -23,6 +23,7 @@ type
     scriptArgs: seq[string]
     executedModules: Table[string, bool]
     lastTail: Val        # value of the last flagged (Stmt.isValue) tail expression
+    excStack: seq[Val]   # exceptions currently being handled (bare `raise`, getCurrentException)
 
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(
@@ -45,6 +46,48 @@ proc setSlot(vm: VM, isGlobal: bool, slot: int, fp: int, v: Val) {.inline.} =
     vm.globals[slot] = v
   else:
     vm.regs[fp + slot] = v
+
+# ---- exceptions ----
+type
+  NashThrown = ref object of CatchableError
+    val: Val          # the exception object (vkObject whose type derives from Exception)
+
+proc excTypeNameOf(v: Val): string =
+  if v.kind == vkObject and not v.vObj.typ.isNil: v.vObj.typ.objName else: "Exception"
+
+proc makeExcVal(vm: VM, typeName, msg: string): Val =
+  var t = vm.types.getOrDefault(typeName)
+  if t.isNil:
+    t = NType(kind: tkObject, objName: typeName, isRef: true,
+              objFields: @[ObjectFieldDef(name: "msg", typ: tStr)])
+  var tab = initOrderedTable[string, Val]()
+  for fd in t.objFields: tab[fd.name] = defaultVal(fd.typ)
+  tab["msg"] = Val(kind: vkStr, vStr: msg)
+  Val(kind: vkObject, vObj: ObjRef(typ: t, fields: tab))
+
+# Turns anything the VM can catch into a Nash exception object.
+proc excToVal(vm: VM, ex: ref Exception): Val =
+  if ex of NashThrown: return NashThrown(ex).val
+  if ex of NashRuntimeError:
+    let rt = (ref NashRuntimeError)(ex)
+    return vm.makeExcVal(if rt.excType.len > 0: rt.excType else: "CatchableError",
+                         if rt.bareMsg.len > 0: rt.bareMsg else: rt.msg)
+  var tn = "CatchableError"
+  if ex of JsonParsingError: tn = "JsonParsingError"
+  elif ex of ValueError: tn = "ValueError"
+  elif ex of KeyError: tn = "KeyError"
+  elif ex of IOError: tn = "IOError"
+  elif ex of OSError: tn = "OSError"
+  vm.makeExcVal(tn, ex.msg)
+
+# Empty filter list = bare `except:` / legacy `except e:` -> catches everything.
+proc excMatches(v: Val, types: seq[string]): bool =
+  if types.len == 0: return true
+  if v.kind != vkObject: return false
+  for tn in types:
+    let canon = if tn == "IndexError": "IndexDefect" else: tn
+    if excParentChainHas(v.vObj.typ, canon): return true
+  false
 
 # Registry of user procs by name (used for UFCS calls like `x.myProc()`)
 var procRegistry = initTable[string, ProcRef]()

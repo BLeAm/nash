@@ -1,0 +1,3 @@
+# expect-error: unhandled exception: boom [AppError]
+type AppError = object of CatchableError
+raise newException(AppError, "boom")
