@@ -1,0 +1,5 @@
+# expect-error: cannot be unpacked
+iterator one(): int =
+  yield 1
+for a, b in one():
+  echo "x"

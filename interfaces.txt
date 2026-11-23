@@ -73,7 +73,7 @@ type
     line: int
     file: string
 proc cfail(kind, msg: string, line = 0, file = "") {.noreturn.} =
-proc rfail(msg: string, line = 0) {.noreturn.} =
+proc rfail(msg: string, line = 0, exc = "") {.noreturn.} =
 
 ------------- src/02_regex_engine.nim ------------
 type
@@ -230,6 +230,7 @@ proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
 proc parseSingleTypeDecl(p: var Parser): Stmt =
 proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
 proc parseImportItem(p: var Parser): string =
+proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
 proc parseStmt(p: var Parser): Stmt =
 proc parseProgram(src: string, file = ""): seq[Stmt] =
 
@@ -271,12 +272,18 @@ proc tailValueKindSeq(stmts: seq[Stmt], retT: NType): int =
 proc tailValueKind(st: Stmt, retT: NType): int =
 proc applyTailReturn(stmts: var seq[Stmt]) =
 proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
+proc excParentChainHas(t: NType, name: string): bool =
+proc isExcType(t: NType): bool =
+proc ensureExcTypes(tc: TypeChecker) =
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
 
 ------------- src/11_typechecker_stmt.nim ------------
 
 proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
 proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
+proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
+                    body: seq[Stmt], line: int): (bool, int) =
+proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
 proc checkStmt(tc: TypeChecker, s: Stmt) =
 
 ------------- src/12_vm_core.nim ------------
@@ -287,9 +294,16 @@ type
     hasRetVal: bool
     label: string
     val: Val
+type
+  NashThrown = ref object of CatchableError
+    val: Val          # the exception object (vkObject whose type derives from Exception)
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
 proc syncWithTypeChecker(vm: VM, tc: TypeChecker) =
 proc setSlot(vm: VM, isGlobal: bool, slot: int, fp: int, v: Val) {.inline.} =
+proc excTypeNameOf(v: Val): string =
+proc makeExcVal(vm: VM, typeName, msg: string): Val =
+proc excToVal(vm: VM, ex: ref Exception): Val =
+proc excMatches(v: Val, types: seq[string]): bool =
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
@@ -316,6 +330,11 @@ proc callUfcsOrExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val {.inline
 
 proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
+proc runIterator(vm: VM, fp: int, curClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr],
+                 forStmt: Stmt, line: int): ExecSig =
+proc runExceptBody(vm: VM, fp: int, curClosure: ProcRef, ev: Val, rawMsg: string,
+                   types: seq[string], varName: string, isGlobal: bool, slot: int,
+                   body: seq[Stmt]): ExecSig =
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
 ------------- src/16_runner_docs.nim ------------

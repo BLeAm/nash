@@ -39,6 +39,14 @@ proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
   tc.scope = saved
   (isG, sl)
 
+# `pairs(x)` / `enumerate(x)` / `zip(a, b)` (builtin): `for a, b in ...` unpacks each yielded tuple.
+proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
+  if e.kind != ekCall: return false
+  var nm = ""
+  if e.callTarget.kind == ekIdent: nm = e.callTarget.identName
+  elif e.callTarget.kind == ekDot: nm = e.callTarget.dotField
+  nm in ["pairs", "enumerate", "zip"] and not tc.scope.lookupSym(nm)[0]
+
 proc checkStmt(tc: TypeChecker, s: Stmt) =
   ensureExcTypes(tc)
   case s.kind
@@ -217,9 +225,59 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       tc.scope = saved
       return
 
+    s.forUnpack = false
+    # countup / countdown: allocation-free counting loops
+    if s.forVars.len == 1 and s.forIter.kind == ekCall and s.forIter.callTarget.kind == ekIdent and
+       s.forIter.callTarget.identName in ["countup", "countdown"] and
+       s.forIter.callArgs.len in 2 .. 3 and not tc.scope.lookupSym(s.forIter.callTarget.identName)[0]:
+      for a in s.forIter.callArgs:
+        if not sameType(tc.checkExpr(a), tInt):
+          cfail("TypeError", "'" & s.forIter.callTarget.identName & "' arguments must be int", s.line, tc.curFile)
+      s.forCount = (if s.forIter.callTarget.identName == "countup": 1 else: 2)
+      let savedC = tc.scope
+      tc.scope = newScope(savedC)
+      let (_, slC) = tc.allocVarSlot(s.forVars[0], tInt, false)
+      s.forSlots.add(slC)
+      inc tc.loopDepth
+      for st in s.forBody: tc.checkStmt(st)
+      dec tc.loopDepth
+      tc.scope = savedC
+      return
+    s.forCount = 0
+    tc.iterCallOk = (s.forIter.kind == ekCall)
+    tc.iterCallSeen = false
     let it = tc.checkExpr(s.forIter)
+    tc.iterCallOk = false
+    s.forIsIter = tc.iterCallSeen
+    tc.iterCallSeen = false
+    if not s.forIsIter and it.kind notin {tkSeq, tkStr, tkTable, tkJson}:
+      # a user-defined `iterator items(o: T)` / `iterator pairs(o: T)` makes `for x in obj` work
+      let aname = (if s.forVars.len == 1: "items" else: "pairs")
+      let (okA, ainfo) = tc.scope.lookupSym(aname)
+      if okA and not ainfo.typ.isNil and ainfo.typ.kind == tkProc and ainfo.typ.procIsIter:
+        s.forIter = Expr(line: s.line, kind: ekCall,
+                         callTarget: Expr(line: s.line, kind: ekIdent, identName: aname),
+                         callArgs: @[s.forIter])
+        tc.checkStmt(s)
+        return
     let saved = tc.scope
     tc.scope = newScope(saved)
+    if s.forIsIter:
+      if s.forVars.len == 1:
+        let (_, slI) = tc.allocVarSlot(s.forVars[0], it, false)
+        s.forSlots.add(slI)
+      else:
+        if it.kind != tkTuple or it.tupFields.len != s.forVars.len:
+          cfail("TypeError", "the iterator yields " & $it & ", which cannot be unpacked into " &
+                $s.forVars.len & " loop variables", s.line, tc.curFile)
+        for vi in 0 ..< s.forVars.len:
+          let (_, slI) = tc.allocVarSlot(s.forVars[vi], it.tupFields[vi].typ, false)
+          s.forSlots.add(slI)
+      inc tc.loopDepth
+      for st in s.forBody: tc.checkStmt(st)
+      dec tc.loopDepth
+      tc.scope = saved
+      return
     if s.forVars.len == 1:
       let elemT = case it.kind
         of tkSeq: it.seqElem
@@ -236,9 +294,17 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
         let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.tabVal, false)
         s.forSlots = @[sl0, sl1]
       of tkSeq:
-        let (_, sl0) = tc.allocVarSlot(s.forVars[0], tInt, false)
-        let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.seqElem, false)
-        s.forSlots = @[sl0, sl1]
+        if tc.isIterBuiltinCall(s.forIter) and it.seqElem.kind == tkTuple and
+           it.seqElem.tupFields.len == s.forVars.len:
+          s.forUnpack = true
+          s.forSlots = @[]
+          for vi in 0 ..< s.forVars.len:
+            let (_, slU) = tc.allocVarSlot(s.forVars[vi], it.seqElem.tupFields[vi].typ, false)
+            s.forSlots.add(slU)
+        else:
+          let (_, sl0) = tc.allocVarSlot(s.forVars[0], tInt, false)
+          let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.seqElem, false)
+          s.forSlots = @[sl0, sl1]
       of tkJson:
         let (_, sl0) = tc.allocVarSlot(s.forVars[0], tStr, false)
         let (_, sl1) = tc.allocVarSlot(s.forVars[1], tJson, false)
@@ -321,7 +387,14 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       pTypes.add(ProcParamType(name: p.name, typ: pt, isVar: p.isVar,
                                hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr))
     let retT = tc.resolveType(s.procRet)
-    let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT)
+    if s.procIsIter:
+      if retT.kind == tkVoid:
+        cfail("TypeError", "iterator '" & s.procName & "' must declare the type it yields, e.g. iterator " &
+              s.procName & "(...): int", s.line, tc.curFile)
+      for ipt in pTypes:
+        if ipt.isVar:
+          cfail("TypeError", "iterator '" & s.procName & "': 'var' parameters are not supported", s.line, tc.curFile)
+    let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT, procIsIter: s.procIsIter)
     s.procResolvedType = fnT
     let (isG, pSlot) = tc.allocVarSlot(s.procName, fnT, false)
     s.procIsGlobal = isG
@@ -340,20 +413,22 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     tc.exprBlockStack = @[]
     tc.fnStack.add((newPid, false))
     s.procResultSlot = -1
-    if retT.kind != tkVoid:
+    if retT.kind != tkVoid and not s.procIsIter:
       let (_, rSlot) = tc.allocVarSlot("result", retT, true)
       s.procResultSlot = rSlot
     for p in pTypes:
       discard tc.allocVarSlot(p.name, p.typ, p.isVar)
     tc.curRet = retT
+    let savedIter = tc.curIsIter
+    tc.curIsIter = s.procIsIter
     for i in 0 ..< s.procBody.len:
-      if i == s.procBody.len - 1 and retT.kind != tkVoid and s.procBody[i].kind == skExpr:
+      if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
         let exprT = tc.checkExpr(s.procBody[i].exprStmt)
         if sameType(retT, exprT):
           s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
           continue
       tc.checkStmt(s.procBody[i])
-      if i == s.procBody.len - 1 and retT.kind != tkVoid:
+      if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter:
         convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp
@@ -361,12 +436,17 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     tc.exprBlockStack = savedExprBlocks
     tc.scope = savedScope
     tc.curRet = savedRet
+    tc.curIsIter = savedIter
     tc.curProcId = savedProcId
     tc.curLocalCount = savedLocalCount
 
   of skReturn:
+    if s.retIsYield and not tc.curIsIter:
+      cfail("TypeError", "'yield' is only allowed inside an iterator", s.line, tc.curFile)
     if tc.curProcId == 0:
       cfail("TypeError", "'return' is only allowed inside a proc", s.line, tc.curFile)
+    if tc.curIsIter and not s.retIsYield and not s.retExpr.isNil:
+      cfail("TypeError", "'return' in an iterator cannot carry a value; use 'yield'", s.line, tc.curFile)
     if tc.exprBlockStack.len > 0:
       cfail("TypeError", "'return' cannot leave a block expression", s.line, tc.curFile)
     if s.retExpr.isNil:

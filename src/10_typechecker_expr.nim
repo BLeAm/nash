@@ -38,9 +38,14 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int):
   if not ok or sinfo.typ.isNil or sinfo.typ.kind != tkProc: return (false, nil)
   try:
     tc.checkProcCallSig(sinfo.typ, args, line, "'" & name & "'")
-    return (true, sinfo.typ.procRet)
   except NashCompileError:
     return (false, nil)
+  if sinfo.typ.procIsIter:
+    if not tc.iterCallOk:
+      cfail("TypeError", "iterator '" & name & "' can only be used in a 'for' loop", line, tc.curFile)
+    tc.iterCallOk = false
+    tc.iterCallSeen = true
+  return (true, sinfo.typ.procRet)
 
 # ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
 # These run AFTER the statement was type-checked: they read the types the checker
@@ -518,6 +523,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
                                hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr))
     let savedScope = tc.scope
     let savedRet = tc.curRet
+    let savedIterL = tc.curIsIter
+    tc.curIsIter = false
     let savedProcId = tc.curProcId
     let savedLocalCount = tc.curLocalCount
     let newPid = tc.nextProcId; inc tc.nextProcId
@@ -559,6 +566,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     tc.exprBlockStack = savedExprBlocks
     tc.scope = savedScope
     tc.curRet = savedRet
+    tc.curIsIter = savedIterL
     tc.curProcId = savedProcId
     tc.curLocalCount = savedLocalCount
     e.typ = NType(kind: tkProc, procParams: pTypes, procRet: retT)

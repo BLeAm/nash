@@ -501,6 +501,59 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "getCurrentException":
       if vm.excStack.len == 0: return (true, Val(kind: vkVoid))
       return (true, vm.excStack[^1])
+    of "countup", "countdown":
+      let a = av(0).vInt
+      let b = av(1).vInt
+      let step = if args.len == 3: av(2).vInt else: 1
+      if step <= 0: rfail("'" & name & "' step must be positive", line)
+      var res: seq[Val]
+      var i = a
+      if name == "countup":
+        while i <= b:
+          res.add(Val(kind: vkInt, vInt: i))
+          if i > high(int) - step: break
+          i += step
+      else:
+        while i >= b:
+          res.add(Val(kind: vkInt, vInt: i))
+          if i < low(int) + step: break
+          i -= step
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+    of "items":
+      let t = av(0)
+      if t.kind == vkStr:
+        var cs: seq[Val]
+        for ch in t.vStr: cs.add(Val(kind: vkStr, vStr: $ch))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cs)))
+      return (true, t)
+    of "pairs":
+      let t = av(0)
+      var res: seq[Val]
+      if t.kind == vkTable:
+        for k, v in t.vTab.data:
+          res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", k), ("", cloneValueSemantics(v))])))
+      elif t.kind == vkStr:
+        var i = 0
+        for ch in t.vStr:
+          res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", Val(kind: vkStr, vStr: $ch))])))
+          inc i
+      else:
+        for i, x in t.vSeq.data:
+          res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", x)])))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+    of "enumerate":
+      let t = av(0)
+      let start = if args.len == 2: av(1).vInt else: 0
+      var res: seq[Val]
+      if t.kind == vkStr:
+        var i = start
+        for ch in t.vStr:
+          res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", Val(kind: vkStr, vStr: $ch))])))
+          inc i
+      else:
+        for i, x in t.vSeq.data:
+          res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: start + i)), ("", x)])))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
     of "keys":
       let t = av(0)
       var ks: seq[Val]

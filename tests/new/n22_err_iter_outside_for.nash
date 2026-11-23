@@ -1,0 +1,4 @@
+# expect-error: can only be used in a 'for' loop
+iterator count(n: int): int =
+  yield n
+let x = count(3)

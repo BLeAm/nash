@@ -112,6 +112,42 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
   else:
     rfail("Invalid assignment target", line)
 
+# `for <vars> in myIterator(args): body`
+# The iterator body runs in its own frame; every `yield` (see skReturn) runs the loop body in the
+# caller's frame, so break / continue / return / labelled break / exceptions behave like Nim's inline iterators.
+proc runIterator(vm: VM, fp: int, curClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr],
+                 forStmt: Stmt, line: int): ExecSig =
+  var argVals = newSeqOfCap[Val](fn.params.len)
+  for i in 0 ..< fn.params.len:
+    let p = fn.params[i]
+    if i < argExprs.len:
+      argVals.add(vm.evalExpr(fp, curClosure, argExprs[i]))
+    else:
+      if p.defaultExpr.isNil:
+        rfail("Missing argument " & $(i + 1) & " in iterator call", line)
+      argVals.add(cloneValueSemantics(vm.evalExpr(fp, curClosure, p.defaultExpr)))
+  let newFp = vm.sp
+  let needed = newFp + fn.localCount
+  if vm.regs.len < needed:
+    vm.regs.setLen(max(needed + 1024, vm.regs.len * 2))
+  for i in 0 ..< fn.params.len:
+    vm.regs[newFp + i] = argVals[i]
+  vm.sp = needed
+  vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
+  vm.yieldStack.add(YieldCtx(forStmt: forStmt, callerFp: fp, callerClosure: curClosure))
+  var outSig = ExecSig(kind: sigNone)
+  try:
+    for st in fn.body:
+      let sig = vm.execStmt(newFp, fn, st)
+      if sig.kind == sigReturn: break
+  finally:
+    outSig = vm.yieldStack.pop().outSig
+    discard vm.frames.pop()
+    vm.sp = newFp
+  if outSig.kind == sigBreak and outSig.label.len == 0:
+    return ExecSig(kind: sigNone)
+  return outSig
+
 # Runs one matching `except` branch: binds its variable and tracks the exception being handled.
 proc runExceptBody(vm: VM, fp: int, curClosure: ProcRef, ev: Val, rawMsg: string,
                    types: seq[string], varName: string, isGlobal: bool, slot: int,
@@ -205,6 +241,44 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
         if sig.kind == sigContinue: break
 
   of skFor:
+    if s.forIsIter:
+      let ce = s.forIter
+      var itFn: ProcRef
+      var itArgs: seq[Expr]
+      if ce.callTarget.kind == ekDot:
+        let mname = ce.callTarget.dotField
+        if mname notin procRegistry: rfail("iterator '" & mname & "' not found", s.line)
+        itFn = procRegistry[mname]
+        itArgs = @[ce.callTarget.dotTarget] & ce.callArgs
+      else:
+        itFn = vm.evalExpr(fp, curClosure, ce.callTarget).vProc
+        itArgs = ce.callArgs
+      return vm.runIterator(fp, curClosure, itFn, itArgs, s, s.line)
+
+    if s.forCount != 0:
+      let ca = s.forIter.callArgs
+      let a0 = vm.callUfcsOrExpr(fp, curClosure, ca[0]).vInt
+      let b0 = vm.callUfcsOrExpr(fp, curClosure, ca[1]).vInt
+      let step = if ca.len == 3: vm.callUfcsOrExpr(fp, curClosure, ca[2]).vInt else: 1
+      if step <= 0: rfail("countup/countdown step must be positive", s.line)
+      var cidx = a0
+      while (if s.forCount == 1: cidx <= b0 else: cidx >= b0):
+        vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkInt, vInt: cidx))
+        for st in s.forBody:
+          let sig = vm.execStmt(fp, curClosure, st)
+          if sig.kind == sigReturn: return sig
+          if sig.kind == sigBreak:
+            if sig.label.len > 0: return sig
+            return ExecSig(kind: sigNone)
+          if sig.kind == sigContinue: break
+        if s.forCount == 1:
+          if cidx > high(int) - step: break
+          cidx += step
+        else:
+          if cidx < low(int) + step: break
+          cidx -= step
+      return ExecSig(kind: sigNone)
+
     # Fast zero-allocation integer range loop
     if s.forIsRange:
       let lo = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binLeft).vInt
@@ -230,7 +304,10 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     of vkSeq:
       let seqSnapshot = it.vSeq.data
       for idx, item in seqSnapshot:
-        if s.forVars.len == 1:
+        if s.forUnpack:
+          for vi in 0 ..< s.forVars.len:
+            vm.setSlot(s.forIsGlobal, s.forSlots[vi], fp, item.vTup.fields[vi].val)
+        elif s.forVars.len == 1:
           vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, item)
         else:
           vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkInt, vInt: idx))
@@ -387,6 +464,31 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     procRegistry[s.procName] = pr
 
   of skReturn:
+    if s.retIsYield:
+      let yv = cloneFor(s.retExpr, vm.callUfcsOrExpr(fp, curClosure, s.retExpr))
+      # While the loop body runs, `yield` statements in it belong to the ENCLOSING iterator:
+      # take our own context off the stack for the duration.
+      var ctx = vm.yieldStack.pop()
+      let fs = ctx.forStmt
+      if fs.forVars.len == 1:
+        vm.setSlot(fs.forIsGlobal, fs.forSlots[0], ctx.callerFp, yv)
+      else:
+        for vi in 0 ..< fs.forVars.len:
+          vm.setSlot(fs.forIsGlobal, fs.forSlots[vi], ctx.callerFp, yv.vTup.fields[vi].val)
+      var res = ExecSig(kind: sigNone)
+      try:
+        for st in fs.forBody:
+          let sig = vm.execStmt(ctx.callerFp, ctx.callerClosure, st)
+          if sig.kind == sigReturn or sig.kind == sigBreak:
+            res = sig
+            break
+          if sig.kind == sigContinue: break
+      finally:
+        vm.yieldStack.add(ctx)
+      if res.kind != sigNone:
+        vm.yieldStack[^1].outSig = res
+        return ExecSig(kind: sigReturn, hasRetVal: false)   # unwinds the iterator body
+      return ExecSig(kind: sigNone)
     if s.retExpr.isNil:
       return ExecSig(kind: sigReturn, hasRetVal: false)
     return ExecSig(kind: sigReturn, hasRetVal: true,

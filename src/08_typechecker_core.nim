@@ -23,6 +23,9 @@ type
     curProcId: int
     curLocalCount: int
     curRet: NType
+    curIsIter: bool          # inside an `iterator` body (where `yield` is allowed)
+    iterCallOk: bool         # the `for` header is being checked: one iterator call is allowed
+    iterCallSeen: bool       # an iterator call was accepted while checking the `for` header
     loopDepth: int
     blockDepth: int
     blockLabels: seq[string]

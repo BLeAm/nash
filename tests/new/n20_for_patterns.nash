@@ -1,0 +1,26 @@
+# for-loop patterns and builtin iteration helpers
+let pts = @[(1, 2), (3, 4), (5, 6)]
+for (a, b) in pts:
+  echo $(a + b)
+for i, (a, b) in pts:
+  echo &"{i}: {a}-{b}"
+let nested = @[((1, 2), 3), ((4, 5), 6)]
+for ((a, b), c) in nested:
+  echo $(a + b + c)
+let t = {"x": 1, "y": 2}
+for k, v in pairs(t):
+  echo &"{k}={v}"
+for i, x in enumerate(@["a", "b"]):
+  echo &"{i}{x}"
+for i, x in enumerate(@["a", "b"], 1):
+  echo &"{i}{x}"
+for a, b in zip(@[1, 2, 3], @["x", "y"]):
+  echo &"{a}{b}"
+for i in countup(1, 10, 3):
+  echo $i
+for i in countdown(5, 1, 2):
+  echo $i
+for c in items("hi"):
+  echo c
+for i, c in pairs("ab"):
+  echo &"{i}{c}"

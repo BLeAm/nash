@@ -46,4 +46,4 @@ for f in files:
     data = readFile(f)
   appendFile(rfile,&"{header}{data}{footer}")
 
-echo &"Writed: {rfile}"
+echo &"Wrote: {rfile}"

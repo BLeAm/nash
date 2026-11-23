@@ -445,6 +445,38 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     let t0 = argT(0)
     if t0.kind != tkTable: cfail("TypeError", "'values' requires Table[K, V]", line, tc.curFile)
     return (true, NType(kind: tkSeq, seqElem: t0.tabVal))
+  of "countup", "countdown":
+    reqCount(2, 3)
+    for i in 0 ..< args.len:
+      if not sameType(argT(i), tInt):
+        cfail("TypeError", "'" & name & "' arguments must be int", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tInt))
+  of "items":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind == tkSeq: return (true, t0)
+    if t0.kind == tkStr: return (true, NType(kind: tkSeq, seqElem: tStr))
+    cfail("TypeError", "'items' requires seq[T] or string", line, tc.curFile)
+  of "pairs":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind == tkSeq:
+      return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", tInt), ("", t0.seqElem)])))
+    if t0.kind == tkStr:
+      return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", tInt), ("", tStr)])))
+    if t0.kind == tkTable:
+      return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", t0.tabKey), ("", t0.tabVal)])))
+    cfail("TypeError", "'pairs' requires seq[T], string or Table[K, V]", line, tc.curFile)
+  of "enumerate":
+    reqCount(1, 2)
+    if args.len == 2 and not sameType(argT(1), tInt):
+      cfail("TypeError", "'enumerate' start must be int", line, tc.curFile)
+    let t0 = argT(0)
+    if t0.kind == tkSeq:
+      return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", tInt), ("", t0.seqElem)])))
+    if t0.kind == tkStr:
+      return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", tInt), ("", tStr)])))
+    cfail("TypeError", "'enumerate' requires seq[T] or string", line, tc.curFile)
   else:
     return (false, nil)
 

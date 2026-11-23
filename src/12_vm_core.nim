@@ -9,6 +9,12 @@ type
     label: string
     val: Val
 
+  # One active `for ... in myIterator(...)` loop: every `yield` runs the loop body in the caller's frame.
+  YieldCtx = object
+    forStmt: Stmt
+    callerFp: int
+    callerClosure: ProcRef
+    outSig: ExecSig        # how the loop body left the loop (break / return / labelled break)
   ActiveFrame = object
     procId: int
     fp: int
@@ -24,6 +30,7 @@ type
     executedModules: Table[string, bool]
     lastTail: Val        # value of the last flagged (Stmt.isValue) tail expression
     excStack: seq[Val]   # exceptions currently being handled (bare `raise`, getCurrentException)
+    yieldStack: seq[YieldCtx]   # active inline-iterator loops (innermost last)
 
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(

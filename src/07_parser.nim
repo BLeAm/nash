@@ -544,6 +544,28 @@ proc parseImportItem(p: var Parser): string =
     discard p.advance()
     result.add("/" & p.expect(tokIdent, "Expected module name after '/'").lexeme)
 
+var forTmpCounter = 0
+
+# One loop target: a name, or a (possibly nested) tuple pattern like `(a, (b, c))`.
+# A pattern becomes a hidden loop variable plus `let (a, ...) = <hidden>` statements that are
+# added to `unpack` (they are placed at the top of the loop body).
+proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
+  if p.cur.kind != tokLParen:
+    return p.expect(tokIdent, "Expected loop variable").lexeme
+  let ln = p.cur.line
+  discard p.advance()
+  var names: seq[string]
+  var subUnpack: seq[Stmt]
+  names.add(p.parseForTarget(subUnpack))
+  while p.match(tokComma): names.add(p.parseForTarget(subUnpack))
+  discard p.expect(tokRParen, "Expected ')' to close the loop pattern")
+  inc forTmpCounter
+  let tmp = "_for_t" & $forTmpCounter
+  unpack.add(Stmt(line: ln, kind: skVar, varIsLet: true, varNames: names,
+                  varInit: Expr(line: ln, kind: ekIdent, identName: tmp)))
+  for sub in subUnpack: unpack.add(sub)
+  return tmp
+
 proc parseStmt(p: var Parser): Stmt =
   while p.match(tokNewline): discard
   let ln = p.cur.line
@@ -627,13 +649,15 @@ proc parseStmt(p: var Parser): Stmt =
 
   of tokFor:
     discard p.advance()
-    var vars = @[p.expect(tokIdent, "Expected loop variable").lexeme]
-    if p.match(tokComma):
-      vars.add(p.expect(tokIdent, "Expected second loop variable").lexeme)
+    var unpack: seq[Stmt]
+    var vars = @[p.parseForTarget(unpack)]
+    while p.match(tokComma):
+      vars.add(p.parseForTarget(unpack))
     discard p.expect(tokIn, "Expected 'in' in 'for' loop")
     let iter = p.parseExpr()
     discard p.expect(tokColon, "Expected ':' after 'for' header")
-    return Stmt(line: ln, kind: skFor, forVars: vars, forIter: iter, forBody: p.parseBlock())
+    let loopBody = unpack & p.parseBlock()
+    return Stmt(line: ln, kind: skFor, forVars: vars, forIter: iter, forBody: loopBody)
 
   of tokCase:
     discard p.advance()
@@ -717,8 +741,9 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skRaise, raiseExpr: e)
 
   of tokProc:
+    let isIterDecl = p.cur.lexeme == "iterator"
     discard p.advance()
-    let name = p.expect(tokIdent, "Expected proc name").lexeme
+    let name = p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme
     let params = p.parseParamList()
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
     if p.match(tokColon): ret = p.parseTypeNode()
@@ -730,15 +755,19 @@ proc parseStmt(p: var Parser): Stmt =
       let e = p.parseExpr()
       discard p.match(tokNewline)
       body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
-    return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body)
+    return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body,
+                procIsIter: isIterDecl)
 
   of tokReturn:
+    let isYield = p.cur.lexeme == "yield"
     discard p.advance()
     var e: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
       e = p.parseExpr()
+    elif isYield:
+      cfail("ParseError", "'yield' requires a value", ln, p.file)
     discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skReturn, retExpr: e)
+    return Stmt(line: ln, kind: skReturn, retExpr: e, retIsYield: isYield)
 
   of tokBreak:
     discard p.advance()

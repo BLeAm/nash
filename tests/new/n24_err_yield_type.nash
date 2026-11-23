@@ -1,0 +1,5 @@
+# expect-error: Return type mismatch
+iterator bad(): int =
+  yield "x"
+for x in bad():
+  echo "y"

@@ -56,6 +56,7 @@ type
     of tkProc:
       procParams: seq[ProcParamType]
       procRet: NType
+      procIsIter: bool
 
   TypeNodeKind = enum
     tnNamed, tnSeq, tnTable, tnTuple, tnEnum, tnObject, tnProc
@@ -238,6 +239,9 @@ type
       forRangeIncl: bool
       forIter: Expr
       forBody: seq[Stmt]
+      forIsIter: bool       # iterating a user-defined inline iterator
+      forCount: int         # 1 = countup(...), 2 = countdown(...): allocation-free counting loop
+      forUnpack: bool       # items are tuples unpacked into the loop variables (pairs/enumerate/zip)
     of skCase:
       caseExpr: Expr
       caseBranches: seq[tuple[pats: seq[CasePattern], body: seq[Stmt]]]
@@ -254,6 +258,7 @@ type
       procResolvedType: NType
       procUsesUp: bool
       procBody: seq[Stmt]
+      procIsIter: bool
     of skTry:
       tryBody: seq[Stmt]
       excVar: string
@@ -271,6 +276,7 @@ type
       impCompiled: seq[tuple[path: string, stmts: seq[Stmt]]]
     of skReturn:
       retExpr: Expr
+      retIsYield: bool      # `yield expr` (inside an iterator)
     of skBreak:
       breakLabel: string
     of skContinue, skDiscard:

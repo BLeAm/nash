@@ -76,7 +76,7 @@ type
     category: string
     desc: string
 
-const BuiltinDocs: array[84, BuiltinDoc] = [
+const BuiltinDocs: array[90, BuiltinDoc] = [
   BuiltinDoc(name: "readLine", sig: "readLine(prompt: string = \"\"): string", category: "I/O", desc: "Read a line of text from standard input."),
   BuiltinDoc(name: "readKey", sig: "readKey(prompt: string = \"\"): string", category: "I/O", desc: "Read a single keystroke from standard input."),
   BuiltinDoc(name: "readPassword", sig: "readPassword(prompt: string = \"\"): string", category: "I/O", desc: "Read a password from standard input without echoing characters."),
@@ -160,7 +160,13 @@ const BuiltinDocs: array[84, BuiltinDoc] = [
   BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to."),
   BuiltinDoc(name: "newException", sig: "newException(T, msg: string): ref T", category: "Exceptions", desc: "Create an exception object of type T (ValueError, IOError, or your own `object of CatchableError`). Use with `raise`."),
   BuiltinDoc(name: "getCurrentException", sig: "getCurrentException(): ref Exception", category: "Exceptions", desc: "The exception being handled by the innermost `except` branch (nil outside one)."),
-  BuiltinDoc(name: "getCurrentExceptionMsg", sig: "getCurrentExceptionMsg(): string", category: "Exceptions", desc: "Message of the exception being handled by the innermost `except` branch (empty outside one).")
+  BuiltinDoc(name: "getCurrentExceptionMsg", sig: "getCurrentExceptionMsg(): string", category: "Exceptions", desc: "Message of the exception being handled by the innermost `except` branch (empty outside one)."),
+  BuiltinDoc(name: "countup", sig: "countup(a: int, b: int, step: int = 1)", category: "Iteration", desc: "a, a+step, ... up to b. Allocation-free inside `for i in countup(1, 10, 2)`."),
+  BuiltinDoc(name: "countdown", sig: "countdown(a: int, b: int, step: int = 1)", category: "Iteration", desc: "a, a-step, ... down to b. Allocation-free inside `for i in countdown(10, 1, 2)`."),
+  BuiltinDoc(name: "pairs", sig: "pairs(x: seq[T] | string | Table[K,V]): seq[tuple]", category: "Iteration", desc: "(index, item) or (key, value) pairs: `for i, x in pairs(xs)`, `for k, v in pairs(t)`."),
+  BuiltinDoc(name: "enumerate", sig: "enumerate(x: seq[T] | string, start: int = 0): seq[tuple[int, T]]", category: "Iteration", desc: "Like pairs with a custom first index: `for i, x in enumerate(xs, 1)`."),
+  BuiltinDoc(name: "zip", sig: "zip(a: seq[A], b: seq[B]): seq[tuple[A, B]]", category: "Iteration", desc: "Pair up two seqs (shortest wins): `for x, y in zip(xs, ys)`."),
+  BuiltinDoc(name: "items", sig: "items(x: seq[T] | string): seq[T]", category: "Iteration", desc: "The elements of a seq or the characters of a string.")
 ]
 
 proc reportError(ex: ref Exception) =

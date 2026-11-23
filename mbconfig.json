@@ -13,6 +13,12 @@
   "./result.txt",
   "./runner.nash",
   "./test_all.nsh",
-  "./test_expr.nash"
+  "./test_expr.nash",
+  "./result_r2_withException.txt",
+  "./result_iterator.txt",
+  "./result_exception.txt",
+  "./patcher_r2.py",
+  "./patcher_r3.py"
+
 ]
 }

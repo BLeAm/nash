@@ -1,0 +1,2 @@
+# expect-error: 'yield' is only allowed inside an iterator
+yield 1
