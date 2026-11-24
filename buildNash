@@ -1,8 +1,13 @@
 #!/usr/bin/env nash
 
-#var argv = parseArgs()
+var
+  argv = parseArgs()
+  arch = if "d" in argv.opts.keys: "-d:" & argv.opts["d"] else: ""
+  output = if argv.rest.len <= 0:
+    case arch
+      of "-d:arm": "nash_arm"
+      of "-d:arm64": "nash_arm64"
+      else: "nash"
+  else: argv.rest[0]
 
-#if argv.rest.len > 0:
-#  !ln -sfn {argv.rest[0]} nash.nim
-
-!nim c -d:danger --opt:speed --mm:orc --passC:"-O3 -march=native -flto" --passL:"-flto" -d:strip nash.nim
+!nim c {arch} -o:./{output} nash.nim

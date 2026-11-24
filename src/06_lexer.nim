@@ -19,6 +19,18 @@ type
     lexeme: string
     line: int
 
+# A run of operator characters that forms ONE user-definable operator (`**`, `|>`, `<->` ...).
+# Known operators and `<op><unary prefix>` sequences such as `*-`, `=-`, `==&` keep the old lexing.
+proc isCustomOpRun(run: string): bool =
+  if run.len < 2: return false
+  const knownOps = ["==", "<=", ">=", "+=", "-=", "*=", "=>"]
+  if run in knownOps: return false
+  var k = 1
+  if run[0 ..< 2] in knownOps: k = 2
+  for ci in k ..< run.len:
+    if run[ci] notin {'-', '+', '~', '$', '@', '^', '&'}: return true
+  false
+
 proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
   if i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
     i += 3
@@ -150,6 +162,17 @@ proc tokenize(src: string, file = ""): seq[Token] =
         result.add(Token(kind: tokAssign, lexeme: "&=", line: line)); i += 2
       else:
         result.add(Token(kind: tokOp, lexeme: "&", line: line)); inc i
+    of '`':
+      let ln = line
+      inc i
+      let nameStart = i
+      while i < src.len and src[i] != '`' and src[i] != '\n': inc i
+      if i >= src.len or src[i] != '`':
+        cfail("LexerError", "Unterminated backtick name", ln, file)
+      let quoted = src[nameStart ..< i]
+      inc i
+      if quoted.len == 0: cfail("LexerError", "Empty backtick name", ln, file)
+      result.add(Token(kind: tokIdent, lexeme: quoted, line: ln))
     of '\'':
       let ln = line; inc i
       var cStr = ""
@@ -190,9 +213,16 @@ proc tokenize(src: string, file = ""): seq[Token] =
         while i < src.len and src[i] notin {'\n', '\r'}: inc i
         let raw = src[start ..< i].strip()
         result.add(Token(kind: tokBangOut, lexeme: raw, line: ln))
-    of '+', '-', '*', '/', '=', '<', '>':
+    of '+', '-', '*', '/', '=', '<', '>', '%', '|', '~', '?':
+      var runEnd = i
+      while runEnd < src.len and src[runEnd] in {'+', '-', '*', '/', '=', '<', '>', '%', '|', '~', '?', '&', '^', '@', '$'}:
+        inc runEnd
       let two = if i + 1 < src.len: src[i .. i+1] else: ""
-      if two == "=>":
+      if isCustomOpRun(src[i ..< runEnd]):
+        result.add(Token(kind: tokOp, lexeme: src[i ..< runEnd], line: line)); i = runEnd
+      elif ch in {'%', '|', '~', '?'}:
+        result.add(Token(kind: tokOp, lexeme: $ch, line: line)); inc i
+      elif two == "=>":
         result.add(Token(kind: tokArrow, lexeme: "=>", line: line)); i += 2
       elif two in ["==", "!=", "<=", ">="]:
         result.add(Token(kind: tokOp, lexeme: two, line: line)); i += 2

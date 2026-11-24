@@ -1,0 +1,33 @@
+# operator overloading
+type
+  Vec = object
+    x: int
+    y: int
+
+proc `+`(a, b: Vec): Vec = Vec(x: a.x + b.x, y: a.y + b.y)
+proc `-`(a, b: Vec): Vec = Vec(x: a.x - b.x, y: a.y - b.y)
+proc `*`(a: Vec, k: int): Vec = Vec(x: a.x * k, y: a.y * k)
+proc `-`(a: Vec): Vec = Vec(x: -a.x, y: -a.y)
+proc `==`(a, b: Vec): bool = a.x == b.x and a.y == b.y
+proc `<`(a, b: Vec): bool = a.x < b.x
+proc `$`(v: Vec): string = "(" & $v.x & ", " & $v.y & ")"
+
+let a = Vec(x: 1, y: 2)
+let b = Vec(x: 10, y: 20)
+echo $(a + b)
+echo $(b - a)
+echo $(a * 3)
+echo $(-a)
+echo $(a == b)
+echo $(a != b)
+echo $(a == Vec(x: 1, y: 2))
+echo $(a < b)
+echo $(a > b)
+echo a
+echo &"v = {b}"
+var acc = Vec(x: 0, y: 0)
+acc += Vec(x: 1, y: 1)
+acc += Vec(x: 2, y: 3)
+echo acc
+echo $(-5 + 2)
+echo $(+7)

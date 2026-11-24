@@ -1,0 +1,15 @@
+# user-defined [] and []=
+type
+  Grid = object
+    cells: seq[int]
+    w: int
+proc `[]`(g: Grid, i: int): int = g.cells[i]
+proc `[]=`(g: var Grid, i: int, v: int) =
+  g.cells[i] = v
+var g = Grid(cells: @[1, 2, 3, 4], w: 2)
+echo $g[2]
+g[2] = 30
+echo $g[2]
+g[1] += 5
+echo $g[1]
+echo $g[0]

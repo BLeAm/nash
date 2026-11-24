@@ -1,0 +1,2 @@
+# expect-error: Unknown operator
+echo $(1 <-> 2)

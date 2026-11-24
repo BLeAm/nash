@@ -1,16 +1,22 @@
 #!/usr/bin/env nash
 type
   Config = object
+    prelude: string
     include: seq[string]
     exclude: seq[string]
+    output: string
 
 let
   argv = parseArgs()
+  config_name = try: argv.opts["config"] except: "mbconfig.json"
+  config = fromJson(readFile(config_name), Config)
   rfile = try:
     argv.opts["o"]
   except:
-    "result.txt"
-  config = fromJson(readFile("mbconfig.json"), Config)
+    if config.output.len > 0:
+      config.output
+    else:
+      "result.txt"
   files = block:
     if argv.rest.len > 0:
       argv.rest
@@ -37,7 +43,9 @@ if "check" in argv.flags:
   echo &"\n Including {files.len} file(s) and will write to: {rfile}"
   quit(0)
 
-writeFile(rfile,"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending, with each file's content separated by a #=========== (filename) ======== comment.\n\n\n")
+writeFile(rfile,config.prelude &
+  "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n\n"
+)
 
 for f in files:
   let

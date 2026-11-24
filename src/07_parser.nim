@@ -355,9 +355,30 @@ proc parsePrimary(p: var Parser): Expr =
     else:
       break
 
+# Precedence of a user-definable operator, decided by its FIRST character (as in Nim); -1 = not an operator.
+proc customOpPrec(lex: string): int =
+  if lex.len == 0: return -1
+  let c = lex[0]
+  if c notin {'+', '-', '*', '/', '<', '>', '=', '~', '|', '%', '&', '^', '@', '$', '?'}: return -1
+  if lex.len >= 2 and lex[^1] == '=' and c notin {'=', '<', '>'}: return 1     # assignment-like
+  case c
+  of '$', '^': 8
+  of '*', '/', '%': 7
+  of '+', '-', '~', '|': 6
+  of '&': 5
+  of '=', '<', '>': 3
+  else: 1
+
+# Operators that may also appear in prefix position (`-x`, `~x`, user-defined `%x` ...).
+proc isPrefixOpLexeme(lex: string): bool =
+  if lex in ["-", "+", "~"]: return true
+  if lex in ["==", "!=", "<", "<=", ">", ">=", "..", "..<", "&", "*", "/", "shl", "shr", "ashr", "xor"]:
+    return false
+  customOpPrec(lex) >= 0
+
 proc parseUnary(p: var Parser): Expr =
   let ln = p.cur.line
-  if p.cur.kind == tokNot or p.cur.kind == tokDollar or (p.cur.kind == tokOp and p.cur.lexeme == "-"):
+  if p.cur.kind == tokNot or p.cur.kind == tokDollar or (p.cur.kind == tokOp and isPrefixOpLexeme(p.cur.lexeme)):
     let op = p.advance().lexeme
     return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseUnary())
   p.parsePrimary()
@@ -377,7 +398,8 @@ proc binPrec(t: Token): int =
     of "*", "/": 7
     of "shl", "shr", "ashr": 7
     of "xor": 1
-    else: -1
+    else: customOpPrec(t.lexeme)
+  of tokCaret: 8
   else: -1
 
 proc parseExpr(p: var Parser, minPrec = 0): Expr =
@@ -745,7 +767,8 @@ proc parseStmt(p: var Parser): Stmt =
     let isFuncDecl = p.cur.lexeme == "func"
     let isConvDecl = p.cur.lexeme == "converter"
     discard p.advance()
-    let name = p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme
+    let name = (if p.cur.kind in {tokOp, tokDollar, tokCaret}: p.advance().lexeme
+                else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme)
     let params = p.parseParamList()
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
     if p.match(tokColon): ret = p.parseTypeNode()

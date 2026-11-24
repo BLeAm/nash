@@ -1,3 +1,0 @@
-This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending, with each file's content separated by a #=========== (filename) ======== comment.
-
-

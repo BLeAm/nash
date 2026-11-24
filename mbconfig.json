@@ -1,8 +1,11 @@
 
 {
+  "prelude":"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending. ",
 "include":[],
 "exclude":[
   "./buildNash",
+  "./code.txt",
+  "./result_overloading.txt",
   "./genInterface.nash",
   "./interfaces.txt",
   "./manual.chatgpt.md",
@@ -18,7 +21,8 @@
   "./result_iterator.txt",
   "./result_exception.txt",
   "./patcher_r2.py",
-  "./patcher_r3.py"
-
-]
+  "./patcher_r3.py",
+  "./config.nims"
+  ],
+"output": "result.txt"
 }

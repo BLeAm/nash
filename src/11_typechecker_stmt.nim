@@ -167,6 +167,39 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       s.varSlots.add(sl)
 
   of skAssign:
+    # user-defined `[]=`:  x[i] = v
+    if s.asgnOp == "=" and s.asgnTarget.kind == ekIndex and not s.asgnTarget.idxFromBack:
+      let tt0 = tc.checkExpr(s.asgnTarget.idxTarget)
+      if tt0.kind notin {tkSeq, tkStr, tkTable, tkJson, tkTuple}:
+        let setArgs = @[s.asgnTarget.idxTarget, s.asgnTarget.idxExpr, s.asgnVal]
+        let (okSet, _) = tc.userProcAccepts("[]=", setArgs, s.line)
+        if okSet:
+          let callSet = Expr(line: s.line, kind: ekCall)
+          tc.rewriteToUserCall(callSet, "[]=", setArgs, tVoid)
+          s[] = Stmt(line: s.line, kind: skExpr, exprStmt: callSet)[]
+          return
+    # compound assignment on a user type: a user-defined `+=`, or  a = a + b
+    if s.asgnOp in ["+=", "-=", "*=", "&="]:
+      var userTarget = false                  # x[i] op= v where x is a user type (uses its [] and []=)
+      if s.asgnTarget.kind == ekIndex:
+        let ct0 = tc.checkExpr(s.asgnTarget.idxTarget)
+        userTarget = ct0.kind notin {tkSeq, tkStr, tkTable, tkJson, tkTuple}
+      let readCopy = Expr()
+      readCopy[] = s.asgnTarget[]
+      let lt0 = tc.checkExpr(readCopy)
+      if userTarget or lt0.kind notin {tkInt, tkFloat, tkStr, tkSeq, tkJson}:
+        let compArgs = @[s.asgnTarget, s.asgnVal]
+        let (okC, _) = tc.userProcAccepts(s.asgnOp, compArgs, s.line)
+        if okC and s.asgnTarget.kind != ekIndex:
+          let callC = Expr(line: s.line, kind: ekCall)
+          tc.rewriteToUserCall(callC, s.asgnOp, compArgs, tVoid)
+          s[] = Stmt(line: s.line, kind: skExpr, exprStmt: callC)[]
+          return
+        s.asgnVal = Expr(line: s.line, kind: ekBinary, binOp: s.asgnOp[0 ..< s.asgnOp.len - 1],
+                         binLeft: readCopy, binRight: s.asgnVal)
+        s.asgnOp = "="
+        tc.checkStmt(s)
+        return
     if not tc.isMutableLVal(s.asgnTarget):
       cfail("TypeError", "Cannot assign to immutable target (declare with 'var' to allow mutation)", s.line, tc.curFile)
     let lt = tc.checkExpr(s.asgnTarget)
@@ -189,8 +222,10 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     if tc.curIsFunc:
       cfail("TypeError", "a 'func' cannot use 'echo' (side effect)", s.line, tc.curFile)
     for a in s.echoArgs:
-      if tc.checkExpr(a).kind == tkVoid:
+      let echoT = tc.checkExpr(a)
+      if echoT.kind == tkVoid:
         cfail("TypeError", "Cannot echo a void expression", s.line, tc.curFile)
+      if echoT.kind notin {tkStr, tkInt, tkFloat, tkBool}: tc.tryUserStringify(a)
 
   of skExpr:
     discard tc.checkExpr(s.exprStmt)

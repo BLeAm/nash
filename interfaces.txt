@@ -195,6 +195,7 @@ type
     tokAnd, tokOr, tokNot, tokDiv, tokMod,
     tokOp, tokAssign, tokArrow, tokColon, tokComma, tokDot, tokCaret, tokAt, tokDollar,
     tokLParen, tokRParen, tokLBracket, tokRBracket, tokLBrace, tokRBrace
+proc isCustomOpRun(run: string): bool =
 proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
 proc readRawStr(src: string, i: var int, line: int, file = ""): string =
 proc tokenize(src: string, file = ""): seq[Token] =
@@ -221,6 +222,8 @@ proc isArrowAfterParen(p: Parser): bool =
 proc parseParamList(p: var Parser): seq[ParamDecl] =
 proc parseTypeNode(p: var Parser): TypeNode =
 proc parsePrimary(p: var Parser): Expr =
+proc customOpPrec(lex: string): int =
+proc isPrefixOpLexeme(lex: string): bool =
 proc parseUnary(p: var Parser): Expr =
 proc binPrec(t: Token): int =
 proc parseExpr(p: var Parser, minPrec = 0): Expr =
@@ -263,6 +266,12 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
 ------------- src/10_typechecker_expr.nim ------------
 
 proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
+proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
+proc sigKey(t: NType): string =
+proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
+proc overloadScore(fnT: NType, args: seq[Expr]): int =
+proc declareProcSym(tc: TypeChecker, name: string, fnT: NType): (bool, int) =
+proc findConverter(tc: TypeChecker, actual, expected: NType): int =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
@@ -275,6 +284,15 @@ proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
 proc excParentChainHas(t: NType, name: string): bool =
 proc isExcType(t: NType): bool =
 proc ensureExcTypes(tc: TypeChecker) =
+proc bindIdent(tc: TypeChecker, e: Expr, info: SymInfo) =
+proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
+proc coerceTo(tc: TypeChecker, e: Expr, actual, expected: NType): bool =
+proc applyArgConversions(tc: TypeChecker, fnT: NType, args: seq[Expr]) =
+proc rewriteToUserCall(tc: TypeChecker, e: Expr, name: string, args: seq[Expr], retT: NType) =
+proc tryUserBinary(tc: TypeChecker, e: Expr): bool =
+proc tryUserUnary(tc: TypeChecker, e: Expr): bool =
+proc tryUserIndex(tc: TypeChecker, e: Expr): bool =
+proc tryUserStringify(tc: TypeChecker, a: Expr) =
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
 
 ------------- src/11_typechecker_stmt.nim ------------

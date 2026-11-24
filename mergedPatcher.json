@@ -1,0 +1,13 @@
+
+{
+  "prelude":"้ส่วนนี้เป็นตัวอย่างของ patcher ที่ Claude ทำให้ในแต่ละรอบ ",
+  "include":[
+  "./patcher.py",
+  "./patcher_r2.py",
+  "./patcher_r3.py",
+  "./patcher_r4.py",
+  "./patcher_r5.py"
+  ],
+  "exclude":[],
+  "output": "mergedPatchers.txt"
+}

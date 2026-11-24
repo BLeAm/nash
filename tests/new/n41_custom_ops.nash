@@ -1,0 +1,14 @@
+# custom operators: precedence follows the first character
+proc `**`(base, power: int): int =
+  result = 1
+  for i in 1..power:
+    result = result * base
+proc `|>`(x: int, f: proc(int): int): int = f(x)
+proc double(n: int): int = n * 2
+echo $(2 ** 10)
+echo $(3 ** 2 + 1)
+echo $(2 + 3 ** 2)
+echo $(5 |> double)
+let neg = -1
+echo $(neg*-1)
+echo $(4*-2)

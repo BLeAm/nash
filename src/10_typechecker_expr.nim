@@ -373,6 +373,75 @@ proc applyArgConversions(tc: TypeChecker, fnT: NType, args: seq[Expr]) =
       let ci = tc.findConverter(at, pt.typ)
       if ci >= 0: tc.wrapConversion(args[i], ci, pt.typ)
 
+# ---- operator overloading: operators are procs named after the operator ----
+# Rewrites node `e` (in place) into the call `name(args)` bound to the overload chosen by userProcAccepts.
+proc rewriteToUserCall(tc: TypeChecker, e: Expr, name: string, args: seq[Expr], retT: NType) =
+  let callee = Expr(line: e.line, kind: ekIdent, identName: name)
+  tc.bindIdent(callee, lastCandInfo)
+  tc.applyArgConversions(lastCandInfo.typ, args)
+  let node = Expr(line: e.line, kind: ekCall, callTarget: callee, callArgs: args, callUser: true, typ: retT)
+  e[] = node[]
+
+proc tryUserBinary(tc: TypeChecker, e: Expr): bool =
+  let op = e.binOp
+  if op in ["..", "..<", "of"]: return false
+  let args = @[e.binLeft, e.binRight]
+  let (ok, rt) = tc.userProcAccepts(op, args, e.line)
+  if ok:
+    tc.rewriteToUserCall(e, op, args, rt)
+    return true
+  case op
+  of ">", ">=":
+    let base = if op == ">": "<" else: "<="
+    let swapped = @[e.binRight, e.binLeft]
+    let (ok2, rt2) = tc.userProcAccepts(base, swapped, e.line)
+    if ok2:
+      tc.rewriteToUserCall(e, base, swapped, rt2)
+      return true
+  of "!=":
+    let (ok2, rt2) = tc.userProcAccepts("==", args, e.line)
+    if ok2:
+      let inner = Expr(line: e.line, kind: ekBinary, binOp: "==", binLeft: e.binLeft, binRight: e.binRight)
+      tc.rewriteToUserCall(inner, "==", args, rt2)
+      e[] = Expr(line: e.line, kind: ekUnary, unOp: "not", unExpr: inner, typ: tBool)[]
+      return true
+  of "in", "notin":
+    let cargs = @[e.binRight, e.binLeft]
+    let (ok2, rt2) = tc.userProcAccepts("contains", cargs, e.line)
+    if ok2:
+      if op == "in":
+        tc.rewriteToUserCall(e, "contains", cargs, rt2)
+      else:
+        let inner = Expr(line: e.line, kind: ekBinary, binOp: "in", binLeft: e.binLeft, binRight: e.binRight)
+        tc.rewriteToUserCall(inner, "contains", cargs, rt2)
+        e[] = Expr(line: e.line, kind: ekUnary, unOp: "not", unExpr: inner, typ: tBool)[]
+      return true
+  else: discard
+  false
+
+proc tryUserUnary(tc: TypeChecker, e: Expr): bool =
+  let args = @[e.unExpr]
+  let (ok, rt) = tc.userProcAccepts(e.unOp, args, e.line)
+  if ok:
+    tc.rewriteToUserCall(e, e.unOp, args, rt)
+    return true
+  false
+
+proc tryUserIndex(tc: TypeChecker, e: Expr): bool =
+  let args = @[e.idxTarget, e.idxExpr]
+  let (ok, rt) = tc.userProcAccepts("[]", args, e.line)
+  if ok:
+    tc.rewriteToUserCall(e, "[]", args, rt)
+    return true
+  false
+
+# `echo x` / `&"{x}"`: use a user-defined `$` for the value if there is one
+proc tryUserStringify(tc: TypeChecker, a: Expr) =
+  let orig = Expr()
+  orig[] = a[]
+  let (ok, rt) = tc.userProcAccepts("$", @[orig], a.line)
+  if ok: tc.rewriteToUserCall(a, "$", @[orig], rt)
+
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
   of ekInt: e.typ = tInt
@@ -407,7 +476,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     e.typ = tt
   of ekUnary:
     let sub = tc.checkExpr(e.unExpr)
+    if tc.tryUserUnary(e): return e.typ
     case e.unOp
+    of "+":
+      if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '+' requires int or float", e.line, tc.curFile)
+      e[] = e.unExpr[]
     of "not":
       if sub.kind == tkInt: e.typ = tInt
       elif sameType(sub, tBool): e.typ = tBool
@@ -434,6 +507,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let lt = tc.checkExpr(e.binLeft)
     let rt = tc.checkExpr(e.binRight)
     e.fastOp = fboGeneric
+    if tc.tryUserBinary(e): return e.typ
     case e.binOp
     of "+":
       if lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboAddInt; e.typ = tInt
@@ -576,6 +650,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         cfail("TypeError", "Tuple index " & $idx & " out of bounds", e.line, tc.curFile)
       e.typ = tt.tupFields[idx].typ
     else:
+      if not e.idxFromBack and tc.tryUserIndex(e): return e.typ
       cfail("TypeError", "Cannot index value of type '" & $tt & "'", e.line, tc.curFile)
   of ekSlice:
     let tt = tc.checkExpr(e.slTarget)
