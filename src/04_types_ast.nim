@@ -57,6 +57,7 @@ type
       procParams: seq[ProcParamType]
       procRet: NType
       procIsIter: bool
+      procIsPure: bool
 
   TypeNodeKind = enum
     tnNamed, tnSeq, tnTable, tnTuple, tnEnum, tnObject, tnProc
@@ -259,6 +260,8 @@ type
       procUsesUp: bool
       procBody: seq[Stmt]
       procIsIter: bool
+      procIsFunc: bool
+      procIsConv: bool
     of skTry:
       tryBody: seq[Stmt]
       excVar: string

@@ -1,0 +1,5 @@
+# expect-error: mutable variable
+var counter = 0
+func bad(x: int): int =
+  counter += x
+  counter

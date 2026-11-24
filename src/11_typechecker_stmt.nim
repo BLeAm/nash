@@ -159,7 +159,7 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
             cfail("TypeError", "Empty seq/Table requires explicit type annotation on '" & nm & "'", s.line, tc.curFile)
           declT = initT
         else:
-          if not sameType(declT, initT):
+          if not tc.coerceTo(s.varInit, initT, declT):
             cfail("TypeError", "Variable '" & nm & "' declared as " & $declT & ", got " & $initT, s.line, tc.curFile)
       s.varResolvedType = declT
       let (isG, sl) = tc.allocVarSlot(nm, declT, not s.varIsLet)
@@ -174,7 +174,7 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     case s.asgnOp
     of "=":
       if lt.kind == tkJson and rt.kind in {tkJson, tkStr, tkInt, tkFloat, tkBool}: discard
-      elif not sameType(lt, rt):
+      elif not tc.coerceTo(s.asgnVal, rt, lt):
         cfail("TypeError", "Cannot assign '" & $rt & "' to '" & $lt & "'", s.line, tc.curFile)
     of "+=", "-=", "*=":
       if lt.kind notin {tkInt, tkFloat} or not sameType(lt, rt):
@@ -186,6 +186,8 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     else: discard
 
   of skEcho:
+    if tc.curIsFunc:
+      cfail("TypeError", "a 'func' cannot use 'echo' (side effect)", s.line, tc.curFile)
     for a in s.echoArgs:
       if tc.checkExpr(a).kind == tkVoid:
         cfail("TypeError", "Cannot echo a void expression", s.line, tc.curFile)
@@ -394,11 +396,21 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       for ipt in pTypes:
         if ipt.isVar:
           cfail("TypeError", "iterator '" & s.procName & "': 'var' parameters are not supported", s.line, tc.curFile)
-    let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT, procIsIter: s.procIsIter)
+    if s.procIsConv and (pTypes.len != 1 or pTypes[0].isVar or retT.kind == tkVoid):
+      cfail("TypeError", "converter '" & s.procName & "' must take exactly one (non-var) parameter and return a value",
+            s.line, tc.curFile)
+    let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT, procIsIter: s.procIsIter,
+                    procIsPure: s.procIsFunc)
     s.procResolvedType = fnT
-    let (isG, pSlot) = tc.allocVarSlot(s.procName, fnT, false)
+    let (isG, pSlot) = tc.declareProcSym(s.procName, fnT)
     s.procIsGlobal = isG
     s.procSlot = pSlot
+    if s.procIsConv:
+      var keptConvs: seq[tuple[name: string, info: SymInfo]]
+      for cv in tc.convs:
+        if not (cv.name == s.procName and sigKey(cv.info.typ) == sigKey(fnT)): keptConvs.add(cv)
+      keptConvs.add((s.procName, tc.scope.syms[s.procName]))
+      tc.convs = keptConvs
 
     let savedScope = tc.scope
     let savedRet = tc.curRet
@@ -421,10 +433,12 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     tc.curRet = retT
     let savedIter = tc.curIsIter
     tc.curIsIter = s.procIsIter
+    let savedFunc = tc.curIsFunc
+    tc.curIsFunc = s.procIsFunc
     for i in 0 ..< s.procBody.len:
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
         let exprT = tc.checkExpr(s.procBody[i].exprStmt)
-        if sameType(retT, exprT):
+        if tc.coerceTo(s.procBody[i].exprStmt, exprT, retT):
           s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
           continue
       tc.checkStmt(s.procBody[i])
@@ -437,6 +451,7 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     tc.scope = savedScope
     tc.curRet = savedRet
     tc.curIsIter = savedIter
+    tc.curIsFunc = savedFunc
     tc.curProcId = savedProcId
     tc.curLocalCount = savedLocalCount
 
@@ -453,7 +468,7 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       if tc.curRet.kind != tkVoid and false: discard # bare 'return' returns 'result'!
     else:
       let rt = tc.checkExpr(s.retExpr)
-      if not sameType(tc.curRet, rt):
+      if not tc.coerceTo(s.retExpr, rt, tc.curRet):
         cfail("TypeError", "Return type mismatch: expected " & $tc.curRet & ", got " & $rt, s.line, tc.curFile)
 
   of skBreak:

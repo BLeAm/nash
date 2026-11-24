@@ -14,6 +14,88 @@ proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
   else: discard
   (false, "")
 
+# ---- overloading, converters, func purity ----
+var lastCandInfo: SymInfo        # the overload chosen by the last successful userProcAccepts
+
+const impureBuiltins = ["readLine", "readKey", "readPassword", "sh", "shOut", "shExec", "sleep",
+  "readFile", "writeFile", "appendFile", "readLines", "writeLines", "copyFile", "moveFile",
+  "removeFile", "createDir", "removeDir", "fileExists", "dirExists", "listFiles", "listDir",
+  "walkFiles", "getEnv", "putEnv", "getCurrentDir", "setCurrentDir", "args", "quit", "findExe",
+  "fileSize", "fileMtime", "walkDirRec", "parseArgs", "startProcess", "startShell", "running",
+  "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll", "readStderrAll",
+  "writeStdin", "closeStdin", "kill", "terminate", "close"]
+
+proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
+  if tc.curIsFunc and name in impureBuiltins:
+    cfail("TypeError", "a 'func' cannot call '" & name & "' (side effect)", line, tc.curFile)
+
+proc sigKey(t: NType): string =
+  result = ""
+  for p in t.procParams:
+    result.add((if p.isVar: "var " else: "") & $p.typ & ";")
+
+# Every proc called `name` visible from the current scope (inner scopes first).
+proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
+  var cur = tc.scope
+  while not cur.isNil:
+    var here: seq[SymInfo]
+    if name in cur.overloads: here = cur.overloads[name]
+    elif name in cur.syms: here = @[cur.syms[name]]
+    for c in here:
+      if c.typ.isNil or c.typ.kind != tkProc or c.isEnumConst:
+        if here.len == 1: return result        # a non-proc symbol of that name hides outer procs
+        continue
+      var dup = false
+      for o in result:
+        if sigKey(o.typ) == sigKey(c.typ): dup = true
+      if not dup: result.add(c)
+    cur = cur.parent
+
+# Higher = better match: exact parameter types beat `any`/nil, unused default parameters cost a point.
+proc overloadScore(fnT: NType, args: seq[Expr]): int =
+  for i in 0 ..< args.len:
+    let pt = fnT.procParams[i].typ
+    let at = args[i].typ
+    if at.isNil: continue
+    if pt.kind == tkAny or at.kind == tkAny or at.kind == tkNil: result += 1
+    elif sameType(pt, at): result += 3
+  result -= (fnT.procParams.len - args.len)
+
+# Declares a proc symbol. A second proc of the same name in the same scope becomes an overload;
+# the same signature replaces the earlier definition (REPL redefinition).
+proc declareProcSym(tc: TypeChecker, name: string, fnT: NType): (bool, int) =
+  var existing: seq[SymInfo]
+  if name in tc.scope.overloads:
+    existing = tc.scope.overloads[name]
+  elif name in tc.scope.syms:
+    let old = tc.scope.syms[name]
+    if not old.typ.isNil and old.typ.kind == tkProc and not old.isEnumConst: existing = @[old]
+  let res = tc.allocVarSlot(name, fnT, false)
+  if existing.len > 0:
+    let newInfo = tc.scope.syms[name]
+    let key = sigKey(fnT)
+    var list: seq[SymInfo]
+    var replaced = false
+    for old in existing:
+      if sigKey(old.typ) == key:
+        list.add(newInfo)
+        replaced = true
+      else:
+        list.add(old)
+    if not replaced: list.add(newInfo)
+    tc.scope.overloads[name] = list
+  res
+
+# index into tc.convs of a converter `actual -> expected`, or -1
+proc findConverter(tc: TypeChecker, actual, expected: NType): int =
+  if actual.isNil or expected.isNil or tc.convs.len == 0: return -1
+  for i in 0 ..< tc.convs.len:
+    let ft = tc.convs[i].info.typ
+    if ft.procParams.len == 1 and sameType(ft.procParams[0].typ, actual) and
+       sameType(ft.procRet, expected) and not sameType(actual, expected):
+      return i
+  -1
+
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
   var minArgs = 0
   for p in fnT.procParams:
@@ -24,7 +106,8 @@ proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, l
           " arg(s), got " & $args.len, line, tc.curFile)
   for i, a in args:
     let at = tc.checkExpr(a)
-    if not sameType(fnT.procParams[i].typ, at):
+    if not sameType(fnT.procParams[i].typ, at) and
+       (fnT.procParams[i].isVar or tc.findConverter(at, fnT.procParams[i].typ) < 0):
       cfail("TypeError", "Argument " & $(i+1) & " of " & label & " expects " &
             $fnT.procParams[i].typ & ", got " & $at, line, tc.curFile)
     if fnT.procParams[i].isVar and not tc.isMutableLVal(a):
@@ -34,18 +117,40 @@ proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, l
 # Like Nim's overload resolution: a user proc whose signature accepts the call wins over a
 # builtin of the same name; otherwise the builtin (if any) is used.
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
-  let (ok, sinfo) = tc.scope.lookupSym(name)
-  if not ok or sinfo.typ.isNil or sinfo.typ.kind != tkProc: return (false, nil)
-  try:
-    tc.checkProcCallSig(sinfo.typ, args, line, "'" & name & "'")
-  except NashCompileError:
-    return (false, nil)
-  if sinfo.typ.procIsIter:
+  let cands = tc.collectProcCandidates(name)
+  if cands.len == 0: return (false, nil)
+  var accepted: seq[SymInfo]
+  for c in cands:
+    try:
+      tc.checkProcCallSig(c.typ, args, line, "'" & name & "'")
+      accepted.add(c)
+    except NashCompileError:
+      discard
+  if accepted.len == 0: return (false, nil)
+  var best = accepted[0]
+  if accepted.len > 1:
+    var bestScore = low(int)
+    var tie = false
+    for c in accepted:
+      let sc = overloadScore(c.typ, args)
+      if sc > bestScore:
+        bestScore = sc
+        best = c
+        tie = false
+      elif sc == bestScore:
+        tie = true
+    if tie:
+      cfail("TypeError", "ambiguous call to '" & name & "': several overloads match equally well", line, tc.curFile)
+  if tc.curIsFunc and not best.typ.procIsPure:
+    cfail("TypeError", "a 'func' can only call other funcs: '" & name &
+          "' is not a func (it may have side effects)", line, tc.curFile)
+  if best.typ.procIsIter:
     if not tc.iterCallOk:
       cfail("TypeError", "iterator '" & name & "' can only be used in a 'for' loop", line, tc.curFile)
     tc.iterCallOk = false
     tc.iterCallSeen = true
-  return (true, sinfo.typ.procRet)
+  lastCandInfo = best
+  return (true, best.typ.procRet)
 
 # ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
 # These run AFTER the statement was type-checked: they read the types the checker
@@ -214,6 +319,60 @@ proc ensureExcTypes(tc: TypeChecker) =
     tc.types[n] = NType(kind: tkObject, objName: n, isRef: true, objParent: pt, objFields: pt.objFields)
   tc.types["IndexError"] = tc.types["IndexDefect"]
 
+# Resolves an identifier node to a specific symbol (also used to pick one overload).
+proc bindIdent(tc: TypeChecker, e: Expr, info: SymInfo) =
+  if info.isEnumConst:
+    e.vaKind = vaEnumConst
+    e.vaSlot = info.slot
+    e.vaEnumType = info.typ
+  elif info.isGlobal:
+    e.vaKind = vaGlobal
+    e.vaSlot = info.slot
+  elif info.ownerProcId == tc.curProcId:
+    e.vaKind = vaLocal
+    e.vaSlot = info.slot
+  else:
+    e.vaKind = vaOuterLocal
+    e.vaSlot = info.slot
+    e.vaOwnerProc = info.ownerProcId
+    var fi = tc.fnStack.len - 1
+    while fi >= 0 and tc.fnStack[fi].procId != info.ownerProcId:
+      tc.fnStack[fi].usesUp = true
+      dec fi
+  if tc.curIsFunc and not info.isEnumConst and not info.typ.isNil and info.typ.kind != tkProc and
+     info.mutable and (info.isGlobal or info.ownerProcId != tc.curProcId):
+    cfail("TypeError", "a 'func' cannot use the mutable variable '" & e.identName &
+          "' from outside (side effect)", e.line, tc.curFile)
+  e.typ = info.typ
+
+# Wraps expression `e` (in place) into a call of converter number `ci`.
+proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
+  let orig = Expr()
+  orig[] = e[]
+  let callee = Expr(line: e.line, kind: ekIdent, identName: tc.convs[ci].name)
+  tc.bindIdent(callee, tc.convs[ci].info)
+  let node = Expr(line: e.line, kind: ekCall, callTarget: callee, callArgs: @[orig],
+                  callUser: true, typ: expected)
+  e[] = node[]
+
+# true when `e` (of type `actual`) can be used where `expected` is required; applies a converter if needed
+proc coerceTo(tc: TypeChecker, e: Expr, actual, expected: NType): bool =
+  if sameType(expected, actual): return true
+  let ci = tc.findConverter(actual, expected)
+  if ci < 0: return false
+  tc.wrapConversion(e, ci, expected)
+  true
+
+# After an overload was chosen: wrap the arguments that need a converter.
+proc applyArgConversions(tc: TypeChecker, fnT: NType, args: seq[Expr]) =
+  for i in 0 ..< min(args.len, fnT.procParams.len):
+    let pt = fnT.procParams[i]
+    if pt.isVar: continue
+    let at = args[i].typ
+    if not at.isNil and not sameType(pt.typ, at):
+      let ci = tc.findConverter(at, pt.typ)
+      if ci >= 0: tc.wrapConversion(args[i], ci, pt.typ)
+
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
   of ekInt: e.typ = tInt
@@ -224,26 +383,10 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let (ok, info) = tc.scope.lookupSym(e.identName)
     if not ok:
       cfail("TypeError", "Undeclared identifier '" & e.identName & "'", e.line, tc.curFile)
-    if info.isEnumConst:
-      e.vaKind = vaEnumConst
-      e.vaSlot = info.slot
-      e.vaEnumType = info.typ
-    elif info.isGlobal:
-      e.vaKind = vaGlobal
-      e.vaSlot = info.slot
-    elif info.ownerProcId == tc.curProcId:
-      e.vaKind = vaLocal
-      e.vaSlot = info.slot
-    else:
-      e.vaKind = vaOuterLocal
-      e.vaSlot = info.slot
-      e.vaOwnerProc = info.ownerProcId
-      var fi = tc.fnStack.len - 1
-      while fi >= 0 and tc.fnStack[fi].procId != info.ownerProcId:
-        tc.fnStack[fi].usesUp = true
-        dec fi
-    e.typ = info.typ
+    tc.bindIdent(e, info)
   of ekShell:
+    if tc.curIsFunc:
+      cfail("TypeError", "a 'func' cannot run shell commands (side effect)", e.line, tc.curFile)
     for p in e.shParts: discard tc.checkExpr(p)
     e.typ = case e.shMode
       of smExitCode: tInt
@@ -588,7 +731,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             if fd.name == na.name:
               found = true
               let vt = tc.checkExpr(na.val)
-              if not sameType(fd.typ, vt):
+              if not tc.coerceTo(na.val, vt, fd.typ):
                 cfail("TypeError", "Field '" & na.name & "' expects " & $fd.typ & ", got " & $vt, e.line, tc.curFile)
               if hasStaticDisc and not isStaticFieldActive(ot, staticTag, fd):
                 cfail("TypeError", "Field '" & na.name & "' is not active when '" &
@@ -616,11 +759,19 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         let ufcsArgs = @[recv] & e.callArgs
         let (userOk, userT) = tc.userProcAccepts(mname, ufcsArgs, e.line)
         if userOk:
+          # rewrite `x.f(a)` into the plain call `f(x, a)` bound to the chosen overload
+          let uIdent = Expr(line: e.line, kind: ekIdent, identName: mname)
+          tc.bindIdent(uIdent, lastCandInfo)
+          tc.applyArgConversions(lastCandInfo.typ, ufcsArgs)
+          e.callTarget = uIdent
+          e.callArgs = ufcsArgs
           e.callUser = true
           e.typ = userT
           return e.typ
         let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
-        if isB: e.typ = bt; return e.typ
+        if isB:
+          tc.checkFuncBuiltin(mname, e.line)
+          e.typ = bt; return e.typ
         let (ok, sinfo) = tc.scope.lookupSym(mname)
         if ok and sinfo.typ.kind == tkProc:
           tc.checkProcCallSig(sinfo.typ, ufcsArgs, e.line, "'" & mname & "'")
@@ -631,7 +782,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       let fnName = e.callTarget.identName
       let (userOk, userT) = tc.userProcAccepts(fnName, e.callArgs, e.line)
       if userOk:
-        discard tc.checkExpr(e.callTarget)     # resolves the proc's slot for the runtime call
+        tc.bindIdent(e.callTarget, lastCandInfo)   # binds the chosen overload's slot for the runtime call
+        tc.applyArgConversions(lastCandInfo.typ, e.callArgs)
         e.callUser = true
         e.typ = userT
         return e.typ
@@ -649,12 +801,23 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         ensureExcTypes(tc)
         e.typ = tc.types["Exception"]; return e.typ
       let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line)
-      if isB: e.typ = bt; return e.typ
+      if isB:
+        tc.checkFuncBuiltin(fnName, e.line)
+        e.typ = bt; return e.typ
+      let overloadSet = tc.collectProcCandidates(fnName)
+      if overloadSet.len > 1:
+        var sigs: seq[string]
+        for c in overloadSet: sigs.add($c.typ)
+        cfail("TypeError", "No overload of '" & fnName & "' accepts these arguments; candidates: " &
+              sigs.join(", "), e.line, tc.curFile)
 
     let fnT = tc.checkExpr(e.callTarget)
     if fnT.kind != tkProc:
       cfail("TypeError", "Cannot call non-proc value of type '" & $fnT & "'", e.line, tc.curFile)
     tc.checkProcCallSig(fnT, e.callArgs, e.line, "proc")
+    if tc.curIsFunc and not fnT.procIsPure:
+      cfail("TypeError", "a 'func' can only call other funcs (this call may have side effects)", e.line, tc.curFile)
+    tc.applyArgConversions(fnT, e.callArgs)
     e.typ = fnT.procRet
   e.typ
 

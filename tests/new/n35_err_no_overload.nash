@@ -1,0 +1,4 @@
+# expect-error: No overload of 'describe'
+proc describe(x: int): string = "i"
+proc describe(x: string): string = "s"
+echo describe(true)

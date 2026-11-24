@@ -1,0 +1,51 @@
+# proc overloading
+proc describe(x: int): string = "int " & $x
+proc describe(x: string): string = "string " & x
+proc describe(x: int, y: int): string = "two ints " & $(x + y)
+proc describe(x: float): string = "float"
+echo describe(5)
+echo describe("hi")
+echo describe(1, 2)
+echo describe(1.5)
+
+# UFCS picks the right overload too
+let n = 7
+echo n.describe()
+let word = "yo"
+echo word.describe()
+
+# default parameters take part in resolution
+proc greet(name: string, greeting: string = "Hello"): string = greeting & " " & name
+proc greet(count: int): string = "x" & $count
+echo greet("Ann")
+echo greet("Ann", "Hi")
+echo greet(3)
+
+# overloads on user types
+type
+  Cat = object
+    name: string
+  Dog = object
+    name: string
+proc speak(c: Cat): string = c.name & " says meow"
+proc speak(d: Dog): string = d.name & " says woof"
+echo speak(Cat(name: "Tom"))
+echo speak(Dog(name: "Rex"))
+
+# local procs overload outer ones
+proc outer(): string =
+  proc inner(x: int): string = "local int"
+  result = inner(1) & "," & describe("z")
+echo outer()
+
+# redefining with the same signature replaces the old proc
+proc dup(x: int): string = "first"
+proc dup(x: int): string = "second"
+echo dup(1)
+
+# recursion inside an overload
+proc total(xs: seq[int]): int =
+  if xs.len == 0: 0 else: xs[0] + total(xs[1 ..< xs.len])
+proc total(a: int, b: int): int = a + b
+echo $total(@[1, 2, 3])
+echo $total(4, 5)

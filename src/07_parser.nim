@@ -742,6 +742,8 @@ proc parseStmt(p: var Parser): Stmt =
 
   of tokProc:
     let isIterDecl = p.cur.lexeme == "iterator"
+    let isFuncDecl = p.cur.lexeme == "func"
+    let isConvDecl = p.cur.lexeme == "converter"
     discard p.advance()
     let name = p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme
     let params = p.parseParamList()
@@ -756,7 +758,7 @@ proc parseStmt(p: var Parser): Stmt =
       discard p.match(tokNewline)
       body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
     return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body,
-                procIsIter: isIterDecl)
+                procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl)
 
   of tokReturn:
     let isYield = p.cur.lexeme == "yield"

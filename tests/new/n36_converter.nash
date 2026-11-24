@@ -1,0 +1,17 @@
+# converter: implicit conversions
+type
+  Celsius = object
+    deg: int
+  Fahrenheit = object
+    deg: int
+converter toF(c: Celsius): Fahrenheit = Fahrenheit(deg: c.deg * 9 div 5 + 32)
+proc show(f: Fahrenheit): string = $f.deg
+echo show(Celsius(deg: 100))
+let f: Fahrenheit = Celsius(deg: 0)
+echo $f.deg
+proc make(): Fahrenheit =
+  Celsius(deg: 10)
+echo $make().deg
+converter intToStr(n: int): string = "#" & $n
+proc shout(s: string): string = s & "!"
+echo shout(42)

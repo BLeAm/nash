@@ -12,6 +12,7 @@ type
 
   TypeScope = ref object
     syms: Table[string, SymInfo]
+    overloads: Table[string, seq[SymInfo]]   # every proc of that name declared in THIS scope
     parent: TypeScope
 
   TypeChecker = ref object
@@ -24,6 +25,8 @@ type
     curLocalCount: int
     curRet: NType
     curIsIter: bool          # inside an `iterator` body (where `yield` is allowed)
+    curIsFunc: bool          # inside a `func` body (no side effects allowed)
+    convs: seq[tuple[name: string, info: SymInfo]]   # declared converters
     iterCallOk: bool         # the `for` header is being checked: one iterator call is allowed
     iterCallSeen: bool       # an iterator call was accepted while checking the `for` header
     loopDepth: int
@@ -37,7 +40,7 @@ type
     loadingStack: seq[string]
 
 proc newScope(parent: TypeScope = nil): TypeScope =
-  TypeScope(syms: initTable[string, SymInfo](), parent: parent)
+  TypeScope(syms: initTable[string, SymInfo](), overloads: initTable[string, seq[SymInfo]](), parent: parent)
 
 proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   let g = newScope()

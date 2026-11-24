@@ -1,0 +1,4 @@
+# expect-error: side effect
+func bad(x: int): int =
+  echo "hi"
+  x

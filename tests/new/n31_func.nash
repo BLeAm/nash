@@ -1,0 +1,24 @@
+# func: procs without side effects
+func square(x: int): int = x * x
+func sumTo(n: int): int =
+  var total = 0
+  for i in 1..n:
+    total += i
+  total
+func clamp2(x: int, lo: int, hi: int): int =
+  if x < lo:
+    lo
+  elif x > hi:
+    hi
+  else:
+    x
+func twice(x: int): int = square(x) + square(x)
+echo $square(7)
+echo $sumTo(10)
+echo $clamp2(15, 0, 10)
+echo $twice(3)
+func bump(xs: var seq[int]) =
+  xs.add(1)
+var data = @[0]
+bump(data)
+echo $data.len

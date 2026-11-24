@@ -266,7 +266,7 @@ proc tokenize(src: string, file = ""): seq[Token] =
         of "for": tokFor
         of "in": tokIn
         of "notin": tokNotin
-        of "proc", "iterator": tokProc
+        of "proc", "iterator", "func", "converter": tokProc
         of "return", "yield": tokReturn
         of "break": tokBreak
         of "continue": tokContinue
