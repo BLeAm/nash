@@ -1,0 +1,29 @@
+# generic procs: type parameters are inferred from the arguments
+proc identity[T](x: T): T = x
+echo $identity(5)
+echo identity("hi")
+proc first[T](xs: seq[T]): T = xs[0]
+echo $first(@[10, 20, 30])
+echo first(@["a", "b"])
+proc maxOf[T](a, b: T): T =
+  if a > b:
+    a
+  else:
+    b
+echo $maxOf(3, 9)
+echo $maxOf(2.5, 1.5)
+proc mapSeq[T, U](xs: seq[T], f: proc(x: T): U): seq[U] =
+  for x in xs:
+    result.add(f(x))
+let doubled = mapSeq(@[1, 2, 3], (x: int) => x * 2)
+echo $doubled[2]
+let labels = mapSeq(@[1, 2], (x: int) => "n" & $x)
+echo labels[1]
+proc sumList[T](xs: seq[T], i: int): T =
+  if i == xs.len - 1:
+    xs[i]
+  else:
+    xs[i] + sumList(xs, i + 1)
+echo $sumList(@[1, 2, 3, 4], 0)
+echo $identity[int](4)
+echo identity[string]("z")

@@ -1,0 +1,16 @@
+# constraints, overload precedence, generic iterators
+proc addUp[T: int | float](a, b: T): T = a + b
+echo $addUp(1, 2)
+echo $addUp(1.5, 2.0)
+proc describe(x: int): string = "int"
+proc describe[T](x: T): string = "generic"
+echo describe(1)
+echo describe("s")
+echo describe(2.5)
+iterator each[T](xs: seq[T]): T =
+  for x in xs:
+    yield x
+var total = 0
+for v in each(@[1, 2, 3]):
+  total += v
+echo $total

@@ -154,6 +154,12 @@ proc parseTypeNode(p: var Parser): TypeNode =
     let vt = p.parseTypeNode()
     discard p.expect(tokRBracket)
     return TypeNode(line: ln, kind: tnTable, tnTabKey: kt, tnTabVal: vt)
+  if p.cur.kind == tokLBracket and p.cur.line == p.prevLine:
+    discard p.advance()
+    var targs = @[p.parseTypeNode()]
+    while p.match(tokComma): targs.add(p.parseTypeNode())
+    discard p.expect(tokRBracket, "Expected ']' after the type arguments")
+    return TypeNode(line: ln, kind: tnNamed, tnName: name, tnArgs: targs)
   TypeNode(line: ln, kind: tnNamed, tnName: name)
 
 proc parsePrimary(p: var Parser): Expr =
@@ -333,6 +339,13 @@ proc parsePrimary(p: var Parser): Expr =
         discard p.expect(tokRBracket)
         result = Expr(line: bln, kind: ekSlice, slTarget: result, slStart: first,
                       slStartBack: startBack, slEnd: second, slEndBack: endBack, slExcl: isExcl)
+      elif p.cur.kind == tokComma:
+        # `Pair[int, string]`: several type arguments are kept as an (unnamed) tuple literal
+        var gItems: seq[tuple[name: string, val: Expr]] = @[("", first)]
+        while p.match(tokComma): gItems.add(("", p.parseExpr(5)))
+        discard p.expect(tokRBracket)
+        result = Expr(line: bln, kind: ekIndex, idxTarget: result,
+                      idxExpr: Expr(line: bln, kind: ekTupleLit, tupItems: gItems), idxFromBack: startBack)
       else:
         discard p.expect(tokRBracket)
         result = Expr(line: bln, kind: ekIndex, idxTarget: result, idxExpr: first, idxFromBack: startBack)
@@ -447,9 +460,18 @@ proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
     discard p.match(tokNewline)
   discard p.expect(tokDedent)
 
-proc parseSingleTypeDecl(p: var Parser): Stmt =
+var lastTypeGenerics: seq[string]      # generic parameter names of the type declaration being parsed
+
+proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   let ln = p.cur.line
   let name = p.expect(tokIdent, "Expected type name").lexeme
+  lastTypeGenerics = @[]
+  if p.cur.kind == tokLBracket:
+    discard p.advance()
+    var gnames = @[p.expect(tokIdent, "Expected generic parameter name").lexeme]
+    while p.match(tokComma): gnames.add(p.expect(tokIdent, "Expected generic parameter name").lexeme)
+    discard p.expect(tokRBracket, "Expected ']' after the generic parameters")
+    lastTypeGenerics = gnames
   discard p.expect(tokAssign, "Expected '=' in type declaration")
   var refDecl = false
   if p.cur.kind == tokIdent and p.cur.lexeme == "ref" and p.peek().kind == tokObject:
@@ -565,6 +587,13 @@ proc parseImportItem(p: var Parser): string =
   while p.cur.kind == tokOp and p.cur.lexeme == "/":
     discard p.advance()
     result.add("/" & p.expect(tokIdent, "Expected module name after '/'").lexeme)
+
+proc parseSingleTypeDecl(p: var Parser): Stmt =
+  result = p.parseSingleTypeDeclBody()
+  result.tdGenericParams = lastTypeGenerics
+  lastTypeGenerics = @[]
+
+var genericSources: seq[seq[Token]]    # token slices of generic proc declarations (re-parsed per instantiation)
 
 var forTmpCounter = 0
 
@@ -763,12 +792,28 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skRaise, raiseExpr: e)
 
   of tokProc:
+    let procStartPos = p.pos
     let isIterDecl = p.cur.lexeme == "iterator"
     let isFuncDecl = p.cur.lexeme == "func"
     let isConvDecl = p.cur.lexeme == "converter"
     discard p.advance()
     let name = (if p.cur.kind in {tokOp, tokDollar, tokCaret}: p.advance().lexeme
                 else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme)
+    var gNames: seq[string]
+    var gCons: seq[seq[string]]
+    if p.cur.kind == tokLBracket:
+      discard p.advance()
+      while true:
+        gNames.add(p.expect(tokIdent, "Expected generic parameter name").lexeme)
+        var cons: seq[string]
+        if p.match(tokColon):
+          cons.add(p.expect(tokIdent, "Expected a constraint").lexeme)
+          while p.cur.kind == tokOp and p.cur.lexeme == "|":
+            discard p.advance()
+            cons.add(p.expect(tokIdent, "Expected a constraint").lexeme)
+        gCons.add(cons)
+        if not p.match(tokComma): break
+      discard p.expect(tokRBracket, "Expected ']' after the generic parameters")
     let params = p.parseParamList()
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
     if p.match(tokColon): ret = p.parseTypeNode()
@@ -780,8 +825,13 @@ proc parseStmt(p: var Parser): Stmt =
       let e = p.parseExpr()
       discard p.match(tokNewline)
       body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
+    var genId = 0
+    if gNames.len > 0:
+      genId = genericSources.len
+      genericSources.add(p.toks[procStartPos ..< p.pos])
     return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body,
-                procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl)
+                procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl,
+                procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId)
 
   of tokReturn:
     let isYield = p.cur.lexeme == "yield"
@@ -829,6 +879,13 @@ proc parseStmt(p: var Parser): Stmt =
       return Stmt(line: ln, kind: skAssign, asgnTarget: lhs, asgnOp: op, asgnVal: rhs)
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
+
+# A fresh AST of a generic proc declaration (every instantiation is type-checked on its own copy).
+proc reparseGeneric(id: int, file: string): Stmt =
+  var toks = genericSources[id]
+  toks.add(Token(kind: tokEof, line: toks[^1].line))
+  var p2 = Parser(toks: toks, pos: 0, file: file)
+  p2.parseStmt()
 
 proc parseProgram(src: string, file = ""): seq[Stmt] =
   var p = Parser(toks: tokenize(src, file), pos: 0, file: file)

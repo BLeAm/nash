@@ -1,0 +1,5 @@
+# expect-error: needs type arguments
+type
+  Box[T] = object
+    value: T
+var b: Box = 1

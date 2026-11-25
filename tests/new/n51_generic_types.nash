@@ -1,0 +1,36 @@
+# generic types
+type
+  Box[T] = object
+    value: T
+proc get[T](b: Box[T]): T = b.value
+proc put[T](b: var Box[T], v: T) =
+  b.value = v
+var bi = Box[int](value: 5)
+echo $get(bi)
+bi.put(9)
+echo $bi.value
+var bs = Box[string](value: "x")
+echo get(bs)
+type
+  Pair[A, B] = object
+    first: A
+    second: B
+let p = Pair[int, string](first: 1, second: "one")
+echo $p.first
+echo p.second
+type
+  Stack[T] = object
+    items: seq[T]
+proc push[T](s: var Stack[T], x: T) =
+  s.items.add(x)
+proc popItem[T](s: var Stack[T]): T =
+  result = s.items.pop()
+proc size[T](s: Stack[T]): int = s.items.len
+var st = Stack[int](items: @[10])
+st.push(1)
+st.push(2)
+echo $st.size()
+echo $st.popItem()
+echo $st.size()
+let nested = Box[Box[int]](value: Box[int](value: 3))
+echo $nested.value.value

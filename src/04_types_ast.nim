@@ -53,6 +53,8 @@ type
       discType: NType
       objFields: seq[ObjectFieldDef]
       objParent: NType            # `object of Parent` (nil = no parent)
+      objGenName: string          # generic type this object was instantiated from ("Box" for Box[int])
+      objGenArgs: seq[NType]
     of tkProc:
       procParams: seq[ProcParamType]
       procRet: NType
@@ -73,6 +75,7 @@ type
     case kind: TypeNodeKind
     of tnNamed:
       tnName: string
+      tnArgs: seq[TypeNode]       # Box[int, string]
     of tnSeq:
       tnSeqElem: TypeNode
     of tnTable:
@@ -218,6 +221,7 @@ type
     of skTypeDecl:
       tdName: string
       tdBody: TypeNode
+      tdGenericParams: seq[string]
     of skAssign:
       asgnTarget: Expr
       asgnOp: string
@@ -262,6 +266,9 @@ type
       procIsIter: bool
       procIsFunc: bool
       procIsConv: bool
+      procGenericNames: seq[string]
+      procGenericConstraints: seq[seq[string]]
+      procGenericId: int          # index into the parser's table of generic declaration tokens
     of skTry:
       tryBody: seq[Stmt]
       excVar: string

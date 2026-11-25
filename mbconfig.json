@@ -22,7 +22,12 @@
   "./result_exception.txt",
   "./patcher_r2.py",
   "./patcher_r3.py",
-  "./config.nims"
+  "./config.nims",
+  "./mergedPatcher.json",
+  "./mergedPatchers.txt",
+  "./mergedTests.json",
+  "./mergedTests.txt",
+  "./ecode.txt"
   ],
 "output": "result.txt"
 }

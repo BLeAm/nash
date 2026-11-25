@@ -47,7 +47,24 @@ proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
   elif e.callTarget.kind == ekDot: nm = e.callTarget.dotField
   nm in ["pairs", "enumerate", "zip"] and not tc.scope.lookupSym(nm)[0]
 
+proc checkStmtInner(tc: TypeChecker, s: Stmt)
+
 proc checkStmt(tc: TypeChecker, s: Stmt) =
+  inc tc.stmtDepth
+  try:
+    tc.checkStmtInner(s)
+  finally:
+    dec tc.stmtDepth
+  if tc.stmtDepth == 0 and tc.pendingInst.len > 0:
+    # generic procs instantiated while checking this top-level statement are defined right before it
+    let orig = Stmt()
+    orig[] = s[]
+    var grp = tc.pendingInst
+    tc.pendingInst = @[]
+    grp.add(orig)
+    s[] = Stmt(line: s.line, kind: skGroup, grpStmts: grp)[]
+
+proc checkStmtInner(tc: TypeChecker, s: Stmt) =
   ensureExcTypes(tc)
   case s.kind
   of skGroup:
@@ -75,6 +92,9 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
       discard tc.loadingStack.pop()
 
   of skTypeDecl:
+    if s.tdGenericParams.len > 0:
+      tc.genericTypes[s.tdName] = s            # instantiated on demand (Box[int] ...)
+      return
     case s.tdBody.kind
     of tnEnum:
       if s.tdBody.tnEnumMembers.len == 0:
@@ -410,6 +430,13 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
               s.line, tc.curFile)
 
   of skProc:
+    if s.procGenericNames.len > 0:
+      if tc.curProcId != 0 or tc.scope != tc.globalScope:
+        cfail("TypeError", "generic procs must be declared at the top level", s.line, tc.curFile)
+      var tmplList = tc.genericProcs.getOrDefault(s.procName)
+      tmplList.add(s)
+      tc.genericProcs[s.procName] = tmplList   # type-checked when instantiated
+      return
     var pTypes: seq[ProcParamType]
     var seenDefault = false
     for p in s.procParams:

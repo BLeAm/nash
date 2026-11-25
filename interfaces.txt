@@ -230,11 +230,13 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr =
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
 proc parseBlock(p: var Parser): seq[Stmt] =
 proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
-proc parseSingleTypeDecl(p: var Parser): Stmt =
+proc parseSingleTypeDeclBody(p: var Parser): Stmt =
 proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
 proc parseImportItem(p: var Parser): string =
+proc parseSingleTypeDecl(p: var Parser): Stmt =
 proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
 proc parseStmt(p: var Parser): Stmt =
+proc reparseGeneric(id: int, file: string): Stmt =
 proc parseProgram(src: string, file = ""): seq[Stmt] =
 
 ------------- src/08_typechecker_core.nim ------------
@@ -252,6 +254,8 @@ proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
 proc sameType(a, b: NType): bool =
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
+proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
+
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType =
 proc checkExpr(tc: TypeChecker, e: Expr): NType
@@ -264,7 +268,21 @@ proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 
 ------------- src/10_typechecker_expr.nim ------------
-
+type
+  GenCand = object                 # one applicable generic proc template with its inferred type arguments
+    tmpl: Stmt
+    names: seq[string]
+    types: seq[NType]
+    fnT: NType
+type
+  CheckerSnapshot = object
+    scope: TypeScope
+    curProcId, curLocalCount, loopDepth, blockDepth: int
+    curRet: NType
+    curIsIter, curIsFunc, iterCallOk, iterCallSeen: bool
+    blockLabels: seq[string]
+    exprBlockStack: seq[tuple[loopBase: int, labelBase: int]]
+    fnStack: seq[tuple[procId: int, usesUp: bool]]
 proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
 proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
 proc sigKey(t: NType): string =
@@ -273,6 +291,17 @@ proc overloadScore(fnT: NType, args: seq[Expr]): int =
 proc declareProcSym(tc: TypeChecker, name: string, fnT: NType): (bool, int) =
 proc findConverter(tc: TypeChecker, actual, expected: NType): int =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
+proc snapshotChecker(tc: TypeChecker): CheckerSnapshot =
+proc enterGlobalContext(tc: TypeChecker) =
+proc restoreChecker(tc: TypeChecker, s: CheckerSnapshot) =
+proc bindTypeParams(tc: TypeChecker, names: seq[string], types: seq[NType]): seq[NType] =
+proc unbindTypeParams(tc: TypeChecker, names: seq[string], saved: seq[NType]) =
+proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType =
+proc unifyTypeNode(tc: TypeChecker, tn: TypeNode, t: NType, gnames: seq[string],
+                   binds: var Table[string, NType]): bool =
+proc satisfiesConstraint(tc: TypeChecker, cons: seq[string], t: NType): bool =
+proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, gc: var GenCand): bool =
+proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
 proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
 proc tailValueKind(st: Stmt, retT: NType): int
@@ -288,6 +317,10 @@ proc bindIdent(tc: TypeChecker, e: Expr, info: SymInfo) =
 proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
 proc coerceTo(tc: TypeChecker, e: Expr, actual, expected: NType): bool =
 proc applyArgConversions(tc: TypeChecker, fnT: NType, args: seq[Expr]) =
+proc typeArgsFromExpr(tc: TypeChecker, e: Expr): seq[NType]
+
+proc exprToType(tc: TypeChecker, e: Expr): NType =
+proc typeArgsFromExpr(tc: TypeChecker, e: Expr): seq[NType] =
 proc rewriteToUserCall(tc: TypeChecker, e: Expr, name: string, args: seq[Expr], retT: NType) =
 proc tryUserBinary(tc: TypeChecker, e: Expr): bool =
 proc tryUserUnary(tc: TypeChecker, e: Expr): bool =
@@ -302,7 +335,10 @@ proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
 proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
                     body: seq[Stmt], line: int): (bool, int) =
 proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
+proc checkStmtInner(tc: TypeChecker, s: Stmt)
+
 proc checkStmt(tc: TypeChecker, s: Stmt) =
+proc checkStmtInner(tc: TypeChecker, s: Stmt) =
 
 ------------- src/12_vm_core.nim ------------
 type

@@ -26,6 +26,12 @@ type
     curRet: NType
     curIsIter: bool          # inside an `iterator` body (where `yield` is allowed)
     curIsFunc: bool          # inside a `func` body (no side effects allowed)
+    genericTypes: Table[string, Stmt]        # `type Box[T] = ...` templates
+    genericProcs: Table[string, seq[Stmt]]   # `proc f[T](...)` templates by name
+    pendingInst: seq[Stmt]   # instantiated generic procs that must be defined before the current statement runs
+    stmtDepth: int
+    explicitName: string     # generic proc named in an explicit instantiation  f[int](x)
+    explicitTypeArgs: seq[NType]
     convs: seq[tuple[name: string, info: SymInfo]]   # declared converters
     iterCallOk: bool         # the `for` header is being checked: one iterator call is allowed
     iterCallSeen: bool       # an iterator call was accepted while checking the `for` header
@@ -52,7 +58,9 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     nextProcId: 1,
     curProcId: 0,
     dirStack: @[baseDir],
-    loadedModules: initTable[string, bool]()
+    loadedModules: initTable[string, bool](),
+    genericTypes: initTable[string, Stmt](),
+    genericProcs: initTable[string, seq[Stmt]]()
   )
   result.types["int"] = tInt
   result.types["float"] = tFloat
@@ -117,10 +125,19 @@ proc sameType(a, b: NType): bool =
 
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
+proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
+
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
   if tn.isNil: return tVoid
   case tn.kind
   of tnNamed:
+    if tn.tnArgs.len > 0:
+      var targs: seq[NType]
+      for a in tn.tnArgs: targs.add(tc.resolveType(a))
+      return tc.instantiateGenericType(tn.tnName, targs, tn.line)
+    if tn.tnName in tc.genericTypes and tn.tnName notin tc.types:
+      cfail("TypeError", "Generic type '" & tn.tnName & "' needs type arguments (e.g. " & tn.tnName & "[int])",
+            tn.line, tc.curFile)
     if tn.tnName notin tc.types:
       cfail("TypeError", "Unknown type '" & tn.tnName & "'", tn.line, tc.curFile)
     tc.types[tn.tnName]

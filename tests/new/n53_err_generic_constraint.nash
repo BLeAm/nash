@@ -1,0 +1,3 @@
+# expect-error: No instantiation of generic proc 'addUp'
+proc addUp[T: int | float](a, b: T): T = a + b
+echo addUp("a", "b")
