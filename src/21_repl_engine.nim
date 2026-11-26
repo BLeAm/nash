@@ -9,6 +9,7 @@ type
     exprBlockStack: seq[tuple[loopBase: int, labelBase: int]]
     fnStack: seq[tuple[procId: int, usesUp: bool]]
     globalSyms: Table[string, SymInfo]
+    globalOverloads: Table[string, seq[SymInfo]] # CONTRACT(TcSnapshot->TypeScope): must mirror TypeScope's overloads table
     types: Table[string, NType]
     nextGlobalSlot: int
     nextProcId: int
@@ -16,6 +17,17 @@ type
     curLocalCount: int
     loopDepth: int
     curRet: NType
+    curIsIter: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    curIsFunc: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    genericTypes: Table[string, Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    genericProcs: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    pendingInst: seq[Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    stmtDepth: int # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    explicitName: string # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    explicitTypeArgs: seq[NType] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    convs: seq[tuple[name: string, info: SymInfo]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    iterCallOk: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    iterCallSeen: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     curFile: string
     dirStack: seq[string]
     loadedModules: Table[string, bool]
@@ -35,7 +47,19 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     blockLabels: tc.blockLabels,
     exprBlockStack: tc.exprBlockStack,
     fnStack: tc.fnStack,
+    globalOverloads: tc.globalScope.overloads, # CONTRACT(TcSnapshot->TypeScope): copy globalScope's mutable table
     curRet: tc.curRet,
+    curIsIter: tc.curIsIter, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    curIsFunc: tc.curIsFunc, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    genericTypes: tc.genericTypes, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    genericProcs: tc.genericProcs, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    pendingInst: tc.pendingInst, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    stmtDepth: tc.stmtDepth, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    explicitName: tc.explicitName, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    explicitTypeArgs: tc.explicitTypeArgs, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    convs: tc.convs, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    iterCallOk: tc.iterCallOk, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    iterCallSeen: tc.iterCallSeen, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     curFile: tc.curFile,
     dirStack: tc.dirStack,
     loadedModules: tc.loadedModules,
@@ -55,7 +79,19 @@ proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.blockLabels = s.blockLabels
   tc.exprBlockStack = s.exprBlockStack
   tc.fnStack = s.fnStack
+  tc.globalScope.overloads = s.globalOverloads # CONTRACT(TcSnapshot->TypeScope): restore globalScope's mutable table
   tc.curRet = s.curRet
+  tc.curIsIter = s.curIsIter # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.curIsFunc = s.curIsFunc # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.genericTypes = s.genericTypes # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.genericProcs = s.genericProcs # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.pendingInst = s.pendingInst # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.stmtDepth = s.stmtDepth # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.explicitName = s.explicitName # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.explicitTypeArgs = s.explicitTypeArgs # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.convs = s.convs # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.iterCallOk = s.iterCallOk # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.iterCallSeen = s.iterCallSeen # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.curFile = s.curFile
   tc.dirStack = s.dirStack
   tc.loadedModules = s.loadedModules

@@ -438,6 +438,7 @@ type
 proc loadHistory(ed: LineEditor) =
 proc addHistory(ed: LineEditor, entry: string) =
 proc findGhostSuggestion(ed: LineEditor, buf: string, tc: TypeChecker): string =
+proc formatCompletionMenu(items: seq[string], selectedIdx: int, reservedRows = 2): seq[string] =
 proc renderEditorLine(promptVis, promptStyled, buf: string, cursor: int,
                       ghost: string, menuItems: seq[string], menuIdx: int,
                       searchMode: bool, searchQuery: string, searchMatch: string,
@@ -493,7 +494,8 @@ proc getFullHelpManual(): string =
 proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                        lines: seq[string], curRow, curCol: int,
                        ghost: string, searchMode: bool, searchQuery, searchMatch: string,
-                       tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int) =
+                       tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int,
+                       menuItems: seq[string] = @[], menuIdx = -1) =
 proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                           tc: TypeChecker, outBlock: var string): ReadOutcome =
 

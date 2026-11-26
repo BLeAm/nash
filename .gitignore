@@ -4,4 +4,4 @@ nash
 plan.pdf
 .patch_*
 nash_*
-
+__pycache__
