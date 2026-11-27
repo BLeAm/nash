@@ -19,6 +19,21 @@ type
     lexeme: string
     line: int
 
+# CONTRACT(06->17,19): single source of truth for highlighting/completion. nashKeywordList must contain EXACTLY the
+# words that `tokenize` (below) turns into a keyword/operator token; `python3 tools/check_sync.py` verifies it.
+const nashKeywordList = ["var", "let", "const", "type", "enum", "tuple", "object", "case", "of", "if", "elif", "else", "while", "for", "in", "notin", "proc", "iterator", "func", "converter", "return", "yield", "break", "continue", "discard", "echo", "block", "nil", "defer", "try", "except", "finally", "raise", "import", "and", "or", "not", "div", "mod", "xor", "shl", "shr", "ashr", "true", "false"]
+const nashWordOperatorList = ["and", "or", "not", "xor", "shl", "shr", "ashr", "div", "mod", "in", "notin", "of"]
+
+# All reserved words (including the word operators and true/false).
+proc nashKeywords(): seq[string] = @nashKeywordList
+# Operators spelled as words.
+proc nashWordOperators(): seq[string] = @nashWordOperatorList
+# Words that are identifiers to the lexer but have a meaning in the parser.
+proc nashContextualWords(): seq[string] = @["as", "ref"]
+# Built-in type names (user types, exception types and generic instances live in `tc.types`).
+proc nashTypeNames(): seq[string] =
+  @["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "seq", "Table", "ref"]
+
 # A run of operator characters that forms ONE user-definable operator (`**`, `|>`, `<->` ...).
 # Known operators and `<op><unary prefix>` sequences such as `*-`, `=-`, `==&` keep the old lexing.
 proc isCustomOpRun(run: string): bool =
