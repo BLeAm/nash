@@ -144,6 +144,14 @@ proc tokenize(src: string, file = ""): seq[Token] =
     of '}': dec parenDepth; result.add(Token(kind: tokRBrace, lexeme: "}", line: line)); inc i
     of ':': result.add(Token(kind: tokColon, lexeme: ":", line: line)); inc i
     of ',': result.add(Token(kind: tokComma, lexeme: ",", line: line)); inc i
+    of ';':
+      # NOTE(design): `a; b` is lexed exactly like a line break, so after an inline body (`if c: a; b`)
+      # `b` belongs to the enclosing block, not to the body (Nim would put it in the body).
+      if parenDepth > 0:
+        cfail("LexerError", "Unexpected character ';'", line, file)
+      if result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
+        result.add(Token(kind: tokNewline, line: line))
+      inc i
     of '^': result.add(Token(kind: tokCaret, lexeme: "^", line: line)); inc i
     of '@': result.add(Token(kind: tokAt, lexeme: "@", line: line)); inc i
     of '.':

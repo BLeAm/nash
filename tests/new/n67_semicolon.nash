@@ -1,0 +1,7 @@
+echo "a"; echo "b"; echo "c"
+var x = 1; var y = 2; echo x + y
+proc g() =
+  echo 1; echo 2
+g()
+echo "a;b"
+echo "end";

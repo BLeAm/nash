@@ -1,0 +1,4 @@
+# expect-error: recursion too deep
+proc r(n: int): int =
+  r(n + 1) + 1
+echo r(0)

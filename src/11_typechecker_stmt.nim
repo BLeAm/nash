@@ -506,6 +506,10 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
                 s.procBody[i].line, tc.curFile)
       tc.checkStmt(s.procBody[i])
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter:
+        let badTail = tailMismatch(s.procBody[i], retT)
+        if not badTail.isNil:
+          cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $badTail,
+                s.procBody[i].line, tc.curFile)
         convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp

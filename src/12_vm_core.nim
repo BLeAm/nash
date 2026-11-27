@@ -110,7 +110,23 @@ proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
   for fr in vm.frames:
     result[fr.procId] = vm.regs[fr.fp ..< fr.fp + fr.localCount]
 
+# NOTE(design): Nash calls recurse on the native Nim stack (callProc -> execStmt -> evalExpr -> callProc), so
+# unbounded recursion would segfault. The real stack use is measured (the native frame size per Nash call
+# varies a lot, so counting vm.frames would need a magic number). Assumes the usual downward-growing stack
+# and an 8 MB main-thread stack; the budget leaves headroom for builtins and for unwinding.
+const maxNativeStackBytes = 6 * 1024 * 1024
+var stackBaseAddr: uint = 0
+
+proc checkStackDepth(line: int) =
+  var marker: byte = 0
+  let here = cast[uint](addr marker)
+  if stackBaseAddr == 0:
+    stackBaseAddr = here
+  elif here < stackBaseAddr and stackBaseAddr - here > uint(maxNativeStackBytes):
+    rfail("recursion too deep (stack limit reached)", line, "ResourceExhaustedError")
+
 proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
+  checkStackDepth(line)
   # Evaluate every argument BEFORE the new frame exists: nested calls inside the
   # arguments must not overwrite registers of the frame being built.
   var argVals = newSeqOfCap[Val](fn.params.len)
@@ -170,6 +186,7 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
       vm.assignLVal(callerFp, callerClosure, writeBacks[wbIdx[j]].targetExpr, "=", wbVals[j], line)
 
 proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
+  checkStackDepth(0)
   let newFp = vm.sp
   let needed = newFp + fn.localCount
   if vm.regs.len < needed:

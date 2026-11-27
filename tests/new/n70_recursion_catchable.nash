@@ -1,0 +1,7 @@
+proc r(n: int): int =
+  r(n + 1) + 1
+try:
+  echo r(0)
+except ResourceExhaustedError:
+  echo "caught"
+echo "after"

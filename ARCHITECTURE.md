@@ -1,13 +1,17 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 3** (2026-11-26). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board. If you were given an older revision, ask the maintainer for the latest.
+**Revision 6** (2026-11-27). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
+rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
+rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14). If you were given an older revision, ask the maintainer for the latest.
 
-> Audience: the human maintainer and AI chat assistants (Claude, Gemini) working on Nash.
+> Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
+> (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 42 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 53 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics.
@@ -26,9 +30,10 @@ maintainer approved it.
 `.expected` file (or a `# expect-error: <text>` header for compile/runtime errors). Bug fix → a test that
 fails before and passes after.
 
-**R3. Stay in your task's area (soft boundary).** Each assistant has a *primary area* (14.2), but may edit any
-file when the task needs it. Cross-area edits must be minimal, tagged with a comment (14.7), and listed in the
-hand-off note. Files marked as *hotspots* in 14.2 must not be edited by two in-flight tasks at once.
+**R3. The whole code base is in scope.** Claude reads, fixes and extends any file (language core, REPL, libraries,
+CLI, tests, docs) when the task needs it; there is no area boundary. Keep every change focused on the task (R4) and
+list the files touched in the hand-off note. Files marked as *hotspots* in 14.2 must not be edited by two
+in-flight tasks at once.
 
 **R4. No drive-by refactors.** Do not rename, reorder, reformat, or "clean up" code you were not asked to
 change. Several designs here look odd on purpose (section 10). If something looks wrong, report it instead of
@@ -51,11 +56,11 @@ other code depends on, update the relevant section of this file in the same chan
 Nim `case` statements without `else` over enums fail to compile when you add an enum member. Prefer a new
 flag/field over a new enum member (section 10).
 
-**R10. State your base.** Every task starts from a snapshot of the sources; the maintainer tells you its git
-short hash (the first line of a `tools/pack.py` file shows it). Mention it in your hand-off. If the sources you
+**R10. State your base.** Every task starts from a snapshot of the sources; the maintainer tells you the
+branch and its git short hash (the first line of a `tools/pack.py` file shows the hash). Mention it in your hand-off. If the sources you
 see contradict this document or your earlier work, stop and ask — do not patch against guesses.
 
-**R11. Use the comment conventions** of 14.7 when you leave information for the other assistant or for a future
+**R11. Use the comment conventions** of 14.7 when you leave information for another session or for a future
 reader; do not leave chatty or stale comments.
 
 ---
@@ -228,7 +233,11 @@ Callers then call `bindIdent(callee, lastCandInfo)`. Builtins are tried **after*
 
 `skProc` check (11): resolves parameter types, builds `fnT`, registers via `declareProcSym` (new overload, or
 replaces an identical signature — REPL redefinition), then checks the body with `curRet`, `curIsIter`,
-`curIsFunc` set. Generic procs (`procGenericNames`) are only stored as templates. `skTypeDecl` handles enum /
+`curIsFunc` set. Generic procs (`procGenericNames`) are only stored as templates. The value of the body must
+fit the declared return type: an implicit last expression (or the value leaves of a trailing complete `if` /
+exhaustive `case` / `try`, see `tailMismatch` in 10) of any other non-void type is a `TypeError`
+("Return type mismatch"); a void last expression is allowed when `result` was assigned earlier. A converter is
+added to `tc.convs` only after its body has been checked (section 10, item 10). `skTypeDecl` handles enum /
 object (with `object of Parent`, inherited fields flattened) / aliases; generic types are stored as templates.
 
 ---
@@ -238,7 +247,10 @@ object (with `object of Parent`, inherited fields flattened) / aliases; generic 
 * `VM`: register file `vm.regs` with frame base `fp` and stack pointer `vm.sp`; `vm.frames`
   (`ActiveFrame`, used for closure capture); `vm.types`; `vm.excStack`; `vm.yieldStack`; `vm.lastTail`.
 * `callProc` (12) evaluates arguments in the caller frame, allocates the callee frame at `vm.sp`, binds
-  parameters, runs the body, writes back `var` parameters.
+  parameters, runs the body, writes back `var` parameters. Before building a frame it calls
+  `checkStackDepth` (12): Nash recursion uses the native Nim stack, so once the measured stack use exceeds
+  `maxNativeStackBytes` (6 MB, assuming an 8 MB main-thread stack) it raises the catchable runtime error
+  `ResourceExhaustedError` ("recursion too deep") instead of crashing with SIGSEGV.
 * `evalExpr` (14) switches on `Expr.kind`; binary operators use precomputed `FastBinOp` (`fbo*`) chosen by the
   typechecker, falling back to string dispatch (`fboGeneric`).
 * `execStmt` (15) returns an `ExecSig` (`sigNone | sigBreak | sigContinue | sigReturn`, with `label`, value).
@@ -271,7 +283,10 @@ runs, the iterator's own context is popped, so a `yield` inside it belongs to th
   parser tells them apart by `lexeme`. `xor shl shr ashr` are `tokOp` words. Backticks make identifiers
   (`` `+` ``, `` `[]=` ``). Operator characters are lexed as maximal runs only when the run is a *custom*
   operator (`isCustomOpRun`); `*-`, `=-`, `==&`, `=@`, `=$` keep the old splitting so `a*-1`, `x=-1`,
-  `x=@[..]` and `y=$"cmd"` still work. `!cmd` at statement level is a shell escape.
+  `x=@[..]` and `y=$"cmd"` still work. `!cmd` at statement level is a shell escape. `;` outside brackets
+  is lexed exactly like a line break (`echo 1; echo 2`), so after an inline body (`if c: a; b`) `b` belongs
+  to the enclosing block, unlike Nim; `;` inside `()`/`[]`/`{}` is still a lexer error. A one-line proc body
+  (`proc f() = echo 1`) is parsed with `parseStmt`, so it may be any single statement.
 * **Operator precedence (07):** `customOpPrec` decides by first character: `$ ^`=8, `* / %`=7, `+ - ~ |`=6,
   `&`=5, `= < >`=3, `@ ?`=1; operators ending in `=` are assignment-like (1). Nash's own levels: `or xor`=1,
   `and`=2, comparison/`in`/`of`=3, `..`=4, `&`=5, `+ -`=6, `* / div mod shl shr ashr`=7.
@@ -326,6 +341,8 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
    `tc.types` as `Name[args]`; exception types (`Exception`, `ValueError`, …) are registered in `tc.types`
    on the first `checkStmt`. Tools that list symbols/types (completion, `:whos`, `:types`) should hide or
    present these deliberately.
+10. A converter must be registered in `tc.convs` only AFTER its own body was checked. Registering it earlier lets
+   `coerceTo` wrap the body into a call of the converter itself (infinite recursion at run time).
 10. A converter is registered in tc.convs only after its own body has been checked; otherwise coerceTo can wrap the body into a call of the converter itself (infinite recursion at run time).
 ---
 
@@ -358,105 +375,118 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * `tests/baseline/*.nash` + `.golden`: snapshots of pre-existing behaviour.
 * `tests/new/*.nash` + `.expected` (stdout, exit 0) or first line `# expect-error: <substring>`.
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
-  overloading/func/converter, n40–n43 operators, n50–n54 generics.
+  overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
+  body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
 
 ## 13. REPL side
 
-Files 17–25 were written independently of the language features added later and have **not** been
-reviewed in detail by the language-side maintainer. Contracts between the REPL and the core:
+Files 17–25 were written independently of the language features added later and have been reviewed
+less than the core (they are maintained like the rest of the code, R3). Contracts between the REPL and the core:
 
 * Core calls the REPL depends on: `tokenize`, `TypeChecker`, `VM`, `tc.checkStmt`, `vm.syncWithTypeChecker`,
   `vm.execTop`/`execStmt`, `valToStr`, `reportError`, `BuiltinDocs`, `highlightNashLine(line, tc)`,
   `getCompletions(line, cursor, tc)`.
-* **`TcSnapshot` (21) copies a fixed list of `TypeChecker` fields.** Fields added since it was written are NOT
-  yet covered: `curIsIter`, `curIsFunc`, `iterCallOk`, `iterCallSeen`, `convs`, `genericTypes`,
-  `genericProcs`, `pendingInst`, `stmtDepth`, `explicitName`, `explicitTypeArgs`, and the per-scope
-  `overloads` table. **Known bug to fix first:** after an error inside a `func`/iterator body, `curIsFunc` /
-  `curIsIter` can stay set, making later lines fail with misleading errors. Rule: whenever `TypeChecker`,
-  `TypeScope` or `VM` gets a field, extend `TcSnapshot`/`snapshot`/`restore` in the same change.
-  **Recommended design** so this never drifts again: make the snapshot a whole-object copy
-  (`let saved = tc[]` … `tc[] = saved`; tables, seqs and scalar fields are copied by value, refs are shared)
-  and additionally copy the two tables of the global `TypeScope` (`syms`, `overloads`), because scopes are
-  `ref` objects that are mutated in place. Same idea for the VM fields the REPL needs to roll back.
+* **`TcSnapshot` (21) copies an explicit list of `TypeChecker` fields** (`snapshot` / `restore`), including
+  `curIsIter`, `curIsFunc`, `iterCallOk`, `iterCallSeen`, `convs`, `genericTypes`, `genericProcs`, `pendingInst`,
+  `stmtDepth`, `explicitName`, `explicitTypeArgs`, and the `syms` / `overloads` tables of the global
+  `TypeScope` (copied separately because scopes are `ref` objects mutated in place). Each line carries a
+  `CONTRACT(TcSnapshot->TypeChecker)` or `CONTRACT(TcSnapshot->TypeScope)` comment (grep for it). The old bug
+  (`curIsFunc` / `curIsIter` staying set after an error in a `func`/iterator body) is fixed, and a failed
+  declaration rolls back its overload (checked in the REPL with `proc f(x: string): string = 5`). Rule: whenever
+  `TypeChecker` or `TypeScope` gets a field, extend `TcSnapshot`/`snapshot`/`restore` in the same change. The
+  list is still explicit, so this is where drift can recur; a whole-object copy (`let saved = tc[]` …
+  `tc[] = saved`) plus copying the global scope's two tables was considered but not adopted.
 * Keyword/builtin lists: 17 and 19 still keep their own copies. Replace them with the exported lists
   (`nashKeywords()`, `nashWordOperators()`, `nashContextualWords()`, `nashTypeNames()`, `nashBuiltinNames()`,
   `nashBuiltinParams(name)` — section 9). The old copies lack: `iterator`, `yield`, `func`, `converter`,
   `xor`, `shl`, `shr`, `ashr`, the `of` operator, custom operators and backtick names.
 * Completion for exception/generic types should skip hidden names (`_for_tN`) and probably mangled
   instances (`Box[int]`).
-* Wishlist for this side: Tab shows the candidate list (IPython-like; the earlier attempt pushed the prompt
-  onto a new line — redraw after printing the menu and account for terminal width/rows), `!` completion
-  from bash (`bash -c 'compgen -c -- <prefix>'`, `compgen -f` for paths), and a complete `:full_help` manual.
+* Done: Tab shows the candidate list (menu rows are fitted to the terminal width/height, see the NOTE in 20).
+* Wishlist for this side (not done, or not working yet): `!` completion from bash
+  (`bash -c 'compgen -c -- <prefix>'`, `compgen -f` for paths), and a complete `:full_help` manual.
 
 ---
 
-## 14. Collaboration protocol (chat-based: Claude ↔ Gemini ↔ maintainer)
+## 14. Collaboration protocol (chat-based: Claude sessions ↔ maintainer)
 
 ### 14.1 Working model
 
-* Each assistant works in its own chat (Gemini possibly inside a project/notebook with fixed sources).
-  **Assistants never see each other's chats**; this document, the code, and the hand-off notes are the only
-  shared memory.
-* **One task = one fresh chat is the recommended pattern.** A new chat that is given this document, a
-  `tools/pack.py` file and a task brief must be able to do the task without any earlier conversation. (Verified
-  in practice: a fresh Gemini chat completed the `TcSnapshot` fix and the Tab-completion menu from the code and
-  revision 1 of this document alone.) If a task cannot be done that way, the document is missing something —
-  fix the document.
+* **Sessions do not share memory.** Claude is used in many chats, sessions and accounts (another assistant, e.g.
+  Gemini, may be brought back later), and none of them sees the others' chats. This document, the code,
+  `interfaces.txt`, the hand-off notes and the work board (14.9) are the only shared memory.
+* **One task = one fresh chat on one feature branch is the recommended pattern.** A new chat that is given this
+  document, a `tools/pack.py` file and a task brief must be able to do the task without any earlier conversation.
+  If a task cannot be done that way, the document is missing something — fix the document. (A fresh Gemini chat
+  did NOT manage the `TcSnapshot` fix: it kept repeating the same wrong edits, so that fix was done separately.
+  When a session loops on the same failure, stop it and start a fresh chat with the exact error text.)
+* **Start of a session (assistant):** (1) read sections 0 and 14, (2) read the work board (14.9) and the task
+  brief, (3) confirm the branch and base hash (R10), (4) if the sources contradict this document, stop and ask.
 * The maintainer is the integrator: applies patches, builds, runs tests, resolves conflicts, merges, tags.
-* Git branches: **`master`** receives Claude's work and everything that has been merged; **`dev-Gemini`**
-  receives Gemini's work. (Optionally Claude's patches can also go to a short-lived `dev-Claude` branch that is
-  merged when green — only `master` must always be green.)
-* The two assistants work on **different topics at the same time**; a topic is chosen to touch as few shared
-  files as possible (14.8).
+* Git: **`master`** is always green; every task has its own branch (14.3).
+* Sessions work on different topics at the same time only when the topics touch as few shared files as possible
+  (14.8, 14.10).
 
-### 14.2 Areas (soft) and hotspots
+### 14.2 Areas and hotspots
 
-| Area | Files | Primary | Rule for the other assistant |
+The areas are only a map of the code base, not a boundary (R3): Claude maintains all of them.
+
+| Area | Files | Maintainer | Rule |
 |---|---|---|---|
-| Language core | 01, 04–16 | Claude | may edit when needed: minimal, tagged, in the hand-off note |
-| Interactive shell | 17–24 | Gemini | same |
-| Libraries / CLI | 02, 03, 25 | whoever the maintainer assigns | — |
-| Tests | `tests/`, `run_tests.py` | anyone | every change adds/updates tests |
-| Docs | `ARCHITECTURE.md` | anyone | rule R8 |
+| Language core | 01, 04–16 | Claude | — |
+| Interactive shell | 17–24 | Claude | — |
+| Libraries / CLI | 02, 03, 25 | Claude | — |
+| Tests | `tests/`, `run_tests.py` | Claude | every change adds/updates tests |
+| Docs | `ARCHITECTURE.md` | Claude | rule R8 |
 
-**Hotspots** (changes ripple everywhere — at most one in-flight task may touch each, tracked in 14.9):
+**Hotspots** (changes ripple everywhere — at most one unmerged branch may touch each, tracked in 14.9):
 `04_types_ast.nim` (Expr/Stmt/NType/Val definitions), the `TypeChecker`/`TypeScope` definitions (08), the `VM`
 definition (12), `BuiltinDocs` and `runInto` (16), `TcSnapshot` (21), the keyword/operator tables of the lexer/
 parser (06/07) and of the highlighter/completion (17/19), `interfaces.txt`, this file.
 
 ### 14.3 Branch and merge procedure (maintainer)
 
-1. **Sync before a Gemini task:** `git checkout dev-Gemini && git merge master`; build; run all tests (must be
-   green). Doing this for *every* task keeps conflicts small — never let `dev-Gemini` drift for long.
-2. **Work:** apply the assistant's patch (`python3 tools/patch_<name>.py --dry-run`, then for real), build, run
-   tests and `python3 tools/check_sync.py`, fix, commit. Commit to `master`/`dev-*` only when the test run is green (use a scratch branch or
-   `git restore .` to discard a bad attempt).
-3. **Merge back:** after 1–2 finished topics: `git checkout master && git merge --no-ff dev-Gemini`; build;
-   run all tests. If red: fix on `master`, or undo with `git reset --hard ORIG_HEAD` (before pushing).
-4. **Tag every green merge:** `git tag green-YYYYMMDD-N`. A tag is a known-good point to fall back to.
-5. **Sync again:** `git checkout dev-Gemini && git merge master`, so the next Gemini task starts from the merged state.
-6. **Conflicts:** the maintainer resolves textual conflicts; for semantic ones, give the conflicted region and
-   both versions to the assistant that wrote the *newer* change and re-run all tests afterwards.
+`master` is always green. Every task (feature, fix, docs) runs on its own short-lived branch.
+
+1. **Start:** `git checkout master && git checkout -b <type>/<topic>` (e.g. `feat/named-args`, `fix/tail-types`);
+   build; run all tests (must be green). Give the session this branch name and the short hash (R10).
+2. **Work:** apply the session's patch (`python3 tools/patch_<name>.py --dry-run`, then for real), build, run
+   tests and `python3 tools/check_sync.py`, fix, commit on the branch. A red state may only be a WIP commit on the
+   branch, never merged (`git restore .` or the patch's `--revert` discards a bad attempt).
+3. **Sync before merging:** `git merge master` into the branch, so conflicts show up on the branch and not on
+   `master`; rebuild; run all tests and `check_sync.py` again. Do this for every branch that lived while `master`
+   moved — the longer a branch drifts, the more later patches will hit anchor mismatches (14.4).
+4. **Merge:** `git checkout master && git merge --no-ff <branch>`; build; run all tests. If red: fix on the
+   branch and merge again, or undo with `git reset --hard ORIG_HEAD` (before pushing).
+5. **Tag every green merge:** `git tag green-YYYYMMDD-N`. A tag is a known-good point to fall back to.
+6. **Clean up:** delete the merged branch; update the shared parts of this file (work board, revision line, test
+   count, 14.10) and regenerate `interfaces.txt` if signatures changed.
+7. **Conflicts:** the maintainer resolves textual conflicts; for semantic ones, give the conflicted region and
+   both versions to a session that has the newer change in context (or a fresh session given both) and re-run all
+   tests afterwards.
 
 ### 14.4 Patch format and failure handling
 
 * Every change is delivered as `tools/patch_<topic>.py` built on `tools/patch_engine.py`: anchors that must occur
   exactly once, all-or-nothing, `--dry-run`, `--revert`, patch ids and `requires`.
 * **An anchor mismatch is a signal, not an error to work around:** the file differs from what the author saw
-  (stale snapshot or a merge from the other branch). The maintainer sends the author the **current** file;
+  (stale snapshot, or `master` was merged into the branch after the author's base). The maintainer sends the
+  author the **current** file;
   the author issues a corrected patch.
 * The author of a patch owns follow-up fixes for compile errors or test failures it causes: the maintainer
-  pastes the exact error text back to that same assistant.
+  pastes the exact error text back to that same session (or, if it is gone, to a fresh one that is given the
+  patch and the error).
 
 ### 14.5 Task brief (maintainer → assistant) and hand-off (assistant → maintainer)
 
 ```
 TASK BRIEF
 Goal:            <one sentence>
-Branch / base:   <branch>, commit <short hash>   (from the pack header)
+Branch / base:   <feature branch>, created from master at <short hash>   (from the pack header)
+Reserved ids:    tests nXX–nYY, patch-id prefix <topic>-   (so parallel branches cannot collide, 14.10)
 Primary files:   <list>        Read-only context: <list>
 Behaviour:       <syntax/semantics with examples>
 Constraints:     rules R1–R11 of ARCHITECTURE.md; no refactors outside the task
@@ -466,13 +496,14 @@ Deliver:         tools/patch_<topic>.py + tests (tests/new/nXX_*.nash with .expe
 ```
 HAND-OFF NOTE
 Summary:            what was done and why
-Base commit:        <short hash you worked from>
-Files changed:      list (mark any outside your primary area)
+Branch / base:      <feature branch>, <short hash you worked from>
+Files changed:      list
 Behaviour changes:  anything that differs from before (or "none")
 Tests:              files added/changed (you cannot run them — say what you expect to see)
 New/changed APIs:   signatures, new TypeChecker/VM fields (⇒ TcSnapshot!), keywords, AST fields
 Doc updates:        sections of ARCHITECTURE.md that must change (or the edited text)
 Risks / not done:   known gaps, assumptions, things the maintainer should verify
+Next session:       what a fresh session needs to continue (open questions, planned next steps)
 ```
 
 ### 14.6 Pre-flight checklist (because you cannot compile)
@@ -490,7 +521,7 @@ Before handing over, verify by reading the provided sources, and say so in the n
 7. Cross-file contracts (section 13, hotspots) were checked: callers of changed signatures, `TcSnapshot`,
    keyword lists.
 
-### 14.7 Comment conventions (to communicate across assistants and over time)
+### 14.7 Comment conventions (to communicate across sessions and over time)
 
 Comments are written in English, one or two lines, explain **why / constraint / contract**, not what the code
 does, and carry no names, dates or conversation history. Allowed tags (grep-friendly):
@@ -502,10 +533,9 @@ does, and carry no names, dates or conversation history. Allowed tags (grep-frie
 | `# NOTE(design): …` | non-obvious design decision | permanent |
 | `# HACK: …` / `# WORKAROUND: …` | deliberate ugliness and why | until removed |
 | `# TODO(claude\|gemini\|maint): …` | a request to a specific party | **delete when done** |
-| `# QUESTION(claude→gemini): …` | transient question (answer it in the hand-off) | **delete after answering** |
-| `# TOUCHED-OUTSIDE-AREA: …` | cross-area edit: what and why | delete after the maintainer reviewed the merge |
+| `# QUESTION(from→to): …` | transient question (answer it in the hand-off) | **delete after answering** |
 
-Rules: never delete or weaken another assistant's `INVARIANT`/`CONTRACT` comment without the maintainer's
+Rules: never delete or weaken an existing `INVARIANT`/`CONTRACT` comment without the maintainer's
 approval; long explanations belong in this document or the decision log (section 17), not in comments; keep
 comments short because every pasted source costs tokens; a comment that inside a region touched by two
 patches changes anchors — keep tags on their own lines.
@@ -527,12 +557,25 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 * Regenerate `interfaces.txt` after any signature change (maintainer).
 * **Work board** (the maintainer edits this table; assistants read it first):
 
-| Task | Assistant | Branch | Hotspots touched | State |
+| Task | Session / assistant | Branch | Hotspots touched | State |
 |---|---|---|---|---|
-| `claude-export-lists` (nashKeywords/nashBuiltinNames/nashBuiltinParams, 35 missing BuiltinDocs rows, check_sync) | Claude | master | 06, 16 | delivered, **not yet applied** |
-| `TcSnapshot` whole-object copy + Tab candidate menu | Gemini (fresh chat) | dev-Gemini | 21, 19, 20 (+?) | done by Gemini, committed, **needs review + merge** |
-| Use the exported lists in highlight/completion (replace the copies in 17/19) | Gemini | dev-Gemini | 17, 19 | waits for `claude-export-lists` |
+| `claude-export-lists` (nashKeywords/nashBuiltinNames/nashBuiltinParams, 35 missing BuiltinDocs rows, check_sync) | Claude | master | 06, 16 | applied (the exported lists exist in 06/16) |
+| `TcSnapshot` fix (explicit field list + overload tables) + Tab candidate menu | done outside this workflow (Gemini's attempt at `TcSnapshot` failed) | master | 21, 19, 20 | done; `TcSnapshot` rollback checked in the REPL |
+| Use the exported lists in highlight/completion (replace the copies in 17/19) | Claude | master | 17, 19 | open (17/19 still use their own `NashKeywords` / `NashBuiltinFuncs` copies) |
 | Untyped lambdas, named arguments | Claude | master | 07, 09, 10, 13 | waits until the above is merged and green |
+
+### 14.10 Parallel feature branches (several sessions at once)
+
+* **Reserve identifiers in the task brief:** a range of test numbers (e.g. `n71–n79`) and a patch-id prefix (e.g.
+  `named-args-`). Otherwise two branches create the same `tests/new/n71_*` or the same patch id and collide at
+  merge.
+* **The shared parts of this file belong to the maintainer at merge time:** a feature patch edits only the section
+  it concerns (R8). The revision/history line, "Last verified state", test counts and the work board are updated
+  when merging; every branch that edited them would conflict.
+* **Hotspots:** at most one *unmerged* branch may touch each hotspot (14.2); sequence the others after the merge.
+* **Patch bookkeeping:** `.nash_patches_applied` and `.patch_backup/` describe one working tree. Recommended: keep
+  them out of git (`.gitignore`), and remember that `requires=[...]` is checked against the patches applied in the
+  current working tree only; after a branch is merged its patches are part of the sources and are not applied again.
 
 ## 15. Known limitations / roadmap
 
@@ -576,4 +619,4 @@ command-call syntax, import/namespaces. REPL side: fix `TcSnapshot`, keyword lis
 | `$"cmd"` runs a command, `$(expr)` is string conversion; `$("cmd")` is **not** a shell call | `$(expr)` is used everywhere; use `sh("cmd")` when parentheses are wanted |
 | Custom operators: precedence by first character; `*-`, `=-`, `==&`, `=@`, `=$` keep old lexing | keep `a*-1`, `x=-1`, `x=@[..]`, `y=$"cmd"` working |
 | Generics by monomorphization with token re-parse per instance; non-generic overload wins ties | simplest correct design on a tree-walking VM |
-| Collaboration: master (Claude) + dev-Gemini, soft areas, patch scripts, tagged green merges | chat-only workflow, parallel topics |
+| Collaboration: independent Claude sessions, one feature branch per task merged into an always-green `master`; patch scripts; tagged green merges (Gemini paused, may return) | chat-only workflow; sessions share only this file, the code and the hand-offs |

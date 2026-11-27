@@ -1,0 +1,27 @@
+proc sign(x: int): string =
+  if x > 0:
+    "pos"
+  elif x < 0:
+    "neg"
+  else:
+    "zero"
+proc nameOf(n: int): string =
+  case n
+  of 1:
+    "one"
+  of 2:
+    "two"
+  else:
+    "many"
+proc safe(a: int): int =
+  try:
+    10 div a
+  except:
+    -1
+echo sign(5)
+echo sign(-3)
+echo sign(0)
+echo nameOf(2)
+echo nameOf(9)
+echo safe(2)
+echo safe(0)
