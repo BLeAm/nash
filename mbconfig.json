@@ -27,7 +27,11 @@
   "./mergedPatchers.txt",
   "./mergedTests.json",
   "./mergedTests.txt",
-  "./ecode.txt"
+  "./ecode.txt",
+  "./Manual.md",
+  "./out.txt",
+  "./out_20_23.txt",
+  "./ARCHITECTURE.md"
   ],
 "output": "result.txt"
 }

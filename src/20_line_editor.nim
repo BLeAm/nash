@@ -47,6 +47,78 @@ proc findGhostSuggestion(ed: LineEditor, buf: string, tc: TypeChecker): string =
       return matches[0][prefixLen .. ^1]
   ""
 
+# NOTE(design): Fits every menu row strictly inside terminal width/height so lines never auto-wrap and push the prompt.
+proc formatCompletionMenu(items: seq[string], selectedIdx: int, reservedRows = 2): seq[string] =
+  if items.len == 0: return @[]
+  var termCols = 80
+  var termRows = 24
+  try:
+    let (tw, th) = terminalSize()
+    if tw > 0: termCols = tw
+    if th > 0: termRows = th
+  except CatchableError:
+    discard
+  let availCols = max(12, termCols - 1)
+  let maxVisibleRows = clamp(termRows - reservedRows - 2, 1, 8)
+  let gridCols = max(8, availCols - 2)
+
+  var maxItemCols = 0
+  for it in items:
+    let w = displayCols(it)
+    if w > maxItemCols: maxItemCols = w
+  let cellWidth = min(gridCols, maxItemCols + 3)
+  let numCols = max(1, gridCols div max(1, cellWidth))
+  let totalRows = (items.len + numCols - 1) div numCols
+
+  var winStart = 0
+  var dataRows = totalRows
+  let showPager = totalRows > maxVisibleRows
+  if showPager:
+    dataRows = max(1, maxVisibleRows - 1)
+    if selectedIdx >= 0:
+      let selRow = selectedIdx div numCols
+      if selRow >= dataRows:
+        winStart = min(totalRows - dataRows, selRow - dataRows + 1)
+
+  let winEnd = min(totalRows, winStart + dataRows)
+  for r in winStart ..< winEnd:
+    var rowStr = "  "
+    var usedCols = 2
+    for c in 0 ..< numCols:
+      let idx = r * numCols + c
+      if idx >= items.len: break
+      var label = items[idx]
+      var lw = displayCols(label)
+      let maxLabelW = max(1, availCols - usedCols - 2)
+      if lw > maxLabelW:
+        while label.len > 0 and displayCols(label) > max(0, maxLabelW - 1):
+          label.setLen(prevUtf8Boundary(label, label.len))
+        label.add("~")
+        lw = displayCols(label)
+      if idx == selectedIdx:
+        rowStr.add("\x1b[7m" & CBold & CCyan & " " & label & " " & CReset)
+      else:
+        rowStr.add(" " & label & " ")
+      usedCols += lw + 2
+      if c < numCols - 1:
+        let padExtra = max(0, cellWidth - (lw + 2))
+        if usedCols + padExtra <= availCols:
+          rowStr.add(" ".repeat(padExtra))
+          usedCols += padExtra
+    result.add(rowStr)
+
+  if showPager:
+    let shownLo = winStart * numCols + 1
+    let shownHi = min(items.len, winEnd * numCols)
+    let posInfo = if selectedIdx >= 0: $(selectedIdx + 1) & "/" & $items.len
+                  else: $shownLo & "-" & $shownHi & " of " & $items.len
+    var footerRaw = "  [" & posInfo & " candidates - Tab/Shift+Tab to cycle, Esc to cancel]"
+    if displayCols(footerRaw) > availCols:
+      footerRaw = "  [" & posInfo & "]"
+      if displayCols(footerRaw) > availCols:
+        footerRaw = footerRaw[0 ..< min(footerRaw.len, availCols)]
+    result.add(CDim & footerRaw & CReset)
+
 proc renderEditorLine(promptVis, promptStyled, buf: string, cursor: int,
                       ghost: string, menuItems: seq[string], menuIdx: int,
                       searchMode: bool, searchQuery: string, searchMatch: string,
@@ -54,22 +126,43 @@ proc renderEditorLine(promptVis, promptStyled, buf: string, cursor: int,
   stdout.write("\r\x1b[2K")
   let highlighted = highlightNashLine(buf, tc)
   stdout.write(promptStyled & highlighted)
-  if cursor == buf.len and ghost.len > 0 and not searchMode:
+  if cursor == buf.len and ghost.len > 0 and not searchMode and menuItems.len == 0:
     stdout.write(CFgGray & ghost & CReset)
 
+  var extraBelow = 0
   if searchMode:
     stdout.write("\r\n\x1b[2K")
     let status = if searchMatch.len > 0: CGreen & "found" & CReset else: CRed & "no match" & CReset
     stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
-    stdout.write("\x1b[1A")
+    inc extraBelow
+  elif menuItems.len > 0:
+    let mLines = formatCompletionMenu(menuItems, menuIdx, 1)
+    for ml in mLines:
+      stdout.write("\r\n\x1b[2K" & ml)
+      inc extraBelow
 
+  if prevMenuLines > extraBelow:
+    let diff = prevMenuLines - extraBelow
+    for _ in 1 .. diff:
+      stdout.write("\r\n\x1b[2K")
+    stdout.write("\x1b[" & $diff & "A")
+
+  if extraBelow > 0:
+    stdout.write("\x1b[" & $extraBelow & "A")
+
+  prevMenuLines = extraBelow
   let targetCol = displayCols(promptVis) + displayCols(buf, cursor)
   stdout.write("\r")
   if targetCol > 0:
     stdout.write("\x1b[" & $targetCol & "C")
   stdout.flushFile()
 
-proc clearMenuBelow(prevMenuLines: var int) = discard
+proc clearMenuBelow(prevMenuLines: var int) =
+  if prevMenuLines <= 0: return
+  for _ in 1 .. prevMenuLines:
+    stdout.write("\r\n\x1b[2K")
+  stdout.write("\x1b[" & $prevMenuLines & "A\r")
+  prevMenuLines = 0
 proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
                          initialIndent: string, tc: TypeChecker,
                          outLine: var string): ReadOutcome =
@@ -147,6 +240,16 @@ proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
       else:
         searchMode = false
         searchQuery = ""
+
+    # Esc while completion menu is open restores original prefix and closes menu
+    if ev.kind == kkEsc and menuItems.len > 0:
+      if menuIdx >= 0:
+        buf = buf[0 ..< menuReplaceStart] & menuOriginalWord & buf[cursor .. ^1]
+        cursor = menuReplaceStart + menuOriginalWord.len
+      menuItems.setLen(0)
+      menuIdx = -1
+      clearMenuBelow(prevMenuLines)
+      continue
 
     # Reset tab menu on non-tab keys
     if ev.kind notin {kkTab, kkShiftTab}:

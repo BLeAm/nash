@@ -2,7 +2,8 @@
 proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                        lines: seq[string], curRow, curCol: int,
                        ghost: string, searchMode: bool, searchQuery, searchMatch: string,
-                       tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int) =
+                       tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int,
+                       menuItems: seq[string] = @[], menuIdx = -1) =
   if prevCursorRow > 0:
     stdout.write("\x1b[" & $prevCursorRow & "A")
   stdout.write("\r")
@@ -10,7 +11,8 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
   for r in 0 ..< lines.len:
     let pStyled = if r == 0: pStyledFirst else: pStyledCont
     stdout.write("\x1b[2K" & pStyled & highlightNashLine(lines[r], tc))
-    if r == lines.len - 1 and curRow == lines.len - 1 and curCol == lines[r].len and ghost.len > 0 and not searchMode:
+    if r == lines.len - 1 and curRow == lines.len - 1 and curCol == lines[r].len and
+       ghost.len > 0 and not searchMode and menuItems.len == 0:
       stdout.write(CFgGray & ghost & CReset)
     if r < lines.len - 1:
       stdout.write("\r\n")
@@ -21,6 +23,11 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
     let status = if searchMatch.len > 0: CGreen & "found" & CReset else: CRed & "no match" & CReset
     stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
     inc extraRows
+  elif menuItems.len > 0:
+    let mLines = formatCompletionMenu(menuItems, menuIdx, lines.len)
+    for ml in mLines:
+      stdout.write("\r\n\x1b[2K" & ml)
+      inc extraRows
 
   if prevDrawnRows > extraRows:
     let diff = prevDrawnRows - extraRows
@@ -28,7 +35,7 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
       stdout.write("\r\n\x1b[2K")
     stdout.write("\x1b[" & $diff & "A")
 
-  let bottomRow = if searchMode: lines.len else: lines.len - 1
+  let bottomRow = extraRows - 1
   let upCount = bottomRow - curRow
   if upCount > 0:
     stdout.write("\x1b[" & $upCount & "A")
@@ -72,6 +79,18 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
   var menuMatches: seq[string] = @[]
   var menuIdx = -1
   var menuReplaceStart = 0
+  var menuOrigWord = ""
+
+  template finishBlockExit(marker: string) =
+    let downToLast = blkLines.len - 1 - curRow
+    if downToLast > 0: stdout.write("\x1b[" & $downToLast & "B")
+    let extraBelow = prevDrawnRows - blkLines.len
+    if extraBelow > 0:
+      for _ in 1 .. extraBelow:
+        stdout.write("\r\n\x1b[2K")
+      stdout.write("\x1b[" & $extraBelow & "A")
+    stdout.write(marker & "\r\n")
+    stdout.flushFile()
 
   var searchMode = false
   var searchQuery = ""
@@ -85,7 +104,7 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
 
     redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont,
                       blkLines, curRow, curCol, ghost, searchMode, searchQuery, searchMatch,
-                      tc, prevDrawnRows, prevCursorRow)
+                      tc, prevDrawnRows, prevCursorRow, menuMatches, menuIdx)
 
     let ev = readKeyEvent()
 
@@ -128,15 +147,21 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
         continue
       of kkEnter:
         searchMode = false
-        let down = blkLines.len - 1 - curRow
-        if down > 0: stdout.write("\x1b[" & $down & "B")
-        stdout.write("\r\n")
-        stdout.flushFile()
+        finishBlockExit("")
         outBlock = blkLines.join("\n")
         return roSubmit
       else:
         searchMode = false
         searchQuery = ""
+
+    if ev.kind == kkEsc and menuMatches.len > 0:
+      if menuIdx >= 0:
+        let curLine = blkLines[curRow]
+        blkLines[curRow] = curLine[0 ..< menuReplaceStart] & menuOrigWord & curLine[curCol .. ^1]
+        curCol = menuReplaceStart + menuOrigWord.len
+      menuMatches.setLen(0)
+      menuIdx = -1
+      continue
 
     if ev.kind notin {kkTab, kkShiftTab}:
       menuMatches.setLen(0)
@@ -144,22 +169,20 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
 
     case ev.kind
     of kkEof:
-      stdout.write("\r\n"); stdout.flushFile()
+      finishBlockExit("")
       return roEof
 
     of kkCtrlD:
       let curLine = blkLines[curRow]
       if blkLines.len == 1 and curLine.len == 0:
-        stdout.write("\r\n"); stdout.flushFile()
+        finishBlockExit("")
         return roEof
       elif curCol < curLine.len:
         let nxt = nextUtf8Boundary(curLine, curCol)
         blkLines[curRow].delete(curCol ..< nxt)
 
     of kkCtrlC:
-      let down = blkLines.len - 1 - curRow
-      if down > 0: stdout.write("\x1b[" & $down & "B")
-      stdout.write("^C\r\n"); stdout.flushFile()
+      finishBlockExit("^C")
       outBlock = ""
       return roInterrupt
 
@@ -192,6 +215,7 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
         else:
           let lcp = longestCommonPrefix(matches)
           let origWord = curLine[repStart ..< curCol]
+          menuOrigWord = origWord
           menuMatches = matches
           menuReplaceStart = repStart
           if lcp.len > origWord.len:
@@ -221,20 +245,22 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
       if blkLines.len == 1 and (curLine.strip().startsWith("!") or curLine.strip().startsWith("!?") or
                                 curLine.strip().startsWith(":") or curLine.strip().startsWith("%") or
                                 curLine.strip().startsWith("?")):
-        let down = blkLines.len - 1 - curRow
-        if down > 0: stdout.write("\x1b[" & $down & "B")
-        stdout.write("\r\n"); stdout.flushFile()
+        finishBlockExit("")
         outBlock = curLine
         return roSubmit
 
       if blkLines.len == 1 and not opensBlock(lastCode) and depth <= 0 and not inTriple and curRow == 0:
-        let down = blkLines.len - 1 - curRow
-        if down > 0: stdout.write("\x1b[" & $down & "B")
-        stdout.write("\r\n"); stdout.flushFile()
+        finishBlockExit("")
         outBlock = curLine
         return roSubmit
 
       if blkLines.len > 1 and curRow == blkLines.len - 1 and curLine.strip().len == 0 and depth <= 0 and not inTriple:
+        stdout.write("\x1b[2K")
+        let extraBelow = prevDrawnRows - blkLines.len
+        if extraBelow > 0:
+          for _ in 1 .. extraBelow:
+            stdout.write("\r\n\x1b[2K")
+          stdout.write("\x1b[" & $extraBelow & "A")
         blkLines.setLen(blkLines.len - 1)
         stdout.write("\r\n"); stdout.flushFile()
         outBlock = blkLines.join("\n")
@@ -254,9 +280,7 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
       curCol = nextIndent.len
 
     of kkAltEnter:
-      let down = blkLines.len - 1 - curRow
-      if down > 0: stdout.write("\x1b[" & $down & "B")
-      stdout.write("\r\n"); stdout.flushFile()
+      finishBlockExit("")
       outBlock = blkLines.join("\n")
       return roSubmit
 
