@@ -166,6 +166,8 @@ proc `$`(t: NType): string =
 proc isStaticFieldActive(objType: NType, activeTag: string, f: ObjectFieldDef): bool =
 proc discTagOf(v: Val): string =
 proc defaultVal(t: NType): Val =
+proc elemsOf(v: Val): seq[Val] =
+proc newSetVal(data: OrderedTable[Val, Val]): Val =
 proc refType(t: NType): NType =
 proc unrefType(t: NType): NType =
 proc isShared(v: Val): bool =
@@ -260,6 +262,10 @@ proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
 proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
 
+proc newSetType(elem: NType): NType =
+proc setElemOk(t: NType): bool =
+proc isSeqLike(t: NType): bool =
+proc elemOf(t: NType): NType =
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType =
 proc checkExpr(tc: TypeChecker, e: Expr): NType
@@ -295,6 +301,8 @@ proc overloadScore(fnT: NType, args: seq[Expr]): int =
 proc declareProcSym(tc: TypeChecker, name: string, fnT: NType): (bool, int) =
 proc findConverter(tc: TypeChecker, actual, expected: NType): int =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
+proc arrangeNamedArgs(tc: TypeChecker, params: seq[ProcParamType], args: seq[Expr],
+                      named: seq[tuple[name: string, val: Expr]], line: int, label: string): seq[Expr] =
 proc snapshotChecker(tc: TypeChecker): CheckerSnapshot =
 proc enterGlobalContext(tc: TypeChecker) =
 proc restoreChecker(tc: TypeChecker, s: CheckerSnapshot) =
@@ -306,7 +314,8 @@ proc unifyTypeNode(tc: TypeChecker, tn: TypeNode, t: NType, gnames: seq[string],
 proc satisfiesConstraint(tc: TypeChecker, cons: seq[string], t: NType): bool =
 proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, gc: var GenCand): bool =
 proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
-proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
+                     named: seq[tuple[name: string, val: Expr]] = @[]): (bool, NType) =
 proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
 proc tailValueKind(st: Stmt, retT: NType): int
 
