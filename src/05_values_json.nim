@@ -45,6 +45,10 @@ func hash(v: Val): Hash =
   of vkBool: hash(v.vBool)
   of vkStr: hash(v.vStr)
   of vkEnum: hash(v.vEnumType.enumName) !& hash(v.vEnumOrd)
+  of vkTuple:
+    var th: Hash = 0
+    for f in v.vTup.fields: th = th !& hash(f.val)
+    !$th
   else: Hash(0)
 
 proc isStaticFieldActive(objType: NType, activeTag: string, f: ObjectFieldDef): bool =
@@ -75,7 +79,7 @@ proc defaultVal(t: NType): Val =
   of tkJson: Val(kind: vkJson, vJson: newJNull())
   of tkEnum: Val(kind: vkEnum, vEnumOrd: 0, vEnumType: t)
   of tkSeq: Val(kind: vkSeq, vSeq: SeqRef(data: @[]))
-  of tkTable: Val(kind: vkTable, vTab: TabRef(data: initOrderedTable[Val, Val]()))
+  of tkTable: Val(kind: vkTable, vTab: TabRef(data: initOrderedTable[Val, Val](), isSet: t.tabIsSet))
   of tkTuple:
     var fs: seq[tuple[name: string, val: Val]]
     for f in t.tupFields: fs.add((f.name, defaultVal(f.typ)))
@@ -95,6 +99,16 @@ proc defaultVal(t: NType): Val =
   of tkProc: Val(kind: vkVoid)
   of tkRegex: Val(kind: vkRegex, vRegex: rxGet("", ""))
   of tkProcess: Val(kind: vkProcess, vHandle: nil)
+
+# The elements of a seq or a set as a seq (always a fresh seq for a set; callers must not mutate it).
+proc elemsOf(v: Val): seq[Val] =
+  if v.kind == vkTable:
+    for k in v.vTab.data.keys: result.add(k)
+  else:
+    result = v.vSeq.data
+
+proc newSetVal(data: OrderedTable[Val, Val]): Val =
+  Val(kind: vkTable, vTab: TabRef(data: data, isSet: true))
 
 proc refType(t: NType): NType =
   if t.isNil or t.isRef: return t
@@ -128,7 +142,7 @@ proc cloneDeep(v: Val): Val =
   of vkTable:
     var t = initOrderedTable[Val, Val]()
     for k, x in v.vTab.data: t[k] = cloneValueSemantics(x)
-    Val(kind: vkTable, vTab: TabRef(data: t))
+    Val(kind: vkTable, vTab: TabRef(data: t, isSet: v.vTab.isSet))
   of vkTuple:
     var fs = newSeqOfCap[tuple[name: string, val: Val]](v.vTup.fields.len)
     for f in v.vTup.fields: fs.add((f.name, cloneValueSemantics(f.val)))
@@ -179,6 +193,10 @@ proc valToStr(v: Val, quoteStrings = false): string =
   of vkSeq:
     "@[" & v.vSeq.data.mapIt(valToStr(it, true)).join(", ") & "]"
   of vkTable:
+    if v.vTab.isSet:
+      var elems: seq[string]
+      for k in v.vTab.data.keys: elems.add(valToStr(k, true))
+      return "{" & elems.join(", ") & "}"
     if v.vTab.data.len == 0: return "{:}"
     var parts: seq[string]
     for k, val in v.vTab.data:
@@ -222,9 +240,13 @@ proc valToJsonNode(v: Val): JsonNode =
     result = newJArray()
     for item in v.vSeq.data: result.add(valToJsonNode(item))
   of vkTable:
-    result = newJObject()
-    for k, val in v.vTab.data:
-      result[valToStr(k)] = valToJsonNode(val)
+    if v.vTab.isSet:
+      result = newJArray()
+      for k in v.vTab.data.keys: result.add(valToJsonNode(k))
+    else:
+      result = newJObject()
+      for k, val in v.vTab.data:
+        result[valToStr(k)] = valToJsonNode(val)
   of vkTuple:
     let hasNames = v.vTup.fields.len > 0 and v.vTup.fields[0].name.len > 0
     if hasNames:

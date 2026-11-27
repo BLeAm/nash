@@ -1,0 +1,3 @@
+# expect-error: requires a mutable (var) set
+let s = toHashSet(@[1, 2])
+s.incl(3)

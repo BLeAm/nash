@@ -412,6 +412,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if a.kind == vkStr and b.kind == vkRegex:
         return (true, Val(kind: vkBool, vBool: rxSearch(b.vRegex, a.vStr, 0).len > 0))
       if a.kind == vkStr: return (true, Val(kind: vkBool, vBool: b.vStr in a.vStr))
+      if a.kind == vkTable: return (true, Val(kind: vkBool, vBool: a.vTab.data.hasKey(b)))
       return (true, Val(kind: vkBool, vBool: b in a.vSeq.data))
     of "count":
       let a = av(0); let b = av(1)
@@ -426,10 +427,17 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "add":
       let s = av(0); let item = cloneFor(args[1], av(1))
       if s.kind == vkJson: s.vJson.add(item.vJson)
+      elif s.kind == vkTable: s.vTab.data[item] = Val(kind: vkBool, vBool: true)
       else: s.vSeq.data.add(item)
       return (true, Val(kind: vkVoid))
     of "pop":
       let s = av(0)
+      if s.kind == vkTable:
+        if s.vTab.data.len == 0: rfail("'pop' on empty set", line, "IndexDefect")
+        var lastKey: Val
+        for k in s.vTab.data.keys: lastKey = k
+        s.vTab.data.del(lastKey)
+        return (true, lastKey)
       if s.vSeq.data.len == 0: rfail("'pop' on empty seq", line, "IndexDefect")
       return (true, s.vSeq.data.pop())
     of "delete":
@@ -453,28 +461,37 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("a", cloneValueSemantics(a[i])), ("b", cloneValueSemantics(b[i]))])))
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
     of "map":
-      let xs = av(0).vSeq.data; let fn = av(1).vProc
-      var res = newSeqOfCap[Val](xs.len)
-      for x in xs: res.add(vm.callProcVals(fn, @[x]))
+      let msrc = av(0); let fn = av(1).vProc
+      if msrc.kind == vkTable:
+        var mtab = initOrderedTable[Val, Val]()
+        for x in elemsOf(msrc): mtab[vm.callProcVals(fn, @[x])] = Val(kind: vkBool, vBool: true)
+        return (true, newSetVal(mtab))
+      var res = newSeqOfCap[Val](msrc.vSeq.data.len)
+      for x in msrc.vSeq.data: res.add(vm.callProcVals(fn, @[x]))
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
     of "filter":
-      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      let fsrc = av(0); let fn = av(1).vProc
+      if fsrc.kind == vkTable:
+        var ftab = initOrderedTable[Val, Val]()
+        for x in elemsOf(fsrc):
+          if vm.callProcVals(fn, @[x]).vBool: ftab[x] = Val(kind: vkBool, vBool: true)
+        return (true, newSetVal(ftab))
       var res: seq[Val]
-      for x in xs:
+      for x in fsrc.vSeq.data:
         if vm.callProcVals(fn, @[x]).vBool: res.add(cloneValueSemantics(x))
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
     of "any":
-      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      let xs = elemsOf(av(0)); let fn = av(1).vProc
       for x in xs:
         if vm.callProcVals(fn, @[x]).vBool: return (true, Val(kind: vkBool, vBool: true))
       return (true, Val(kind: vkBool, vBool: false))
     of "all":
-      let xs = av(0).vSeq.data; let fn = av(1).vProc
+      let xs = elemsOf(av(0)); let fn = av(1).vProc
       for x in xs:
         if not vm.callProcVals(fn, @[x]).vBool: return (true, Val(kind: vkBool, vBool: false))
       return (true, Val(kind: vkBool, vBool: true))
     of "foldl":
-      let xs = av(0).vSeq.data; var acc = av(1); let fn = av(2).vProc
+      let xs = elemsOf(av(0)); var acc = av(1); let fn = av(2).vProc
       for x in xs: acc = vm.callProcVals(fn, @[acc, x])
       return (true, acc)
     # Table & JsonNode
@@ -493,6 +510,73 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "clear":
       av(0).vTab.data.clear()
       return (true, Val(kind: vkVoid))
+    # ---- sets: a Table whose values are always true (TabRef.isSet) ----
+    of "toHashSet", "toOrderedSet":
+      var setTab = initOrderedTable[Val, Val]()
+      for x in av(0).vSeq.data: setTab[cloneValueSemantics(x)] = Val(kind: vkBool, vBool: true)
+      return (true, newSetVal(setTab))
+    of "incl":
+      let sv = av(0)
+      let ev = av(1)
+      sv.vTab.data[cloneValueSemantics(ev)] = Val(kind: vkBool, vBool: true)
+      return (true, Val(kind: vkVoid))
+    of "excl":
+      let sv = av(0)
+      let ev = av(1)
+      sv.vTab.data.del(ev)
+      return (true, Val(kind: vkVoid))
+    of "containsOrIncl":
+      let sv = av(0)
+      let ev = av(1)
+      let had = sv.vTab.data.hasKey(ev)
+      if not had: sv.vTab.data[cloneValueSemantics(ev)] = Val(kind: vkBool, vBool: true)
+      return (true, Val(kind: vkBool, vBool: had))
+    of "missingOrExcl":
+      let sv = av(0)
+      let ev = av(1)
+      let had = sv.vTab.data.hasKey(ev)
+      if had: sv.vTab.data.del(ev)
+      return (true, Val(kind: vkBool, vBool: not had))
+    of "card":
+      return (true, Val(kind: vkInt, vInt: av(0).vTab.data.len))
+    of "toSeq":
+      var tsRes: seq[Val]
+      for x in elemsOf(av(0)): tsRes.add(cloneValueSemantics(x))
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tsRes)))
+    of "union", "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset":
+      let sa = av(0).vTab
+      let sb = av(1).vTab
+      var outTab = initOrderedTable[Val, Val]()
+      let yes = Val(kind: vkBool, vBool: true)
+      case name
+      of "union":
+        for k in sa.data.keys: outTab[k] = yes
+        for k in sb.data.keys: outTab[k] = yes
+        return (true, newSetVal(outTab))
+      of "intersection":
+        for k in sa.data.keys:
+          if sb.data.hasKey(k): outTab[k] = yes
+        return (true, newSetVal(outTab))
+      of "difference":
+        for k in sa.data.keys:
+          if not sb.data.hasKey(k): outTab[k] = yes
+        return (true, newSetVal(outTab))
+      of "symmetricDifference":
+        for k in sa.data.keys:
+          if not sb.data.hasKey(k): outTab[k] = yes
+        for k in sb.data.keys:
+          if not sa.data.hasKey(k): outTab[k] = yes
+        return (true, newSetVal(outTab))
+      of "disjoint":
+        for k in sa.data.keys:
+          if sb.data.hasKey(k): return (true, Val(kind: vkBool, vBool: false))
+        return (true, Val(kind: vkBool, vBool: true))
+      else:
+        # isSubset / isStrictSubset: every element of `a` is in `b`
+        for k in sa.data.keys:
+          if not sb.data.hasKey(k): return (true, Val(kind: vkBool, vBool: false))
+        if name == "isStrictSubset": return (true, Val(kind: vkBool, vBool: sa.data.len < sb.data.len))
+        return (true, Val(kind: vkBool, vBool: true))
     of "newException":
       return (true, vm.makeExcVal(args[0].identName, av(1).vStr))
     of "getCurrentExceptionMsg":
@@ -525,6 +609,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         var cs: seq[Val]
         for ch in t.vStr: cs.add(Val(kind: vkStr, vStr: $ch))
         return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cs)))
+      if t.kind == vkTable:
+        var setElems: seq[Val]
+        for k in t.vTab.data.keys: setElems.add(k)
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: setElems)))
       return (true, t)
     of "pairs":
       let t = av(0)

@@ -1,9 +1,12 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 6** (2026-11-27). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 9** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
-rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14). If you were given an older revision, ask the maintainer for the latest.
+rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
+rev 7 = sessions are mostly sequential (14.1, 14.10 simplified);
+rev 8 = this file is updated by patch (R8, 14.4);
+rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -11,10 +14,10 @@ rev 6 = collaboration protocol for several Claude sessions and feature branches 
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 53 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 71 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
-`func`, `converter`, operator overloading and custom operators, user-defined generics.
+`func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`).
 
 ---
 
@@ -50,7 +53,8 @@ based diffs from chat (they drift). For a brand-new file, use `new_file(...)` or
 this file, ask the maintainer to paste the relevant source file instead of guessing.
 
 **R8. Keep docs in sync.** If you change an invariant, a cross-file contract, or add a keyword/AST field that
-other code depends on, update the relevant section of this file in the same change.
+other code depends on, update the relevant section of this file in the same change. Do it with a patch (`p.edit("ARCHITECTURE.md", ...)`),
+never by sending the whole file (14.4).
 
 **R9. Compile-risk awareness.** The code base is one compilation unit built from `include`d files (section 3).
 Nim `case` statements without `else` over enums fail to compile when you add an enum member. Prefer a new
@@ -217,16 +221,18 @@ times**: `checkExpr` must stay idempotent, and rewrites must only happen after a
 
 ### 6.3 Calls: one funnel
 
-All user-proc calls go through `userProcAccepts(name, args, line)` (10):
+All user-proc calls go through `userProcAccepts(name, args, line[, named])` (10):
 
 1. `collectProcCandidates(name)` — every proc of that name visible in the scope chain
    (`scope.overloads`, de-duplicated by signature key).
 2. generic templates of that name (`tc.genericProcs`) → `inferGenericCall` (type inference + signature).
-3. each candidate is tried with `checkProcCallSig` (arity, defaults, argument types, converters).
+3. each candidate is tried with `checkProcCallSig` (arity, defaults, argument types, converters); for a call with
+   named arguments the arguments are first arranged into that candidate's parameter order (`arrangeNamedArgs`).
 4. best match by `overloadScore` (exact > `any`/nil, fewer defaults used; generic loses ties); a tie is an error.
-5. purity (`func`) and iterator-only-in-`for` checks; then `lastCandInfo` holds the chosen `SymInfo`.
+5. purity (`func`) and iterator-only-in-`for` checks; then `lastCandInfo` holds the chosen `SymInfo` and `lastCandArgs` its arguments in parameter order.
 
-Callers then call `bindIdent(callee, lastCandInfo)`. Builtins are tried **after** user procs
+Callers then call `bindIdent(callee, lastCandInfo)` (a call with named arguments first takes
+`e.callArgs = lastCandArgs` and clears `e.callNamed`). Builtins are tried **after** user procs
 (`checkBuiltinCall` in 09), so user procs shadow builtins of the same name when types fit.
 
 ### 6.4 Declarations
@@ -302,7 +308,26 @@ runs, the iterator's own context is popped, so a `yield` inside it belongs to th
   (`enterGlobalContext`), declared as normal global procs, queued in `tc.pendingInst`, and the outermost
   `checkStmt` wraps the current top-level statement in an `skGroup` that defines them first.
   Type arguments are inferred by `unifyTypeNode`; explicit ones via `f[int](x)` / `Box[int](...)`.
-* **Named arguments:** currently only for object construction (`Point(x: 1)`).
+* **Sets:** `HashSet[T]`, `OrderedSet[T]` and `set[T]` are ONE type: a `tkTable` with `NType.tabIsSet` (the value
+  type is `tBool`, unused) at run time a `TabRef` with `isSet`. Elements are the table keys, so everything that
+  works on tables (`len`, `in`, `for x in s`, `clear`, `del`, copy on assignment) works on sets; `s[k]` and
+  `for k, v in s` are rejected. Element types: int, string, bool, enum, float, tuple (`hash(Val)` covers tuples).
+  A set literal is an `ekTableLit` whose `tabPairs[i].v` is nil (`{1, 2}`; `{}` is still an empty Table);
+  `initHashSet[T]()` keeps its `ekIndex` callee and is recognised by shape in 10 and 14. The operators
+  `+ - * < <= > >=` on two sets are lowered by the type checker to calls of `union`, `difference`,
+  `intersection`, `isStrictSubset`, `isSubset` (swapped for `>`/`>=`); `==`, `in` need no change. Builtins live in 09/13
+  (`incl excl containsOrIncl missingOrExcl card toHashSet toOrderedSet union intersection difference
+  symmetricDifference disjoint isSubset isStrictSubset`); `symmetricDifference` has no operator (`-+-` is not lexed
+  as one token). `toSeq(s)` (and `items(s)`) return a COPY as a seq: a snapshot, not a view; sets are changed only through
+  `incl`/`excl`/`add`/`del`/`pop`/`clear`. `add` = `incl`, `pop` removes the newest element, `map`/`filter`
+  return a NEW set, `any`/`all`/`foldl` work on sets (helpers `isSeqLike`/`elemOf` in 08, `elemsOf` in 05).
+  Known looseness of sets: see 15.
+* **Named arguments:** object construction (`Point(x: 1)`) and proc calls (`f(a, key = value)`, also `x.f(key = v)`, generic procs,
+  lambdas with named parameters). The parser puts `name = value` (and `name: value`) into `Expr.callNamed`; the type
+  checker (10, `arrangeNamedArgs` + `userProcAccepts`) arranges the arguments per overload candidate into parameter
+  order (skipped parameters get the callee's default expression), publishes them in `lastCandArgs` and clears
+  `callNamed`, so the VM only ever sees positional calls (it still reads `callNamed` for object construction).
+  Not supported: builtins (clear error). The parser accepts both `name = value` and `name: value` in every call.
 
 ---
 
@@ -344,12 +369,21 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
 10. A converter must be registered in `tc.convs` only AFTER its own body was checked. Registering it earlier lets
    `coerceTo` wrap the body into a call of the converter itself (infinite recursion at run time).
 10. A converter is registered in tc.convs only after its own body has been checked; otherwise coerceTo can wrap the body into a call of the converter itself (infinite recursion at run time).
+11. A set literal is an `ekTableLit` whose `tabPairs[i].v` is nil: code that walks `tabPairs` must handle nil values.
+   `initHashSet[T]()` keeps its `ekIndex` callee so that a re-check still sees the type argument; the VM (14)
+   recognises it by shape. Do not normalise it into a plain identifier call.
+12. A call with named arguments is rewritten only after a candidate was chosen (the arranged list is built per
+   candidate and published in `lastCandArgs`). After type checking `callNamed` is empty for proc calls; the
+   VM never sees named arguments except for object construction.
 ---
 
 ## 11. Recipes
 
 **Add a builtin function:** (1) typing branch in 09 (`of "name":`), (2) runtime branch in 13, (3) row in
-`BuiltinDocs` (16, the `sig` text must start with `name(` and list the parameter names), (4) a test in
+`BuiltinDocs` (16, the `sig` text must start with `name(` and list the parameter names), (3b) add the name to `NashBuiltinFuncs` (and a new type name to
+`NashBuiltinTypes`) in 16 — the highlighter and the completion (17/19) still use those hand-written lists
+until the open task 'use the exported lists' is done; a builtin missing there works but is not highlighted or
+completed in the REPL, (4) a test in
 `tests/new`, (5) run `python3 tools/check_sync.py`, (6) update `interfaces.txt` if a proc was added.
 
 **Add syntax:** lexer token or contextual `lexeme` check (06) → parser (07) → AST field (04) → typechecker
@@ -376,7 +410,8 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * `tests/new/*.nash` + `.expected` (stdout, exit 0) or first line `# expect-error: <substring>`.
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
-  body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit.
+  body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
+  n91 are error tests).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -427,8 +462,8 @@ less than the core (they are maintained like the rest of the code, R3). Contract
   brief, (3) confirm the branch and base hash (R10), (4) if the sources contradict this document, stop and ask.
 * The maintainer is the integrator: applies patches, builds, runs tests, resolves conflicts, merges, tags.
 * Git: **`master`** is always green; every task has its own branch (14.3).
-* Sessions work on different topics at the same time only when the topics touch as few shared files as possible
-  (14.8, 14.10).
+* Sessions normally run one after another: when a quota or the context runs out, the work continues in another
+  account or a fresh chat. Parallel work on several branches is possible but the exception (14.10).
 
 ### 14.2 Areas and hotspots
 
@@ -463,7 +498,7 @@ parser (06/07) and of the highlighter/completion (17/19), `interfaces.txt`, this
    branch and merge again, or undo with `git reset --hard ORIG_HEAD` (before pushing).
 5. **Tag every green merge:** `git tag green-YYYYMMDD-N`. A tag is a known-good point to fall back to.
 6. **Clean up:** delete the merged branch; update the shared parts of this file (work board, revision line, test
-   count, 14.10) and regenerate `interfaces.txt` if signatures changed.
+   count) and regenerate `interfaces.txt` if signatures changed.
 7. **Conflicts:** the maintainer resolves textual conflicts; for semantic ones, give the conflicted region and
    both versions to a session that has the newer change in context (or a fresh session given both) and re-run all
    tests afterwards.
@@ -472,6 +507,11 @@ parser (06/07) and of the highlighter/completion (17/19), `interfaces.txt`, this
 
 * Every change is delivered as `tools/patch_<topic>.py` built on `tools/patch_engine.py`: anchors that must occur
   exactly once, all-or-nothing, `--dry-run`, `--revert`, patch ids and `requires`.
+* **This file is updated the same way**, with `p.edit("ARCHITECTURE.md", ...)`, never by sending it whole. A code
+  change that needs a doc change (R8) puts both in ONE patch script; a doc-only change gets its own
+  `tools/patch_docs_<topic>.py` (documentation only: no build needed, but `--dry-run` first). Anchors are copied from
+  the current file, and a docs patch bumps the `Revision` line and adds one history entry. The test count in
+  "Last verified state" changes only after the maintainer has reported a green run.
 * **An anchor mismatch is a signal, not an error to work around:** the file differs from what the author saw
   (stale snapshot, or `master` was merged into the branch after the author's base). The maintainer sends the
   author the **current** file;
@@ -486,7 +526,6 @@ parser (06/07) and of the highlighter/completion (17/19), `interfaces.txt`, this
 TASK BRIEF
 Goal:            <one sentence>
 Branch / base:   <feature branch>, created from master at <short hash>   (from the pack header)
-Reserved ids:    tests nXX–nYY, patch-id prefix <topic>-   (so parallel branches cannot collide, 14.10)
 Primary files:   <list>        Read-only context: <list>
 Behaviour:       <syntax/semantics with examples>
 Constraints:     rules R1–R11 of ARCHITECTURE.md; no refactors outside the task
@@ -562,32 +601,50 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | `claude-export-lists` (nashKeywords/nashBuiltinNames/nashBuiltinParams, 35 missing BuiltinDocs rows, check_sync) | Claude | master | 06, 16 | applied (the exported lists exist in 06/16) |
 | `TcSnapshot` fix (explicit field list + overload tables) + Tab candidate menu | done outside this workflow (Gemini's attempt at `TcSnapshot` failed) | master | 21, 19, 20 | done; `TcSnapshot` rollback checked in the REPL |
 | Use the exported lists in highlight/completion (replace the copies in 17/19) | Claude | master | 17, 19 | open (17/19 still use their own `NashKeywords` / `NashBuiltinFuncs` copies) |
-| Untyped lambdas, named arguments | Claude | master | 07, 09, 10, 13 | waits until the above is merged and green |
+| Named arguments for procs; `HashSet[T]`/`set[T]`/`OrderedSet[T]` (patches `named-args`, `hashset`, `hashset-seqlike`) | Claude | merged to master | 04–11, 13, 14, 16, 17, 19 | done (71 tests green, rev 9) |
+| Untyped lambdas | Claude | master | 07, 09, 10, 13 | ready (touches different files than the row above, so it need not wait) |
 
-### 14.10 Parallel feature branches (several sessions at once)
+### 14.10 Switching sessions, and occasional parallel work
 
-* **Reserve identifiers in the task brief:** a range of test numbers (e.g. `n71–n79`) and a patch-id prefix (e.g.
-  `named-args-`). Otherwise two branches create the same `tests/new/n71_*` or the same patch id and collide at
-  merge.
-* **The shared parts of this file belong to the maintainer at merge time:** a feature patch edits only the section
-  it concerns (R8). The revision/history line, "Last verified state", test counts and the work board are updated
-  when merging; every branch that edited them would conflict.
-* **Hotspots:** at most one *unmerged* branch may touch each hotspot (14.2); sequence the others after the merge.
-* **Patch bookkeeping:** `.nash_patches_applied` and `.patch_backup/` describe one working tree. Recommended: keep
-  them out of git (`.gitignore`), and remember that `requires=[...]` is checked against the patches applied in the
-  current working tree only; after a branch is merged its patches are part of the sources and are not applied again.
+Sessions mostly run one after another. What makes the switch seamless is the hand-off:
+
+* **Ask for a hand-off note before a session ends** (14.5), even in the middle of a task: branch, base hash, which
+  patch scripts were delivered and applied, what is committed and what is not, and the next step. The next session
+  gets this note, the current files (R10) and the failing output, if there is any.
+* **Patch bookkeeping:** `.nash_patches_applied` and `.patch_backup/` describe one working tree and are
+  git-ignored. `requires=[...]` is checked against the patches applied in the current working tree only; after a
+  branch is merged its patches are part of the sources and are not applied again.
+* **If two branches ever do run at the same time** (not the normal case): give each a different range of test
+  numbers in its task brief, and do not let both edit the shared header lines of this file (revision line, "Last
+  verified state", work board). Hotspots (14.2) stay at one unmerged branch each.
 
 ## 15. Known limitations / roadmap
 
 Not implemented: closure iterators (`.next`), `mitems`/`mpairs`, generic type aliases and default type
 arguments, generic procs nested in procs, sized integers (`uint8`, `int32`…), user `++`/`--`, upcasting of
 `ref` objects (a `ref ValueError` where `ref Exception` is expected), lambdas without parameter types
-(`(x) => x * 2`), `set[T]`, command-call syntax (`foo a, b`), named arguments for procs, module
+(`(x) => x * 2`), command-call syntax (`foo a, b`), named arguments for builtins, module
 namespaces (`lib.f()`, `from lib import f`; today `import` merges everything into one scope and a later
 definition silently wins), `$("cmd")` as a shell call (intentionally not supported — it is string conversion).
 
-Planned order (language side): untyped lambdas, named arguments, `mitems`/`mpairs`, `set[T]`/`HashSet[T]`,
-command-call syntax, import/namespaces. REPL side: fix `TcSnapshot`, keyword lists, Tab menu, `!` completion,
+Known looseness (accepted for now; revisit when convenient):
+
+* Sets: `keys`, `hasKey`, `values`, `pairs`, `getOrDefault` still typecheck on a set (it is a table underneath);
+  `{}` is an empty Table, an empty set needs `initHashSet[T]()`; elements are int, string, bool, enum, float or
+  tuple only (no objects/seqs); `fromJson` into a set is not supported; `pop` removes the newest element and
+  `filter` returns a set (Nim: arbitrary element / a seq); there is no operator for `symmetricDifference`
+  (`-+-` is not lexed as one token); `set[T]`, `OrderedSet[T]` and `HashSet[T]` are the same type and always
+  print as `HashSet[T]`; `insert`/`delete` are not provided for sets (`delete` on a seq means an index).
+* Named arguments: builtins are not supported (idea: parameter names from `BuiltinDocs`, default texts would
+  have to be parsed); `f(x: 1)` and `Point(x = 1)` are accepted although Nim rejects them (tightening needs
+  `callNamed` to remember which form was written); a skipped parameter is filled with the callee's own default
+  `Expr`, evaluated in the caller's frame, so defaults should be constants or globals (as before).
+* The REPL keeps hand-written lists of builtin names (`NashBuiltinFuncs`, `NashBuiltinTypes` in 16): every new
+  builtin must be added there too (recipe in 11) until the work-board task for the exported lists is done.
+
+Planned order (language side): untyped lambdas, `mitems`/`mpairs`,
+command-call syntax, import/namespaces, named arguments for builtins (named arguments for procs and
+`set[T]`/`HashSet[T]` are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu, `!` completion,
 `:full_help` manual (write the manual last, after the language side stabilises).
 
 ---
@@ -619,4 +676,7 @@ command-call syntax, import/namespaces. REPL side: fix `TcSnapshot`, keyword lis
 | `$"cmd"` runs a command, `$(expr)` is string conversion; `$("cmd")` is **not** a shell call | `$(expr)` is used everywhere; use `sh("cmd")` when parentheses are wanted |
 | Custom operators: precedence by first character; `*-`, `=-`, `==&`, `=@`, `=$` keep old lexing | keep `a*-1`, `x=-1`, `x=@[..]`, `y=$"cmd"` working |
 | Generics by monomorphization with token re-parse per instance; non-generic overload wins ties | simplest correct design on a tree-walking VM |
-| Collaboration: independent Claude sessions, one feature branch per task merged into an always-green `master`; patch scripts; tagged green merges (Gemini paused, may return) | chat-only workflow; sessions share only this file, the code and the hand-offs |
+| Collaboration: independent Claude sessions (mostly one after another, e.g. when a quota runs out), one feature branch per task merged into an always-green `master`; patch scripts; tagged green merges (Gemini paused, may return) | chat-only workflow; sessions share only this file, the code and the hand-offs |
+| Sets are a flagged Table (`NType.tabIsSet`, `TabRef.isSet`): one type for `HashSet`/`OrderedSet`/`set`, insertion order, `{a, b}` literal = `ekTableLit` with nil values | R9 (no new enum members), reuses all table code, deterministic output |
+| Set operators (`+ - * < <= > >=`) are lowered to calls of the set builtins during type checking | the VM needs no set operator code |
+| Named arguments are arranged per overload candidate inside `userProcAccepts` and lowered to a positional call; builtins deferred | VM unchanged; overload resolution stays the single choke point |

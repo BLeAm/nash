@@ -106,7 +106,7 @@ proc sameType(a, b: NType): bool =
   case a.kind
   of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil: true
   of tkSeq: sameType(a.seqElem, b.seqElem)
-  of tkTable: sameType(a.tabKey, b.tabKey) and sameType(a.tabVal, b.tabVal)
+  of tkTable: a.tabIsSet == b.tabIsSet and sameType(a.tabKey, b.tabKey) and sameType(a.tabVal, b.tabVal)
   of tkEnum: a.enumName == b.enumName
   of tkObject: a.objName == b.objName
   of tkTuple:
@@ -127,6 +127,20 @@ proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
 proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
 
+proc newSetType(elem: NType): NType =
+  NType(kind: tkTable, tabKey: elem, tabVal: tBool, tabIsSet: true)
+
+# Elements need `==` and a hash: scalars, enums and tuples (objects/seqs are not supported).
+proc setElemOk(t: NType): bool =
+  not t.isNil and not t.isRef and t.kind in {tkInt, tkStr, tkBool, tkEnum, tkFloat, tkTuple}
+
+# seq[T] and HashSet[T] share the read-only builtins (map, filter, any, all, foldl)
+proc isSeqLike(t: NType): bool =
+  t.kind == tkSeq or (t.kind == tkTable and t.tabIsSet)
+
+proc elemOf(t: NType): NType =
+  if t.kind == tkSeq: t.seqElem else: t.tabKey
+
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
   if tn.isNil: return tVoid
   case tn.kind
@@ -134,6 +148,14 @@ proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
     if tn.tnArgs.len > 0:
       var targs: seq[NType]
       for a in tn.tnArgs: targs.add(tc.resolveType(a))
+      if tn.tnName in ["HashSet", "OrderedSet", "set"] and tn.tnName notin tc.genericTypes:
+        if targs.len != 1:
+          cfail("TypeError", "'" & tn.tnName & "' expects one element type, e.g. " & tn.tnName & "[int]",
+                tn.line, tc.curFile)
+        if not setElemOk(targs[0]):
+          cfail("TypeError", "Set element type must be int, string, bool, enum, float or tuple, got '" &
+                $targs[0] & "'", tn.line, tc.curFile)
+        return newSetType(targs[0])
       return tc.instantiateGenericType(tn.tnName, targs, tn.line)
     if tn.tnName in tc.genericTypes and tn.tnName notin tc.types:
       cfail("TypeError", "Generic type '" & tn.tnName & "' needs type arguments (e.g. " & tn.tnName & "[int])",

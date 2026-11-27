@@ -29,7 +29,7 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
-    "JsonNode", "Regex", "Process"
+    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set"
   ]
 
   NashBuiltinFuncs = [
@@ -54,7 +54,10 @@ const
     "map", "filter", "any", "all", "foldl",
     "hasKey", "getOrDefault", "del", "clear", "keys", "values",
     "sleep", "findExe", "fileSize", "fileMtime", "walkDirRec", "parseArgs",
-    "isNil", "newRef", "deref"
+    "isNil", "newRef", "deref",
+    "initHashSet", "initOrderedSet", "toHashSet", "toOrderedSet", "toSeq", "incl", "excl", "containsOrIncl",
+    "missingOrExcl", "card", "union", "intersection", "difference", "symmetricDifference", "disjoint",
+    "isSubset", "isStrictSubset"
   ]
 
   NashColonCmds = [
@@ -197,6 +200,23 @@ const BuiltinDocs = [
   BuiltinDoc(name: "getOrDefault", sig: "getOrDefault(t: Table[K,V], key: K, default: V): V", category: "Table/JSON", desc: "The value for `key`, or `default` when the key is missing."),
   BuiltinDoc(name: "del", sig: "del(t: var Table[K,V] | JsonNode, key: K | string)", category: "Table/JSON", desc: "Remove `key` from a Table or a JSON object."),
   BuiltinDoc(name: "clear", sig: "clear(t: var Table[K,V])", category: "Table/JSON", desc: "Remove every entry of a Table."),
+  BuiltinDoc(name: "initHashSet", sig: "initHashSet(): HashSet[T]", category: "Set", desc: "An empty set; the element type is written in brackets: initHashSet[int](). set[T] and OrderedSet[T] are the same type; elements keep insertion order."),
+  BuiltinDoc(name: "initOrderedSet", sig: "initOrderedSet(): HashSet[T]", category: "Set", desc: "Same as initHashSet: initOrderedSet[string]()."),
+  BuiltinDoc(name: "toHashSet", sig: "toHashSet(xs: seq[T]): HashSet[T]", category: "Set", desc: "A set with the distinct elements of `xs`. T: int, string, bool, enum, float or tuple. A literal {1, 2, 3} also makes a set."),
+  BuiltinDoc(name: "toOrderedSet", sig: "toOrderedSet(xs: seq[T]): HashSet[T]", category: "Set", desc: "Same as toHashSet."),
+  BuiltinDoc(name: "incl", sig: "incl(s: var HashSet[T], x: T)", category: "Set", desc: "Add `x` to the set."),
+  BuiltinDoc(name: "excl", sig: "excl(s: var HashSet[T], x: T)", category: "Set", desc: "Remove `x` from the set (no error when it is missing)."),
+  BuiltinDoc(name: "containsOrIncl", sig: "containsOrIncl(s: var HashSet[T], x: T): bool", category: "Set", desc: "Add `x`; returns true when it was already in the set."),
+  BuiltinDoc(name: "missingOrExcl", sig: "missingOrExcl(s: var HashSet[T], x: T): bool", category: "Set", desc: "Remove `x`; returns true when it was NOT in the set."),
+  BuiltinDoc(name: "card", sig: "card(s: HashSet[T]): int", category: "Set", desc: "Number of elements (same as len)."),
+  BuiltinDoc(name: "toSeq", sig: "toSeq(s: HashSet[T]): seq[T]", category: "Set", desc: "The elements as a new seq (a copy: changing it does not change the set). Also accepts a seq. add, pop, map, filter, any, all and foldl work on sets too: add = incl, pop removes the newest element, map/filter return a new set."),
+  BuiltinDoc(name: "union", sig: "union(a: HashSet[T], b: HashSet[T]): HashSet[T]", category: "Set", desc: "Elements of `a` or `b` (operator: a + b)."),
+  BuiltinDoc(name: "intersection", sig: "intersection(a: HashSet[T], b: HashSet[T]): HashSet[T]", category: "Set", desc: "Elements in both `a` and `b` (operator: a * b)."),
+  BuiltinDoc(name: "difference", sig: "difference(a: HashSet[T], b: HashSet[T]): HashSet[T]", category: "Set", desc: "Elements of `a` that are not in `b` (operator: a - b)."),
+  BuiltinDoc(name: "symmetricDifference", sig: "symmetricDifference(a: HashSet[T], b: HashSet[T]): HashSet[T]", category: "Set", desc: "Elements in exactly one of `a` and `b`."),
+  BuiltinDoc(name: "disjoint", sig: "disjoint(a: HashSet[T], b: HashSet[T]): bool", category: "Set", desc: "True when `a` and `b` share no element."),
+  BuiltinDoc(name: "isSubset", sig: "isSubset(a: HashSet[T], b: HashSet[T]): bool", category: "Set", desc: "True when every element of `a` is in `b` (operator: a <= b; a >= b swaps the arguments)."),
+  BuiltinDoc(name: "isStrictSubset", sig: "isStrictSubset(a: HashSet[T], b: HashSet[T]): bool", category: "Set", desc: "Subset that is not equal to `b` (operator: a < b; a > b swaps the arguments)."),
   BuiltinDoc(name: "getStr", sig: "getStr(n: JsonNode, default: string = \"\"): string", category: "JSON", desc: "The string value of a JSON node, or `default`."),
   BuiltinDoc(name: "getInt", sig: "getInt(n: JsonNode, default: int = 0): int", category: "JSON", desc: "The int value of a JSON node, or `default`."),
   BuiltinDoc(name: "getFloat", sig: "getFloat(n: JsonNode, default: float = 0.0): float", category: "JSON", desc: "The float value of a JSON node, or `default`."),

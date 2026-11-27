@@ -307,6 +307,13 @@ proc parsePrimary(p: var Parser): Expr =
       return Expr(line: ln, kind: ekTableLit, tabPairs: pairs)
     while true:
       let k = p.parseExpr()
+      if pairs.len == 0 and p.cur.kind in {tokComma, tokRBrace}:
+        # set literal {a, b, c}: an ekTableLit whose values are nil (the elements are the keys)
+        pairs.add((k, Expr(nil)))
+        while p.match(tokComma):
+          if p.cur.kind == tokRBrace: break
+          pairs.add((p.parseExpr(), Expr(nil)))
+        break
       discard p.expect(tokColon, "Expected ':' in Table literal {key: val}")
       let v = p.parseExpr()
       pairs.add((k, v))
@@ -358,6 +365,11 @@ proc parsePrimary(p: var Parser): Expr =
           if p.cur.kind == tokIdent and p.peek().kind == tokColon:
             let n = p.advance().lexeme
             discard p.expect(tokColon)
+            named.add((n, p.parseExpr()))
+          elif p.cur.kind == tokIdent and p.peek().kind == tokAssign and p.peek().lexeme == "=":
+            # proc call with a named argument:  f(a, key = value)
+            let n = p.advance().lexeme
+            discard p.advance()
             named.add((n, p.parseExpr()))
           else:
             args.add(p.parseExpr())

@@ -1,0 +1,5 @@
+# expect-error: given more than once
+proc f(a: int, b: int = 1): int =
+  return a + b
+
+echo f(1, a = 2)

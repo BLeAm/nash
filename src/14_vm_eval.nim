@@ -227,9 +227,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
 
   of ekTableLit:
     var tab = initOrderedTable[Val, Val]()
+    var isSetLit = false
     for p in e.tabPairs:
-      tab[vm.evalExpr(fp, curClosure, p.k)] = cloneFor(p.v, vm.evalExpr(fp, curClosure, p.v))
-    Val(kind: vkTable, vTab: TabRef(data: tab))
+      if p.v.isNil:
+        isSetLit = true      # set literal: the parser left the values nil, the elements are the keys
+        tab[cloneFor(p.k, vm.evalExpr(fp, curClosure, p.k))] = Val(kind: vkBool, vBool: true)
+      else:
+        tab[vm.evalExpr(fp, curClosure, p.k)] = cloneFor(p.v, vm.evalExpr(fp, curClosure, p.v))
+    Val(kind: vkTable, vTab: TabRef(data: tab, isSet: isSetLit))
 
   of ekTupleLit:
     var fs = newSeqOfCap[tuple[name: string, val: Val]](e.tupItems.len)
@@ -377,6 +382,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
             rfail("Cannot initialize inactive variant field '" & fd.name &
                   "' when '" & ot.discName & "' is '" & activeTag & "'", e.line)
         return Val(kind: vkObject, vObj: ObjRef(typ: ot, fields: objTab))
+
+    if e.callTarget.kind == ekIndex and e.callTarget.idxTarget.kind == ekIdent and
+       e.callTarget.idxTarget.identName in ["initHashSet", "initOrderedSet"]:
+      return newSetVal(initOrderedTable[Val, Val]())      # initHashSet[T]() (typed in 10)
 
     if e.callTarget.kind == ekDot:
       let recv = e.callTarget.dotTarget

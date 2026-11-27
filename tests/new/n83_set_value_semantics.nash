@@ -1,0 +1,24 @@
+var a = toHashSet(@[1, 2, 3])
+var b = a
+b.incl(4)
+echo a
+echo b
+var total = 0
+for x in a:
+  total += x
+echo total
+var strs = ""
+for x in items(b):
+  strs = strs & $x & ","
+echo strs
+b.clear()
+echo b
+echo b.len
+echo $a
+
+proc addTwo(s: var HashSet[int]) =
+  s.incl(100)
+  s.incl(200)
+
+addTwo(a)
+echo a

@@ -347,6 +347,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     else:
       case it.kind
       of tkTable:
+        if it.tabIsSet:
+          cfail("TypeError", "A set has no values: iterate it with a single loop variable (for x in s)",
+                s.line, tc.curFile)
         let (_, sl0) = tc.allocVarSlot(s.forVars[0], it.tabKey, false)
         let (_, sl1) = tc.allocVarSlot(s.forVars[1], it.tabVal, false)
         s.forSlots = @[sl0, sl1]

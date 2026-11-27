@@ -42,6 +42,7 @@ type
     of tkTable:
       tabKey: NType
       tabVal: NType
+      tabIsSet: bool              # HashSet[T] / set[T]: tabKey is the element type, tabVal is tBool (unused)
     of tkTuple:
       tupFields: seq[tuple[name: string, typ: NType]]
     of tkEnum:
@@ -311,6 +312,7 @@ type
   TabRef = ref object
     data: OrderedTable[Val, Val]
     shared: bool
+    isSet: bool                   # a set: the keys are the elements, every value is `true`
 
   TupRef = ref object
     fields: seq[tuple[name: string, val: Val]]
@@ -375,7 +377,9 @@ proc `$`(t: NType): string =
   of tkProcess: result = "Process"
   of tkNil: result = "nil"
   of tkSeq: result = "seq[" & $t.seqElem & "]"
-  of tkTable: result = "Table[" & $t.tabKey & ", " & $t.tabVal & "]"
+  of tkTable:
+    if t.tabIsSet: result = "HashSet[" & $t.tabKey & "]"
+    else: result = "Table[" & $t.tabKey & ", " & $t.tabVal & "]"
   of tkTuple:
     var parts: seq[string]
     for f in t.tupFields:

@@ -10,6 +10,10 @@ const
   SeqMethods = ["len", "add", "pop", "delete", "deduplicate", "reversed", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
+  SetMethods = ["len", "card", "incl", "excl", "contains", "containsOrIncl", "missingOrExcl", "union",
+                "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset",
+                "items", "toSeq", "add", "pop", "del", "map", "filter", "any", "all", "foldl", "clear", "toJson",
+                "toJsonPretty"]
   JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
   ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",
                        "readStdoutAll", "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close"]
@@ -19,7 +23,7 @@ proc methodsForType(t: NType): seq[string] =
   case t.kind
   of tkStr: result = @StrMethods
   of tkSeq: result = @SeqMethods
-  of tkTable: result = @TabMethods
+  of tkTable: result = (if t.tabIsSet: @SetMethods else: @TabMethods)
   of tkJson: result = @JsonMethods
   of tkProcess: result = @ProcHandleMethods
   of tkTuple:

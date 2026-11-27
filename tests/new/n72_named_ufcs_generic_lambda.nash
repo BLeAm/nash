@@ -1,0 +1,24 @@
+proc scale(x: int, by: int = 2, offset: int = 0): int =
+  return x * by + offset
+
+echo 5.scale(offset = 1)
+echo scale(by = 3, x = 4)
+
+proc pick[T](a: T, b: T, first: bool = true): T =
+  if first:
+    return a
+  return b
+
+echo pick(1, 2, first = false)
+echo pick(b = "y", a = "x")
+
+let f = (a: int, b: int) => a - b
+echo f(b = 1, a = 10)
+
+proc area(w: int, h: int): int =
+  return w * h
+
+proc area(r: float): float =
+  return r * r * 3.0
+
+echo area(h = 3, w = 4)

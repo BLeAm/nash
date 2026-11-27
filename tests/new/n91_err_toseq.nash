@@ -1,0 +1,2 @@
+# expect-error: 'toSeq' requires
+echo toSeq(5)

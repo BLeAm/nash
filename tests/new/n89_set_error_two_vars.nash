@@ -1,0 +1,4 @@
+# expect-error: A set has no values
+let s = toHashSet(@[1, 2])
+for k, v in s:
+  echo k
