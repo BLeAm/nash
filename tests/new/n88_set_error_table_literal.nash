@@ -1,0 +1,2 @@
+# expect-error: declared as HashSet[int]
+var s: HashSet[int] = {}

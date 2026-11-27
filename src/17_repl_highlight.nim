@@ -27,6 +27,10 @@ proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
       return CBold & "@[\n" & CReset & pad & items.join(",\n" & pad) & "\n" & closePad & CBold & "]" & CReset
     CBold & "@[" & CReset & items.join(", ") & CBold & "]" & CReset
   of vkTable:
+    if v.vTab.isSet:
+      var setParts: seq[string]
+      for k in v.vTab.data.keys: setParts.add(valToColorStr(k, true, depth + 1))
+      return CBold & "{" & CReset & setParts.join(", ") & CBold & "}" & CReset
     if v.vTab.data.len == 0: return CBold & "{:}" & CReset
     var parts: seq[string]
     for k, val in v.vTab.data:

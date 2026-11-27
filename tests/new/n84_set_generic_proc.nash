@@ -1,0 +1,5 @@
+proc total[T](s: HashSet[T]): int =
+  return s.len
+
+echo total(toHashSet(@[1, 2, 3]))
+echo total(toHashSet(@["a"]))

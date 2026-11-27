@@ -314,6 +314,9 @@ proc tailValueKindSeq(stmts: seq[Stmt], retT: NType): int =
 proc tailValueKind(st: Stmt, retT: NType): int =
 proc applyTailReturn(stmts: var seq[Stmt]) =
 proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
+proc tailMismatch(st: Stmt, retT: NType): NType
+proc tailMismatchSeq(stmts: seq[Stmt], retT: NType): NType =
+proc tailMismatch(st: Stmt, retT: NType): NType =
 proc excParentChainHas(t: NType, name: string): bool =
 proc isExcType(t: NType): bool =
 proc ensureExcTypes(tc: TypeChecker) =
@@ -367,6 +370,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
 
 proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
+proc checkStackDepth(line: int) =
 proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
 proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
 

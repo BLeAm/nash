@@ -16,6 +16,7 @@ proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
 
 # ---- overloading, converters, func purity ----
 var lastCandInfo: SymInfo        # the overload chosen by the last successful userProcAccepts
+var lastCandArgs: seq[Expr]      # CONTRACT(userProcAccepts->callers): the arguments of that overload in parameter order
 
 const impureBuiltins = ["readLine", "readKey", "readPassword", "sh", "shOut", "shExec", "sleep",
   "readFile", "writeFile", "appendFile", "readLines", "writeLines", "copyFile", "moveFile",
@@ -113,6 +114,38 @@ proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, l
     if fnT.procParams[i].isVar and not tc.isMutableLVal(a):
       cfail("TypeError", "Argument " & $(i+1) & " of " & label &
             " is 'var' parameter and requires a mutable variable", line, tc.curFile)
+
+# Named arguments: puts `args` (positional) and `named` into parameter order for the callee `params`.
+# A skipped parameter is filled with its default expression. Raises a TypeError when a name is unknown, given
+# twice, or a skipped parameter has no default. Pure: it does not touch the AST nodes it was given.
+proc arrangeNamedArgs(tc: TypeChecker, params: seq[ProcParamType], args: seq[Expr],
+                      named: seq[tuple[name: string, val: Expr]], line: int, label: string): seq[Expr] =
+  if args.len > params.len:
+    cfail("TypeError", label & " expects at most " & $params.len & " arg(s), got " & $args.len,
+          line, tc.curFile)
+  var slots = newSeq[Expr](params.len)
+  for i in 0 ..< args.len: slots[i] = args[i]
+  var hi = args.len - 1
+  for na in named:
+    var idx = -1
+    for i in 0 ..< params.len:
+      if params[i].name == na.name:
+        idx = i
+        break
+    if idx < 0:
+      cfail("TypeError", label & " has no parameter named '" & na.name & "'", line, tc.curFile)
+    if not slots[idx].isNil:
+      cfail("TypeError", "Parameter '" & na.name & "' of " & label & " is given more than once",
+            line, tc.curFile)
+    slots[idx] = na.val
+    if idx > hi: hi = idx
+  for i in 0 .. hi:
+    if slots[i].isNil:
+      if not params[i].hasDefault or params[i].defaultExpr.isNil:
+        cfail("TypeError", "Missing argument '" & params[i].name & "' in call of " & label,
+              line, tc.curFile)
+      slots[i] = params[i].defaultExpr
+  result = slots[0 .. hi]
 
 # Like Nim's overload resolution: a user proc whose signature accepts the call wins over a
 # builtin of the same name; otherwise the builtin (if any) is used.
@@ -224,6 +257,9 @@ proc unifyTypeNode(tc: TypeChecker, tn: TypeNode, t: NType, gnames: seq[string],
         if tn.tnName in binds: return sameType(binds[tn.tnName], t)
         binds[tn.tnName] = t
       return true
+    if tn.tnName in ["HashSet", "OrderedSet", "set"] and tn.tnArgs.len == 1 and tn.tnName notin tc.genericTypes:
+      if t.kind != tkTable or not t.tabIsSet: return false
+      return tc.unifyTypeNode(tn.tnArgs[0], t.tabKey, gnames, binds)
     if t.kind != tkObject or t.objGenName != tn.tnName or t.objGenArgs.len != tn.tnArgs.len: return false
     for i in 0 ..< tn.tnArgs.len:
       if not tc.unifyTypeNode(tn.tnArgs[i], t.objGenArgs[i], gnames, binds): return false
@@ -321,28 +357,44 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
   tc.pendingInst.add(fresh)
   tc.globalScope.syms[fresh.procName]
 
-proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
+                     named: seq[tuple[name: string, val: Expr]] = @[]): (bool, NType) =
   let cands = tc.collectProcCandidates(name)
   let tmpls = tc.genericProcs.getOrDefault(name)
   if cands.len == 0 and tmpls.len == 0: return (false, nil)
   var accepted: seq[SymInfo]
   var acceptedGen: seq[GenCand]
+  var acceptedArgs: seq[seq[Expr]]      # parallel to `accepted`: the arguments in that candidate's parameter order
   for c in cands:
     try:
-      tc.checkProcCallSig(c.typ, args, line, "'" & name & "'")
+      var cargs = args
+      if named.len > 0: cargs = tc.arrangeNamedArgs(c.typ.procParams, args, named, line, "'" & name & "'")
+      tc.checkProcCallSig(c.typ, cargs, line, "'" & name & "'")
       accepted.add(c)
       acceptedGen.add(GenCand())
+      acceptedArgs.add(cargs)
     except NashCompileError:
       discard
   for tmpl in tmpls:
     var gc: GenCand
-    if tc.inferGenericCall(tmpl, args, line, gc):
+    var gargs = args
+    var arranged = true
+    if named.len > 0:
+      var gparams: seq[ProcParamType]
+      for gp in tmpl.procParams:
+        gparams.add(ProcParamType(name: gp.name, hasDefault: not gp.defaultExpr.isNil, defaultExpr: gp.defaultExpr))
+      try:
+        gargs = tc.arrangeNamedArgs(gparams, args, named, line, "'" & name & "'")
+      except NashCompileError:
+        arranged = false
+    if arranged and tc.inferGenericCall(tmpl, gargs, line, gc):
       var dupe = false
       for c in accepted:
         if sigKey(c.typ) == sigKey(gc.fnT): dupe = true     # an existing overload / instance wins
       if not dupe:
         accepted.add(SymInfo(typ: gc.fnT))
         acceptedGen.add(gc)
+        acceptedArgs.add(gargs)
   if tc.explicitName == name:
     tc.explicitName = ""
     tc.explicitTypeArgs = @[]
@@ -352,7 +404,7 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int):
     var bestScore = low(int)
     var tie = false
     for i in 0 ..< accepted.len:
-      var sc = overloadScore(accepted[i].typ, args)
+      var sc = overloadScore(accepted[i].typ, acceptedArgs[i])
       if not acceptedGen[i].tmpl.isNil: dec sc          # a non-generic overload wins a tie
       if sc > bestScore:
         bestScore = sc
@@ -374,6 +426,7 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int):
     tc.iterCallOk = false
     tc.iterCallSeen = true
   lastCandInfo = best
+  lastCandArgs = acceptedArgs[bestIdx]
   return (true, best.typ.procRet)
 
 # ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
@@ -799,6 +852,30 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let rt = tc.checkExpr(e.binRight)
     e.fastOp = fboGeneric
     if tc.tryUserBinary(e): return e.typ
+    if lt.kind == tkTable and lt.tabIsSet and rt.kind == tkTable and rt.tabIsSet and
+       e.binOp in ["+", "-", "*", "<", "<=", ">", ">="]:
+      # NOTE(design): set operators become calls of the set builtins (union, difference, ...); the VM has no set operator code
+      if not sameType(lt, rt):
+        cfail("TypeError", "'" & e.binOp & "' needs two sets of the same type, got (" & $lt & ", " & $rt & ")",
+              e.line, tc.curFile)
+      var fname = ""
+      var swapArgs = false
+      var resT: NType = tBool
+      case e.binOp
+      of "+": fname = "union"; resT = lt
+      of "-": fname = "difference"; resT = lt
+      of "*": fname = "intersection"; resT = lt
+      of "<": fname = "isStrictSubset"
+      of "<=": fname = "isSubset"
+      of ">": fname = "isStrictSubset"; swapArgs = true
+      else: fname = "isSubset"; swapArgs = true
+      let lArg = e.binLeft
+      let rArg = e.binRight
+      let setCall = Expr(line: e.line, kind: ekCall,
+                         callTarget: Expr(line: e.line, kind: ekIdent, identName: fname),
+                         callArgs: (if swapArgs: @[rArg, lArg] else: @[lArg, rArg]), typ: resT)
+      e[] = setCall[]
+      return e.typ
     case e.binOp
     of "+":
       if lt.kind == tkInt and rt.kind == tkInt: e.fastOp = fboAddInt; e.typ = tInt
@@ -896,7 +973,19 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           cfail("TypeError", "Seq elements must match: expected " & $first & ", got " & $it, e.line, tc.curFile)
       e.typ = NType(kind: tkSeq, seqElem: first)
   of ekTableLit:
-    if e.tabPairs.len == 0:
+    if e.tabPairs.len > 0 and e.tabPairs[0].v.isNil:
+      # set literal {a, b, c} (the parser leaves the values nil)
+      let s0 = tc.checkExpr(e.tabPairs[0].k)
+      if not setElemOk(s0):
+        cfail("TypeError", "Set element must be int, string, bool, enum, float or tuple, got '" & $s0 & "'",
+              e.line, tc.curFile)
+      for i in 1 ..< e.tabPairs.len:
+        let si = tc.checkExpr(e.tabPairs[i].k)
+        if not sameType(s0, si):
+          cfail("TypeError", "Set elements must all have the same type: expected " & $s0 & ", got " & $si,
+                e.line, tc.curFile)
+      e.typ = newSetType(s0)
+    elif e.tabPairs.len == 0:
       e.typ = NType(kind: tkTable, tabKey: tAny, tabVal: tAny)
     else:
       let k0 = tc.checkExpr(e.tabPairs[0].k)
@@ -924,6 +1013,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if not sameType(it, tInt): cfail("TypeError", "String index must be int", e.line, tc.curFile)
       e.typ = tStr
     of tkTable:
+      if tt.tabIsSet: cfail("TypeError", "A set cannot be indexed; use 'x in s' or contains(s, x)", e.line, tc.curFile)
       if e.idxFromBack: cfail("TypeError", "'^' index is not valid on Table", e.line, tc.curFile)
       if not sameType(it, tt.tabKey):
         cfail("TypeError", "Table key mismatch: expected " & $tt.tabKey & ", got " & $it, e.line, tc.curFile)
@@ -1091,6 +1181,19 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         tc.explicitName = gname
         tc.explicitTypeArgs = tc.typeArgsFromExpr(e.callTarget.idxExpr)
         e.callTarget = Expr(line: e.line, kind: ekIdent, identName: gname)
+      elif gname in ["initHashSet", "initOrderedSet"]:
+        # the node keeps its `initHashSet[T]` callee (idempotent re-checks); the VM recognises it by shape
+        let sargs = tc.typeArgsFromExpr(e.callTarget.idxExpr)
+        if sargs.len != 1 or not setElemOk(sargs[0]):
+          cfail("TypeError", "'" & gname & "[T]()' needs one element type: int, string, bool, enum, float or tuple",
+                e.line, tc.curFile)
+        if e.callArgs.len > 1 or e.callNamed.len > 0:
+          cfail("TypeError", "'" & gname & "' takes at most the optional initialSize: int", e.line, tc.curFile)
+        for ia in e.callArgs:
+          if not sameType(tc.checkExpr(ia), tInt):
+            cfail("TypeError", "'" & gname & "' initialSize must be int", e.line, tc.curFile)
+        e.typ = newSetType(sargs[0])
+        return e.typ
     if e.callTarget.kind == ekIdent and e.callTarget.identName in tc.types:
       let ot = tc.types[e.callTarget.identName]
       if ot.kind == tkObject:
@@ -1118,8 +1221,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             cfail("TypeError", "Object '" & ot.objName & "' has no field '" & na.name & "'", e.line, tc.curFile)
         e.typ = ot; return e.typ
 
-    if e.callNamed.len > 0:
-      cfail("TypeError", "Named arguments are only supported for object construction", e.line, tc.curFile)
+    let hasNamed = e.callNamed.len > 0     # proc call with named arguments: lowered to a positional call below
 
     if e.callTarget.kind == ekDot:
       let recv = e.callTarget.dotTarget
@@ -1133,9 +1235,12 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         for fd in recvT.tupFields:
           if fd.name == mname and fd.typ.kind == tkProc: isFieldProc = true
       if not isFieldProc:
-        let ufcsArgs = @[recv] & e.callArgs
-        let (userOk, userT) = tc.userProcAccepts(mname, ufcsArgs, e.line)
+        var ufcsArgs = @[recv] & e.callArgs
+        let (userOk, userT) = tc.userProcAccepts(mname, ufcsArgs, e.line, e.callNamed)
         if userOk:
+          if hasNamed:
+            ufcsArgs = lastCandArgs      # receiver first, then the named arguments in parameter order
+            e.callNamed = @[]
           # rewrite `x.f(a)` into the plain call `f(x, a)` bound to the chosen overload
           let uIdent = Expr(line: e.line, kind: ekIdent, identName: mname)
           tc.bindIdent(uIdent, lastCandInfo)
@@ -1145,6 +1250,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           e.callUser = true
           e.typ = userT
           return e.typ
+        if hasNamed:
+          cfail("TypeError", "No proc '" & mname & "' accepts these arguments (named arguments are only " &
+                "supported for user-defined procs; check the parameter names and types)", e.line, tc.curFile)
         let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
         if isB:
           tc.checkFuncBuiltin(mname, e.line)
@@ -1157,13 +1265,24 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
 
     if e.callTarget.kind == ekIdent:
       let fnName = e.callTarget.identName
-      let (userOk, userT) = tc.userProcAccepts(fnName, e.callArgs, e.line)
+      let (userOk, userT) = tc.userProcAccepts(fnName, e.callArgs, e.line, e.callNamed)
       if userOk:
+        if hasNamed:
+          e.callArgs = lastCandArgs     # named arguments, put into parameter order
+          e.callNamed = @[]
         tc.bindIdent(e.callTarget, lastCandInfo)   # binds the chosen overload's slot for the runtime call
         tc.applyArgConversions(lastCandInfo.typ, e.callArgs)
         e.callUser = true
         e.typ = userT
         return e.typ
+      if hasNamed:
+        let only = tc.collectProcCandidates(fnName)
+        if only.len == 1 and fnName notin tc.genericProcs:
+          # a single candidate: report the precise reason (unknown / duplicate / missing argument, type mismatch)
+          let oargs = tc.arrangeNamedArgs(only[0].typ.procParams, e.callArgs, e.callNamed, e.line, "'" & fnName & "'")
+          tc.checkProcCallSig(only[0].typ, oargs, e.line, "'" & fnName & "'")
+        cfail("TypeError", "No proc '" & fnName & "' accepts these arguments (named arguments are only " &
+              "supported for user-defined procs; check the parameter names and types)", e.line, tc.curFile)
       if fnName == "newException":
         ensureExcTypes(tc)
         if e.callArgs.len != 2 or e.callArgs[0].kind != ekIdent or
@@ -1194,6 +1313,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let fnT = tc.checkExpr(e.callTarget)
     if fnT.kind != tkProc:
       cfail("TypeError", "Cannot call non-proc value of type '" & $fnT & "'", e.line, tc.curFile)
+    if hasNamed:
+      e.callArgs = tc.arrangeNamedArgs(fnT.procParams, e.callArgs, e.callNamed, e.line, "proc")
+      e.callNamed = @[]
     tc.checkProcCallSig(fnT, e.callArgs, e.line, "proc")
     if tc.curIsFunc and not fnT.procIsPure:
       cfail("TypeError", "a 'func' can only call other funcs (this call may have side effects)", e.line, tc.curFile)

@@ -1,0 +1,20 @@
+var names: HashSet[string] = toHashSet(@["b", "a"])
+names.incl("c")
+echo names
+var nums: set[int]
+echo nums
+nums.incl(10)
+echo nums
+let lit = {1, 2, 3}
+echo lit
+echo 2 in lit
+echo 9 notin lit
+let e = initHashSet[int]()
+echo e
+echo e.len
+var seen = initHashSet[string]()
+seen.incl("x")
+echo seen
+let pts = {(1, 2), (3, 4)}
+echo (3, 4) in pts
+echo (4, 3) in pts

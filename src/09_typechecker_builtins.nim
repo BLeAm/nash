@@ -330,7 +330,8 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if t1.kind == tkRegex and sameType(t0, tStr): return (true, tBool)
     if sameType(t0, tStr) and sameType(t1, tStr): return (true, tBool)
     if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tBool)
-    cfail("TypeError", "'contains' requires (string, string) or (seq[T], T)", line, tc.curFile)
+    if t0.kind == tkTable and t0.tabIsSet and sameType(t0.tabKey, t1): return (true, tBool)
+    cfail("TypeError", "'contains' requires (string, string), (seq[T], T) or (HashSet[T], T)", line, tc.curFile)
   of "count":
     reqCount(2, 2)
     let t0 = argT(0); let t1 = argT(1)
@@ -343,6 +344,10 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     reqCount(2, 2)
     let t0 = argT(0); let t1 = argT(1)
     if t0.kind == tkJson and sameType(t1, tJson): return (true, tVoid)
+    if t0.kind == tkTable and t0.tabIsSet and sameType(t0.tabKey, t1):
+      if not tc.isMutableLVal(args[0]):
+        cfail("TypeError", "Cannot call 'add' on immutable set; declare with 'var'", line, tc.curFile)
+      return (true, tVoid)
     if not tc.isMutableLVal(args[0]):
       cfail("TypeError", "Cannot call 'add' on immutable seq; declare with 'var'", line, tc.curFile)
     if t0.kind != tkSeq or not sameType(t0.seqElem, t1):
@@ -351,8 +356,9 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
   of "pop":
     reqCount(1, 1)
     let t0 = argT(0)
+    if t0.kind == tkTable and t0.tabIsSet and tc.isMutableLVal(args[0]): return (true, t0.tabKey)
     if not tc.isMutableLVal(args[0]) or t0.kind != tkSeq:
-      cfail("TypeError", "'pop' requires mutable seq[T]", line, tc.curFile)
+      cfail("TypeError", "'pop' requires mutable seq[T] or HashSet[T]", line, tc.curFile)
     return (true, t0.seqElem)
   of "delete":
     reqCount(2, 2)
@@ -381,31 +387,36 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
   of "map":
     reqCount(2, 2)
     let t0 = argT(0); let fn = argT(1)
-    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
-       not sameType(t0.seqElem, fn.procParams[0].typ):
-      cfail("TypeError", "'map' requires (seq[T], proc(x: T): R)", line, tc.curFile)
+    if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(elemOf(t0), fn.procParams[0].typ):
+      cfail("TypeError", "'map' requires (seq[T], proc(x: T): R) or (HashSet[T], proc(x: T): R)", line, tc.curFile)
+    if t0.kind == tkTable:
+      if not setElemOk(fn.procRet):
+        cfail("TypeError", "'map' on a set must return int, string, bool, enum, float or tuple, got '" & $fn.procRet & "'",
+              line, tc.curFile)
+      return (true, newSetType(fn.procRet))
     return (true, NType(kind: tkSeq, seqElem: fn.procRet))
   of "filter":
     reqCount(2, 2)
     let t0 = argT(0); let fn = argT(1)
-    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
-       not sameType(t0.seqElem, fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
-      cfail("TypeError", "'filter' requires (seq[T], proc(x: T): bool)", line, tc.curFile)
+    if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(elemOf(t0), fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
+      cfail("TypeError", "'filter' requires (seq[T], proc(x: T): bool) or (HashSet[T], proc(x: T): bool)", line, tc.curFile)
     return (true, t0)
   of "any", "all":
     reqCount(2, 2)
     let t0 = argT(0); let fn = argT(1)
-    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 1 or
-       not sameType(t0.seqElem, fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
-      cfail("TypeError", "'" & name & "' requires (seq[T], proc(x: T): bool)", line, tc.curFile)
+    if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
+       not sameType(elemOf(t0), fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
+      cfail("TypeError", "'" & name & "' requires (seq[T], proc(x: T): bool) or (HashSet[T], proc(x: T): bool)", line, tc.curFile)
     return (true, tBool)
   of "foldl":
     reqCount(3, 3)
     let t0 = argT(0); let initT = argT(1); let fn = argT(2)
-    if t0.kind != tkSeq or fn.kind != tkProc or fn.procParams.len != 2 or
-       not sameType(fn.procParams[0].typ, initT) or not sameType(fn.procParams[1].typ, t0.seqElem) or
+    if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 2 or
+       not sameType(fn.procParams[0].typ, initT) or not sameType(fn.procParams[1].typ, elemOf(t0)) or
        not sameType(fn.procRet, initT):
-      cfail("TypeError", "'foldl' requires (seq[T], init: R, proc(acc: R, x: T): R)", line, tc.curFile)
+      cfail("TypeError", "'foldl' requires (seq[T] or HashSet[T], init: R, proc(acc: R, x: T): R)", line, tc.curFile)
     return (true, initT)
   # Table & JsonNode operations
   of "hasKey":
@@ -456,7 +467,8 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     let t0 = argT(0)
     if t0.kind == tkSeq: return (true, t0)
     if t0.kind == tkStr: return (true, NType(kind: tkSeq, seqElem: tStr))
-    cfail("TypeError", "'items' requires seq[T] or string", line, tc.curFile)
+    if t0.kind == tkTable and t0.tabIsSet: return (true, NType(kind: tkSeq, seqElem: t0.tabKey))
+    cfail("TypeError", "'items' requires seq[T], string or HashSet[T]", line, tc.curFile)
   of "pairs":
     reqCount(1, 1)
     let t0 = argT(0)
@@ -477,6 +489,41 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if t0.kind == tkStr:
       return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", tInt), ("", tStr)])))
     cfail("TypeError", "'enumerate' requires seq[T] or string", line, tc.curFile)
+  # Sets (HashSet[T] / set[T]): a Table whose tabIsSet flag is true
+  of "incl", "excl", "containsOrIncl", "missingOrExcl":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind != tkTable or not t0.tabIsSet or not sameType(t0.tabKey, t1):
+      cfail("TypeError", "'" & name & "' requires (var HashSet[T], T)", line, tc.curFile)
+    if not tc.isMutableLVal(args[0]):
+      cfail("TypeError", "'" & name & "' requires a mutable (var) set", line, tc.curFile)
+    return (true, (if name == "incl" or name == "excl": tVoid else: tBool))
+  of "toHashSet", "toOrderedSet":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkSeq or not setElemOk(t0.seqElem):
+      cfail("TypeError", "'" & name & "' requires seq[T] with T: int, string, bool, enum, float or tuple",
+            line, tc.curFile)
+    return (true, newSetType(t0.seqElem))
+  of "union", "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    if t0.kind != tkTable or not t0.tabIsSet or not sameType(t0, t1):
+      cfail("TypeError", "'" & name & "' requires two sets of the same type, got (" & $t0 & ", " & $t1 & ")",
+            line, tc.curFile)
+    return (true, (if name in ["disjoint", "isSubset", "isStrictSubset"]: tBool else: t0))
+  of "card":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkTable or not t0.tabIsSet:
+      cfail("TypeError", "'card' requires a HashSet[T], got '" & $t0 & "'", line, tc.curFile)
+    return (true, tInt)
+  of "toSeq":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not isSeqLike(t0):
+      cfail("TypeError", "'toSeq' requires a HashSet[T] or seq[T], got '" & $t0 & "'", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: elemOf(t0)))
   else:
     return (false, nil)
 

@@ -1,0 +1,8 @@
+proc greet(name: string, greeting: string = "Hello", punct: string = "!"): string =
+  return greeting & ", " & name & punct
+
+echo greet("Ann")
+echo greet("Bob", punct = "?")
+echo greet(name = "Cy", greeting = "Hi")
+echo greet(punct = ".", name = "Di")
+echo greet("Ed", "Yo", punct = "...")

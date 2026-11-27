@@ -1,0 +1,17 @@
+var s = toHashSet(@[3, 1, 2, 3, 1])
+echo s
+echo s.len
+echo 2 in s
+echo 5 in s
+s.incl(5)
+s.incl(1)
+s.excl(3)
+echo s
+echo s.len
+echo card(s)
+echo contains(s, 5)
+echo s.containsOrIncl(7)
+echo s.containsOrIncl(7)
+echo s.missingOrExcl(100)
+echo s.missingOrExcl(1)
+echo s

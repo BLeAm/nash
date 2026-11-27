@@ -1,0 +1,21 @@
+var s = toHashSet(@[1, 2, 3, 4])
+s.add(5)
+s.add(2)
+echo s
+echo toSeq(s)
+let sq = s.map((x: int) => x * x)
+echo sq
+echo s.filter((x: int) => x mod 2 == 0)
+echo s.any((x: int) => x > 4)
+echo s.all((x: int) => x > 1)
+echo s.foldl(0, (acc: int, x: int) => acc + x)
+echo s.pop()
+echo s
+let names = s.map((x: int) => $x)
+echo names
+s.del(1)
+echo s
+var copy = toSeq(s)
+copy.add(99)
+echo s
+echo copy

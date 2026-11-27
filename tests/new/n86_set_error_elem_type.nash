@@ -1,0 +1,3 @@
+# expect-error: 'incl' requires (var HashSet[T], T)
+var s = toHashSet(@[1, 2])
+s.incl("a")

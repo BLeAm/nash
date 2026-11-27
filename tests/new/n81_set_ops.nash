@@ -1,0 +1,18 @@
+let a = toHashSet(@[1, 2, 3, 4])
+let b = toHashSet(@[3, 4, 5])
+echo a + b
+echo a * b
+echo a - b
+echo b - a
+echo symmetricDifference(a, b)
+echo union(a, b) == a + b
+echo disjoint(a, b)
+echo disjoint(a, toHashSet(@[9]))
+echo toHashSet(@[3, 4]) <= a
+echo toHashSet(@[3, 4]) < b
+echo a < a
+echo a <= a
+echo a >= toHashSet(@[1])
+echo a > a
+echo a == toHashSet(@[4, 3, 2, 1])
+echo a != b

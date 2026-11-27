@@ -1,0 +1,5 @@
+# expect-error: Missing argument 'a'
+proc f(a: int, b: int = 1): int =
+  return a + b
+
+echo f(b = 5)
