@@ -1,5 +1,7 @@
 # Nash — Architecture & Collaboration Guide
 
+**Revision 3** (2026-11-26). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board. If you were given an older revision, ask the maintainer for the latest.
+
 > Audience: the human maintainer and AI chat assistants (Claude, Gemini) working on Nash.
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
@@ -116,6 +118,7 @@ run_tests.py                  # test runner
 tools/patch_engine.py         # shared patch engine (all patch scripts use it)
 tools/patch_template.py       # template for a patch script
 tools/pack.py                 # packs source files into one pasteable file (with commit hash header)
+tools/check_sync.py           # checks lexer keywords vs nashKeywordList, builtins vs BuiltinDocs, duplicate labels
 ARCHITECTURE.md               # this file
 ```
 
@@ -291,8 +294,14 @@ runs, the iterator's own context is popped, so a `yield` inside it belongs to th
 ## 9. Builtins and docs
 
 A builtin lives in three places: type rule in **09** (`checkBuiltinCall`: `reqCount`, `argT`), runtime in **13**
-(`evalBuiltin`: `of "name":`), and a row in **`BuiltinDocs`** (16, a fixed-size array — its declared size
-must equal the number of rows). Duplicate `case` labels are a compile error; grep before adding a name.
+(`evalBuiltin`: `of "name":`), and a row in **`BuiltinDocs`** (16; its size is inferred, so adding a row needs no
+count). Every builtin typed in 09 must have a row — `python3 tools/check_sync.py` verifies this and reports
+duplicate `case` labels (a compile error) by name.
+
+**Exported lists for the REPL (single source of truth, do not hard-code copies):** `nashKeywords()`,
+`nashWordOperators()`, `nashContextualWords()`, `nashTypeNames()` (06) and `nashBuiltinNames()`,
+`nashBuiltinParams(name)` (16; parameter names parsed from the `sig` text). When you add a keyword to the
+`case word` of `tokenize`, add it to `nashKeywordList` in the same change (check_sync enforces it).
 Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd"` = `shExec`
 (tuple `(output, code)`). `$(expr)` is Nim's string conversion, **not** a shell call.
 
@@ -310,7 +319,7 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
    `checkStmtInner`.
 6. Legacy behaviours kept for compatibility: `except e:` binds a string; `raise "msg"`; for-loops over a Table
    with one variable yield keys; `+=` etc. only builtin for int/float/string/seq/JSON unless a user type is involved.
-7. `BuiltinDocs` size and builtin case labels must stay consistent (see section 9).
+7. Builtin case labels, `BuiltinDocs` rows and `nashKeywordList` must stay consistent (`tools/check_sync.py`, section 9).
 8. Instances of generic procs are defined as global procs with the **same name** as the template; overload
    resolution relies on `sigKey` to avoid duplicates.
 9. Loop-destructuring creates hidden variables named `_for_tN`; instantiated generic types appear in
@@ -323,8 +332,8 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
 ## 11. Recipes
 
 **Add a builtin function:** (1) typing branch in 09 (`of "name":`), (2) runtime branch in 13, (3) row in
-`BuiltinDocs` (16) and bump the array size, (4) a test in `tests/new`, (5) update `interfaces.txt` if a proc was
-added.
+`BuiltinDocs` (16, the `sig` text must start with `name(` and list the parameter names), (4) a test in
+`tests/new`, (5) run `python3 tools/check_sync.py`, (6) update `interfaces.txt` if a proc was added.
 
 **Add syntax:** lexer token or contextual `lexeme` check (06) → parser (07) → AST field (04) → typechecker
 (10/11) → VM (14/15) → highlighter/completion keyword lists (17/19) → tests → this document.
@@ -372,9 +381,10 @@ reviewed in detail by the language-side maintainer. Contracts between the REPL a
   (`let saved = tc[]` … `tc[] = saved`; tables, seqs and scalar fields are copied by value, refs are shared)
   and additionally copy the two tables of the global `TypeScope` (`syms`, `overloads`), because scopes are
   `ref` objects that are mutated in place. Same idea for the VM fields the REPL needs to roll back.
-* Keyword/operator lists in 17 and 19 do not yet know: `iterator`, `yield`, `func`, `converter`, `xor`, `shl`,
-  `shr`, `ashr`, the `of` operator, custom operators, backtick names, and the new builtins
-  (`pairs`, `enumerate`, `countup`, `countdown`, `items`, `newException`, `getCurrentException*`).
+* Keyword/builtin lists: 17 and 19 still keep their own copies. Replace them with the exported lists
+  (`nashKeywords()`, `nashWordOperators()`, `nashContextualWords()`, `nashTypeNames()`, `nashBuiltinNames()`,
+  `nashBuiltinParams(name)` — section 9). The old copies lack: `iterator`, `yield`, `func`, `converter`,
+  `xor`, `shl`, `shr`, `ashr`, the `of` operator, custom operators and backtick names.
 * Completion for exception/generic types should skip hidden names (`_for_tN`) and probably mangled
   instances (`Box[int]`).
 * Wishlist for this side: Tab shows the candidate list (IPython-like; the earlier attempt pushed the prompt
@@ -390,6 +400,11 @@ reviewed in detail by the language-side maintainer. Contracts between the REPL a
 * Each assistant works in its own chat (Gemini possibly inside a project/notebook with fixed sources).
   **Assistants never see each other's chats**; this document, the code, and the hand-off notes are the only
   shared memory.
+* **One task = one fresh chat is the recommended pattern.** A new chat that is given this document, a
+  `tools/pack.py` file and a task brief must be able to do the task without any earlier conversation. (Verified
+  in practice: a fresh Gemini chat completed the `TcSnapshot` fix and the Tab-completion menu from the code and
+  revision 1 of this document alone.) If a task cannot be done that way, the document is missing something —
+  fix the document.
 * The maintainer is the integrator: applies patches, builds, runs tests, resolves conflicts, merges, tags.
 * Git branches: **`master`** receives Claude's work and everything that has been merged; **`dev-Gemini`**
   receives Gemini's work. (Optionally Claude's patches can also go to a short-lived `dev-Claude` branch that is
@@ -417,7 +432,7 @@ parser (06/07) and of the highlighter/completion (17/19), `interfaces.txt`, this
 1. **Sync before a Gemini task:** `git checkout dev-Gemini && git merge master`; build; run all tests (must be
    green). Doing this for *every* task keeps conflicts small — never let `dev-Gemini` drift for long.
 2. **Work:** apply the assistant's patch (`python3 tools/patch_<name>.py --dry-run`, then for real), build, run
-   tests, fix, commit. Commit to `master`/`dev-*` only when the test run is green (use a scratch branch or
+   tests and `python3 tools/check_sync.py`, fix, commit. Commit to `master`/`dev-*` only when the test run is green (use a scratch branch or
    `git restore .` to discard a bad attempt).
 3. **Merge back:** after 1–2 finished topics: `git checkout master && git merge --no-ff dev-Gemini`; build;
    run all tests. If red: fix on `master`, or undo with `git reset --hard ORIG_HEAD` (before pushing).
@@ -467,7 +482,8 @@ Before handing over, verify by reading the provided sources, and say so in the n
 1. Every proc, field, enum member and type you use appears in the sources you were given (quote the file).
 2. Definition order: file order in 3 / forward declarations; no use-before-define.
 3. No new `case` on an enum without an `else` unless every member is handled; no new enum members (R9).
-4. No duplicate `of "name":` labels (grep the whole file); `BuiltinDocs` array size matches its rows.
+4. No duplicate `of "name":` labels (grep the whole file); a new builtin has its `BuiltinDocs` row and the
+   maintainer is asked to run `python3 tools/check_sync.py`.
 5. Indentation of Nim code in the patch matches the surrounding code; string anchors are copied verbatim.
 6. Each new behaviour has a test with a **hand-computed** expected output; error tests quote text that
    appears in the message you wrote.
@@ -513,8 +529,10 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 
 | Task | Assistant | Branch | Hotspots touched | State |
 |---|---|---|---|---|
-| _(example)_ untyped lambdas | Claude | master | 09, 10 | in progress |
-| _(example)_ TcSnapshot as whole-object copy | Gemini | dev-Gemini | 21 | in progress |
+| `claude-export-lists` (nashKeywords/nashBuiltinNames/nashBuiltinParams, 35 missing BuiltinDocs rows, check_sync) | Claude | master | 06, 16 | delivered, **not yet applied** |
+| `TcSnapshot` whole-object copy + Tab candidate menu | Gemini (fresh chat) | dev-Gemini | 21, 19, 20 (+?) | done by Gemini, committed, **needs review + merge** |
+| Use the exported lists in highlight/completion (replace the copies in 17/19) | Gemini | dev-Gemini | 17, 19 | waits for `claude-export-lists` |
+| Untyped lambdas, named arguments | Claude | master | 07, 09, 10, 13 | waits until the above is merged and green |
 
 ## 15. Known limitations / roadmap
 

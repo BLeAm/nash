@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""
+Consistency checks that the compiler cannot do. Run from the repository root:  python3 tools/check_sync.py
+
+  1. lexer keywords   : the words handled by `case word` in src/06_lexer.nim == nashKeywordList
+  2. builtin docs     : every builtin typed in src/09_typechecker_builtins.nim (checkBuiltinCall) has a row in
+                        BuiltinDocs (src/16_runner_docs.nim), and every row's `sig` starts with `name(`
+  3. row syntax      : every BuiltinDoc row is one well-formed line with properly escaped quotes
+  4. duplicate labels : no `of "name":` label appears twice inside checkBuiltinCall / evalBuiltin
+                        (the Nim compiler also rejects it, but this names the culprit)
+Exit code 0 = everything in sync.
+"""
+import re
+import sys
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def labels(text, indent=None):
+    """String labels of `of "a", "b":` lines. With `indent`, only lines indented by exactly that many
+    spaces count: this selects the labels of the main `case name` and skips nested `case` statements."""
+    lead = r"\s*" if indent is None else " {%d}" % indent
+    pat = r"^" + lead + r'of ((?:"[^"]+"(?:,\s*)?)+):'
+    out = []
+    for m in re.finditer(pat, text, re.M):
+        out += re.findall(r'"([^"]+)"', m.group(1))
+    return out
+
+
+def main():
+    problems = []
+    lexer = read("src/06_lexer.nim")
+    m = re.search(r"let k = case word\n(.*?)\n\s*else: tokIdent", lexer, re.S)
+    if not m:
+        sys.exit("cannot find `case word` in src/06_lexer.nim")
+    lex_words = set(labels(m.group(1)))
+    m2 = re.search(r"const nashKeywordList = \[(.*?)\]", lexer, re.S)
+    if not m2:
+        problems.append("nashKeywordList not found in src/06_lexer.nim")
+    else:
+        listed = set(re.findall(r'"([^"]+)"', m2.group(1)))
+        for w in sorted(lex_words - listed):
+            problems.append("keyword '%s' is lexed but missing from nashKeywordList" % w)
+        for w in sorted(listed - lex_words):
+            problems.append("nashKeywordList has '%s' which the lexer does not treat as a keyword" % w)
+
+    tc = read("src/09_typechecker_builtins.nim")
+    start = tc.find("proc checkBuiltinCall")
+    names09 = labels(tc[start:], 2) if start >= 0 else []
+    docs = read("src/16_runner_docs.nim")
+    doc_rows = re.findall(r'BuiltinDoc\(name: "([^"]+)", sig: "((?:[^"\\]|\\.)*)"', docs)
+    doc_names = {n for n, _ in doc_rows}
+    for n in sorted(set(names09) - doc_names):
+        problems.append("builtin '%s' (typed in 09) has no row in BuiltinDocs (16)" % n)
+    for n, sig in doc_rows:
+        if not sig.startswith(n + "("):
+            problems.append("BuiltinDocs row '%s': sig %r does not start with '%s('" % (n, sig, n))
+    row_pat = re.compile(r'^\s*BuiltinDoc\(name: "[^"]*", sig: "(?:[^"\\]|\\.)*", category: "[^"]*", '
+                         r'desc: "(?:[^"\\]|\\.)*"\),?\s*$')
+    for i, line in enumerate(docs.splitlines(), 1):
+        if "BuiltinDoc(name:" in line and not row_pat.match(line):
+            problems.append("src/16_runner_docs.nim:%d: BuiltinDoc row is not a well-formed one-line literal "
+                            "(unescaped quote?): %s" % (i, line.strip()[:90]))
+    seen = set()
+    for n in names09:
+        if n in seen:
+            problems.append("duplicate label '%s' in checkBuiltinCall (09)" % n)
+        seen.add(n)
+    vm = read("src/13_vm_builtins.nim")
+    vstart = vm.find("proc evalBuiltin")
+    seen = set()
+    for n in labels(vm[vstart:], 4) if vstart >= 0 else []:
+        if n in seen:
+            problems.append("duplicate label '%s' in evalBuiltin (13)" % n)
+        seen.add(n)
+
+    if problems:
+        print("OUT OF SYNC:")
+        for p in problems:
+            print("  -", p)
+        sys.exit(1)
+    print("in sync: %d lexer words, %d builtins typed, %d documented rows" % (len(lex_words), len(set(names09)), len(doc_rows)))
+
+
+if __name__ == "__main__":
+    main()
