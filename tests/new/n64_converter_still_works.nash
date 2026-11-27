@@ -1,0 +1,4 @@
+converter toStr(x: int): string = $x
+proc s(a: string) =
+  echo a
+s(5)

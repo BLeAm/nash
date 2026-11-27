@@ -5,3 +5,8 @@ r4
 r5
 r6
 claude-export-lists
+claude-proc-typecheck-fixes
+claude-tail-recursion-semicolon
+claude-docs-rev4
+claude-docs-rev5
+claude-docs-rev6

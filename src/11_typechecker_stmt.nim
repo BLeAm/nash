@@ -467,12 +467,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     let (isG, pSlot) = tc.declareProcSym(s.procName, fnT)
     s.procIsGlobal = isG
     s.procSlot = pSlot
-    if s.procIsConv:
-      var keptConvs: seq[tuple[name: string, info: SymInfo]]
-      for cv in tc.convs:
-        if not (cv.name == s.procName and sigKey(cv.info.typ) == sigKey(fnT)): keptConvs.add(cv)
-      keptConvs.add((s.procName, tc.scope.syms[s.procName]))
-      tc.convs = keptConvs
+    # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
+    # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
+    let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())
 
     let savedScope = tc.scope
     let savedRet = tc.curRet
@@ -503,8 +500,16 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         if tc.coerceTo(s.procBody[i].exprStmt, exprT, retT):
           s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
           continue
+        # NOTE(design): a void last expression is fine (`result` was assigned earlier); any other type must fit.
+        if not exprT.isNil and exprT.kind notin {tkVoid, tkNil}:
+          cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $exprT,
+                s.procBody[i].line, tc.curFile)
       tc.checkStmt(s.procBody[i])
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter:
+        let badTail = tailMismatch(s.procBody[i], retT)
+        if not badTail.isNil:
+          cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $badTail,
+                s.procBody[i].line, tc.curFile)
         convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp
@@ -516,6 +521,12 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     tc.curIsFunc = savedFunc
     tc.curProcId = savedProcId
     tc.curLocalCount = savedLocalCount
+    if s.procIsConv:
+      var keptConvs: seq[tuple[name: string, info: SymInfo]]
+      for cv in tc.convs:
+        if not (cv.name == s.procName and sigKey(cv.info.typ) == sigKey(fnT)): keptConvs.add(cv)
+      keptConvs.add((s.procName, convInfo))
+      tc.convs = keptConvs
 
   of skReturn:
     if s.retIsYield and not tc.curIsIter:

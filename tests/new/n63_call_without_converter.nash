@@ -1,0 +1,4 @@
+# expect-error: expects string
+proc s(a: string) =
+  echo a
+s(1)

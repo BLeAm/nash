@@ -1,0 +1,3 @@
+# expect-error: Return type mismatch
+converter c(x: int): string = 5
+echo 1

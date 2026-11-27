@@ -510,6 +510,45 @@ proc convertTailValue(stmts: var seq[Stmt], retT: NType) =
   if stmts.len > 0 and tailValueKind(stmts[^1], retT) == 1:
     applyTailReturn(stmts)
 
+# Read-only. The type of the first value-producing tail leaf (inside a complete if / exhaustive case / try)
+# that does not match `retT`, or nil. Mirrors the shape rules of tailValueKind; void/nil leaves are ignored.
+proc tailMismatch(st: Stmt, retT: NType): NType
+proc tailMismatchSeq(stmts: seq[Stmt], retT: NType): NType =
+  if stmts.len == 0: return nil
+  tailMismatch(stmts[^1], retT)
+
+proc tailMismatch(st: Stmt, retT: NType): NType =
+  case st.kind
+  of skExpr:
+    let t = st.exprStmt.typ
+    if t.isNil or t.kind in {tkVoid, tkNil} or sameType(retT, t): return nil
+    return t
+  of skIf:
+    if st.ifElse.len == 0: return nil
+    for br in st.ifBranches:
+      let r = tailMismatchSeq(br.body, retT)
+      if not r.isNil: return r
+    return tailMismatchSeq(st.ifElse, retT)
+  of skCase:
+    let ct = st.caseExpr.typ
+    if not (st.caseElse.len > 0 or (not ct.isNil and ct.kind == tkEnum)): return nil
+    for br in st.caseBranches:
+      let r = tailMismatchSeq(br.body, retT)
+      if not r.isNil: return r
+    return tailMismatchSeq(st.caseElse, retT)
+  of skTry:
+    var r = tailMismatchSeq(st.tryBody, retT)
+    if not r.isNil: return r
+    if st.hasExcept:
+      r = tailMismatchSeq(st.exceptBody, retT)
+      if not r.isNil: return r
+    for br in st.excMore:
+      r = tailMismatchSeq(br.body, retT)
+      if not r.isNil: return r
+    return nil
+  else:
+    return nil
+
 # ---- exceptions: built-in hierarchy (child, parent); parents are listed before children ----
 const builtinExcDefs = [
   ("CatchableError", "Exception"), ("Defect", "Exception"),
