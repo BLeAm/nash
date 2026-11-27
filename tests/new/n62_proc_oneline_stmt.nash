@@ -1,0 +1,4 @@
+proc s(a: string) = echo a
+proc t(a: int) = echo a + 1
+s("hi")
+t(2)

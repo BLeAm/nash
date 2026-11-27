@@ -326,7 +326,7 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
    `tc.types` as `Name[args]`; exception types (`Exception`, `ValueError`, …) are registered in `tc.types`
    on the first `checkStmt`. Tools that list symbols/types (completion, `:whos`, `:types`) should hide or
    present these deliberately.
-
+10. A converter is registered in tc.convs only after its own body has been checked; otherwise coerceTo can wrap the body into a call of the converter itself (infinite recursion at run time).
 ---
 
 ## 11. Recipes

@@ -195,6 +195,10 @@ type
     tokAnd, tokOr, tokNot, tokDiv, tokMod,
     tokOp, tokAssign, tokArrow, tokColon, tokComma, tokDot, tokCaret, tokAt, tokDollar,
     tokLParen, tokRParen, tokLBracket, tokRBracket, tokLBrace, tokRBrace
+proc nashKeywords(): seq[string] =
+proc nashWordOperators(): seq[string] =
+proc nashContextualWords(): seq[string] =
+proc nashTypeNames(): seq[string] =
 proc isCustomOpRun(run: string): bool =
 proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
 proc readRawStr(src: string, i: var int, line: int, file = ""): string =
@@ -398,6 +402,8 @@ type
     sig: string
     category: string
     desc: string
+proc nashBuiltinNames(): seq[string] =
+proc nashBuiltinParams(name: string): seq[string] =
 proc reportError(ex: ref Exception) =
 proc execTop(vm: VM, stmts: seq[Stmt]) =
 proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
@@ -457,6 +463,7 @@ type
     exprBlockStack: seq[tuple[loopBase: int, labelBase: int]]
     fnStack: seq[tuple[procId: int, usesUp: bool]]
     globalSyms: Table[string, SymInfo]
+    globalOverloads: Table[string, seq[SymInfo]] # CONTRACT(TcSnapshot->TypeScope): must mirror TypeScope's overloads table
     types: Table[string, NType]
     nextGlobalSlot: int
     nextProcId: int
@@ -464,6 +471,17 @@ type
     curLocalCount: int
     loopDepth: int
     curRet: NType
+    curIsIter: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    curIsFunc: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    genericTypes: Table[string, Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    genericProcs: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    pendingInst: seq[Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    stmtDepth: int # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    explicitName: string # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    explicitTypeArgs: seq[NType] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    convs: seq[tuple[name: string, info: SymInfo]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    iterCallOk: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    iterCallSeen: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     curFile: string
     dirStack: seq[string]
     loadedModules: Table[string, bool]

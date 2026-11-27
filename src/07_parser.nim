@@ -822,9 +822,7 @@ proc parseStmt(p: var Parser): Stmt =
     if p.cur.kind == tokNewline:
       body = p.parseBlock()
     else:
-      let e = p.parseExpr()
-      discard p.match(tokNewline)
-      body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
+      body = @[p.parseStmt()]      # parseStmt consumes the line end itself (same as parseBlock's one-line form)
     var genId = 0
     if gNames.len > 0:
       genId = genericSources.len
