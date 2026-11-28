@@ -366,6 +366,19 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if not tc.isMutableLVal(args[0]) or t0.kind != tkSeq or not sameType(t1, tInt):
       cfail("TypeError", "'delete' requires (var seq[T], int)", line, tc.curFile)
     return (true, tVoid)
+  of "insert":
+    reqCount(2, 3)
+    let t0 = argT(0); let t1 = argT(1)
+    if not tc.isMutableLVal(args[0]):
+      cfail("TypeError", "Cannot call 'insert' on immutable " & (if t0.kind == tkStr: "string" else: "seq") &
+            "; declare with 'var'", line, tc.curFile)
+    let insertOnStr = t0.kind == tkStr and sameType(t1, tStr)
+    if not insertOnStr and (t0.kind != tkSeq or not sameType(t0.seqElem, t1)):
+      cfail("TypeError", "'insert' expects (seq[T], T[, int]) or (string, string[, int]), got (" & $t0 & ", " & $t1 & ")",
+            line, tc.curFile)
+    if args.len == 3 and not sameType(argT(2), tInt):
+      cfail("TypeError", "'insert' index must be int", line, tc.curFile)
+    return (true, tVoid)
   of "deduplicate", "reversed":
     reqCount(1, 1)
     let t0 = argT(0)

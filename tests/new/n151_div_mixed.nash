@@ -1,0 +1,6 @@
+var n = 4
+var f = 10.0
+echo f / n
+echo n / f
+echo n / 8
+echo f / 4

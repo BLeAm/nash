@@ -245,7 +245,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       elif not tc.coerceTo(s.asgnVal, rt, lt):
         cfail("TypeError", "Cannot assign '" & $rt & "' to '" & $lt & "'", s.line, tc.curFile)
     of "+=", "-=", "*=":
-      if lt.kind notin {tkInt, tkFloat} or not sameType(lt, rt):
+      if lt.kind == tkFloat and rt.kind == tkInt and intLitToFloat(s.asgnVal): discard
+      elif lt.kind notin {tkInt, tkFloat} or not sameType(lt, rt):
         cfail("TypeError", "'" & s.asgnOp & "' requires matching int or float", s.line, tc.curFile)
     of "&=":
       if sameType(lt, tStr) and sameType(rt, tStr): discard

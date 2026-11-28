@@ -1,0 +1,13 @@
+var s = "held"
+s.insert("llo wor", 2)
+echo s
+s.insert(">")
+echo s
+insert(s, "!", s.len)
+echo s
+s.insert(item = "[", i = 1)
+echo s
+try:
+  s.insert("x", 99)
+except IndexDefect:
+  echo "out of range"

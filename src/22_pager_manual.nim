@@ -118,8 +118,10 @@ re"^\d+$"                                     # Regex (flags: i m s x)
   contains a double quote. There is no char type: 'a' is the string "a".
   Integers: `div`/`mod` are integer
   division; `/` on numbers is float division and on two strings joins
-  paths ("a" / "b" is "a/b"). int and float never mix implicitly: use
-  float(x) or int(x).
+  paths ("a" / "b" is "a/b"). int and float do not mix implicitly (use
+  float(x) or int(x)), except that an int literal converts where a float
+  is expected: 100 / 2 / 2, x * 2, 3 < 3.5, t += 1. `/` also accepts
+  any mix of int and float variables (the result is a float).
 
 ## 4. VARIABLES AND TYPES
 ```
@@ -204,7 +206,8 @@ proc first[T](xs: seq[T]): T = xs[0]          # generic proc
   Overloading by parameter types; the best match wins, a tie is an error.
   User procs shadow builtins of the same name when their types fit.
   Calls: f(a, b)   x.f(a) (UFCS)   foo a, b (command call at the start of
-  a statement or after = var let return discard).
+  a statement or after = var let return discard). The callee may be any
+  method chain: "a.bak".endsWith ".bak", names().filter (e) => e.len > 2.
   Named arguments (procs, builtins, object construction):
 ```
 add2(1, b = 5)        "a,b".split(sep = ",")      xs.add(item = 3)
@@ -246,10 +249,10 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   difference symmetricDifference disjoint isSubset isStrictSubset toSeq;
   elements are int, string, bool, enum, float or tuple. Variant objects
   use `case kind: T` with `of` branches inside the object. `{}` is an empty
-  Table; an empty set is initHashSet[int](). seq: add pop delete
+  Table; an empty set is initHashSet[int](). seq: add insert pop delete
   reversed deduplicate concat find contains count map
   filter, any, all, foldl, zip, join, len. Strings: strip split join replace
-  startsWith endsWith find contains count repeat toLower toUpper ...
+  startsWith endsWith find contains count repeat toLower toUpper insert ...
   (see section 10 for every signature).
 
 ## 8. ERRORS AND EXCEPTIONS

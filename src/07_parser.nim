@@ -167,6 +167,19 @@ proc parseTypeNode(p: var Parser): TypeNode =
     return TypeNode(line: ln, kind: tnNamed, tnName: name, tnArgs: targs)
   TypeNode(line: ln, kind: tnNamed, tnName: name)
 
+# The '(' at token index `j` follows whitespace and its matching ')' is followed by '=>' (the head of `(x) => ...`).
+# CONTRACT(06->07): relies on Token.spBefore. Used by command-call syntax and by the postfix loop of parsePrimary,
+# which must not take such a '(' for the arguments of a call.
+proc parenIsLambdaHead(p: Parser, j: int): bool =
+  if j >= p.toks.len or p.toks[j].kind != tokLParen or not p.toks[j].spBefore: return false
+  var depth = 1
+  var k = j + 1
+  while k < p.toks.len and depth > 0:
+    if p.toks[k].kind == tokLParen: inc depth
+    elif p.toks[k].kind == tokRParen: dec depth
+    inc k
+  result = k < p.toks.len and p.toks[k].kind == tokArrow
+
 proc parsePrimary(p: var Parser): Expr =
   let ln = p.cur.line
   case p.cur.kind
@@ -369,7 +382,7 @@ proc parsePrimary(p: var Parser): Expr =
       else:
         discard p.expect(tokRBracket)
         result = Expr(line: bln, kind: ekIndex, idxTarget: result, idxExpr: first, idxFromBack: startBack)
-    elif p.cur.kind == tokLParen and p.cur.line == p.prevLine:
+    elif p.cur.kind == tokLParen and p.cur.line == p.prevLine and not p.parenIsLambdaHead(p.pos):
       let cln = p.advance().line
       var args: seq[Expr]
       var named: seq[tuple[name: string, val: Expr]]
@@ -454,23 +467,15 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr =
 # larger expression. Rule: a dotted name, WHITESPACE, then a token of the same line that can only start an argument.
 # `foo (x)` is an ordinary call already; `foo -x` / `foo +x` stay binary operators (write `foo(-x)`).
 # CONTRACT(06->07): relies on Token.spBefore, set by tokenize.
-proc isCommandCallStart(p: Parser): bool =
-  if p.cur.kind != tokIdent: return false
-  var j = p.pos + 1
-  while j + 1 < p.toks.len and p.toks[j].kind == tokDot and p.toks[j + 1].kind == tokIdent:
-    j += 2
+# Does the token at index `j` start the first argument of a command call? (whitespace before it, on line `line`,
+# and a token that can only start an argument.)
+proc startsCommandArg(p: Parser, j: int, line: int): bool =
   if j >= p.toks.len: return false
   let t = p.toks[j]
-  if not t.spBefore or t.line != p.cur.line: return false
+  if not t.spBefore or t.line != line: return false
   if t.kind == tokLParen:
     # `foo (x) => x + 1`: only when the matching ')' is followed by '=>' (otherwise `foo (x)` is an ordinary call)
-    var depth = 1
-    var k = j + 1
-    while k < p.toks.len and depth > 0:
-      if p.toks[k].kind == tokLParen: inc depth
-      elif p.toks[k].kind == tokRParen: dec depth
-      inc k
-    return k < p.toks.len and p.toks[k].kind == tokArrow
+    return p.parenIsLambdaHead(j)
   case t.kind
   of tokInt, tokFloat, tokStr, tokFmtStr, tokBool, tokNil, tokIdent, tokShellCode, tokShellOut, tokShellBoth,
      tokNot, tokAt, tokLBracket, tokLBrace, tokDollar:
@@ -478,13 +483,15 @@ proc isCommandCallStart(p: Parser): bool =
   else:
     result = false
 
-proc parseCommandCall(p: var Parser): Expr =
-  let ln = p.cur.line
-  var target = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
-  while p.cur.kind == tokDot:
-    discard p.advance()
-    let f = p.expect(tokIdent, "Expected a method name after '.'")
-    target = Expr(line: f.line, kind: ekDot, dotTarget: target, dotField: f.lexeme)
+proc isCommandCallStart(p: Parser): bool =
+  if p.cur.kind != tokIdent: return false
+  var j = p.pos + 1
+  while j + 1 < p.toks.len and p.toks[j].kind == tokDot and p.toks[j + 1].kind == tokIdent:
+    j += 2
+  result = p.startsCommandArg(j, p.cur.line)
+
+# The arguments of a command call (`a, b, name = v` up to the end of the line); `target` is the callee expression.
+proc parseCommandArgs(p: var Parser, target: Expr, ln: int): Expr =
   var args: seq[Expr]
   var named: seq[tuple[name: string, val: Expr]]
   while true:
@@ -498,9 +505,22 @@ proc parseCommandCall(p: var Parser): Expr =
     if not p.match(tokComma): break
   result = Expr(line: ln, kind: ekCall, callTarget: target, callArgs: args, callNamed: named)
 
+proc parseCommandCall(p: var Parser): Expr =
+  let ln = p.cur.line
+  var target = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
+  while p.cur.kind == tokDot:
+    discard p.advance()
+    let f = p.expect(tokIdent, "Expected a method name after '.'")
+    target = Expr(line: f.line, kind: ekDot, dotTarget: target, dotField: f.lexeme)
+  result = p.parseCommandArgs(target, ln)
+
 proc parseExprOrCommand(p: var Parser): Expr =
-  if p.isCommandCallStart(): result = p.parseCommandCall()
-  else: result = p.parseExpr()
+  if p.isCommandCallStart(): return p.parseCommandCall()
+  result = p.parseExpr()
+  # A method chain on any expression followed by arguments without parentheses: `"a.bak".endsWith ".bak"`,
+  # `walkDirRec(d).filter (e) => e.len > 3`, `xs[0].add 5`. Only a plain `.name` result qualifies (not `a.b + c`).
+  if result.kind == ekDot and p.startsCommandArg(p.pos, p.prevLine):
+    result = p.parseCommandArgs(result, result.line)
 
 # `defer: X` followed by statements S  ==>  `try: S finally: X`  (runs X when the block is left)
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =

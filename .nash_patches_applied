@@ -42,3 +42,5 @@ claude-initset-doc
 claude-single-quote-strings
 claude-docs-verified-107
 regex-bytecode-vm
+claude-literal-cmdcall-insert
+claude-float-div-string-insert

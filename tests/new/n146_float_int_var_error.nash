@@ -1,0 +1,4 @@
+# expect-error: '+' requires matching int or float
+var n = 3
+var f = 1.5
+echo f + n

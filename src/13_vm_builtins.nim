@@ -445,6 +445,18 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if idx < 0 or idx >= s.vSeq.data.len: rfail("'delete' index out of bounds", line, "IndexDefect")
       s.vSeq.data.delete(idx)
       return (true, Val(kind: vkVoid))
+    of "insert":
+      let s = av(0); let item = cloneFor(args[1], av(1))
+      let idx = if args.len > 2: av(2).vInt else: 0
+      if s.kind == vkStr:
+        # a string is a value: build the new text and store it back into the variable
+        if idx < 0 or idx > s.vStr.len: rfail("'insert' index out of bounds", line, "IndexDefect")
+        vm.assignLVal(fp, curClosure, args[0], "=",
+                      Val(kind: vkStr, vStr: s.vStr[0 ..< idx] & item.vStr & s.vStr[idx .. ^1]), line)
+        return (true, Val(kind: vkVoid))
+      if idx < 0 or idx > s.vSeq.data.len: rfail("'insert' index out of bounds", line, "IndexDefect")
+      s.vSeq.data.insert(item, idx)
+      return (true, Val(kind: vkVoid))
     of "deduplicate":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data.deduplicate()))))
     of "reversed":

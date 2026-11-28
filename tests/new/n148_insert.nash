@@ -1,0 +1,24 @@
+proc show(xs: seq[int]): string =
+  for i in 0 ..< xs.len:
+    if i > 0: result &= ","
+    result &= $xs[i]
+
+var xs = @[1, 2, 3]
+xs.insert(10)
+echo show(xs)
+xs.insert(20, 2)
+echo show(xs)
+insert(xs, 30, xs.len)
+echo show(xs)
+xs.insert(item = 5, i = 1)
+echo show(xs)
+var ws = @["b", "c"]
+ws.insert("a")
+echo ws.join(",")
+var ys: seq[int] = @[]
+ys.insert(7)
+echo show(ys)
+try:
+  xs.insert(1, 99)
+except IndexDefect:
+  echo "out of range"
