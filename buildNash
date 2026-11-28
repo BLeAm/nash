@@ -10,4 +10,4 @@ var
       else: "nash"
   else: argv.rest[0]
 
-!nim c {arch} -o:./{output} nash.nim
+!nim c -d:danger {arch} -o:./{output} nash.nim

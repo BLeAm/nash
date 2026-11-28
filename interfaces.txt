@@ -159,6 +159,20 @@ type
   TypeKind = enum
     tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr,
     tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil
+proc internField(key: string): cstring =
+proc keyEq(c: cstring, s: string): bool {.inline.} =
+proc initFieldMap(cap: int = 0): FieldMap =
+proc findField(m: FieldMap, key: string): int {.inline.} =
+proc findRaw(m: FieldMap, key: cstring): int {.inline.} =
+proc rawVal(m: FieldMap, i: int): Val {.inline.} =
+proc rawAdd(m: var FieldMap, key: cstring, v: Val) {.inline.} =
+proc len(m: FieldMap): int {.inline.} =
+proc hasKey(m: FieldMap, key: string): bool {.inline.} =
+proc contains(m: FieldMap, key: string): bool {.inline.} =
+proc `[]`(m: FieldMap, key: string): Val =
+proc `[]=
+proc del(m: var FieldMap, key: string) =
+proc getOrDefault(m: FieldMap, key: string, def: Val): Val =
 proc `$`(t: NType): string =
 
 ------------- src/05_values_json.nim ------------
@@ -379,6 +393,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
 
 proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
+proc releaseFrame(vm: VM, fp, count: int) {.inline.} =
 proc checkStackDepth(line: int) =
 proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
 proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =

@@ -5,7 +5,6 @@
 --path:"nimfeedparser/src"
 
 --define:strip
---define:danger
 --opt:speed
 
 if defined(arm):
