@@ -185,7 +185,9 @@ Errors: compile-time `cfail(kind, msg, line, file)` raises `NashCompileError`; r
 * Object fields (`ObjRef.fields`) are a `FieldMap` (04): an insertion-ordered list of (name, value) entries with the table-like API
   the code already used (`[]`, `[]=`, `hasKey`, `in`, `del`, `getOrDefault`, `pairs`, `len`) and a linear lookup. It replaced an
   `OrderedTable`, which cost kilobytes per instance. Order = declaration order; case objects add/delete entries when the
-  discriminant changes. Create one with `initFieldMap(capacity)`, never with `initOrderedTable`.
+  discriminant changes. Create one with `initFieldMap(capacity)`, never with `initOrderedTable`. Entry keys are interned (`internField`, 04): one shared,
+  never-freed copy per distinct field name, so an entry holds a pointer instead of its own string; the API still takes/yields `string`,
+  `rawPairs`/`findRaw` work on the interned pointers (equality, clone). Every key must come from `internField` (`[]=` does it).
 * `Token` (06): `kind`, `lexeme`, `line`. `Parser` (07): `toks`, `pos`, `prevLine`, `file`; helpers `cur`,
   `advance`, `match`, `expect`, `peek`.
 
@@ -422,7 +424,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments.
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -704,3 +706,4 @@ command-call syntax, import/namespaces, named arguments for builtins (named argu
 | `x.builtin(a)` keeps its `ekDot` form; the receiver-first argument list is cached in `Expr.callUfcsArgs` | rewriting builtins to plain calls would touch every builtin's typing rule; a per-site cache removes the per-call allocation |
 | `for x in <seq>` iterates the live seq (length fixed at start) instead of a copy; tables keep the snapshot | copying a big seq (strings deep) before every loop was costly; Nim forbids changing a seq while iterating it |
 | `callProc` reserves the callee frame before evaluating the arguments and stores them straight into it | a nested call in an argument then builds its frame above it; removes the per-call `argVals` allocation |
+| `FieldMap` keys are interned (shared) names | every object instance used to own a heap copy of each of its field names |

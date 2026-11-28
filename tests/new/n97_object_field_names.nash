@@ -1,0 +1,35 @@
+type
+  P = object
+    x: int
+    name: string
+  Q = object
+    name: string
+    x: int
+  R = object
+    inner: P
+    n: int
+
+var p = P(x: 1, name: "a")
+var q = Q(name: "b", x: 2)
+echo p
+echo q
+var p2 = p
+echo p == p2
+p2.x = 5
+echo p == p2
+echo p2.name
+echo p.x
+var r = R(inner: P(x: 7, name: "deep"), n: 3)
+var r2 = r
+echo r == r2
+r2.inner.name = "other"
+echo r == r2
+echo r.inner.name
+echo r2.inner.name
+echo r.n
+var all: seq[Q] = @[]
+for i in 0 ..< 4:
+  all.add(Q(name: "q" & $i, x: i * 2))
+echo all[3].name
+echo all[3].x
+echo all[0] == all[1]

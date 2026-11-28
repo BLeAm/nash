@@ -7,3 +7,4 @@ nash_*
 __pycache__
 .nash_patches_applied
 .patch_backup/
+.nash_patches_applied

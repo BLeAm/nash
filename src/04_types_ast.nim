@@ -322,7 +322,7 @@ type
   # NOTE(design): object fields are a small insertion-ordered list (FieldMap), not a hash table: an OrderedTable
   # costs kilobytes per instance, objects have few fields, and the order is the declaration order.
   FieldEntry = object
-    key: string
+    key: cstring     # interned (see internField): one shared, never-freed copy per distinct field name
     val: Val
 
   FieldMap = object
@@ -374,13 +374,43 @@ let
   tNil = NType(kind: tkNil)
 
 # ---- FieldMap: insertion-ordered (name -> Val) list with the table-like API the code base uses ----
+var fieldNameTab = initTable[string, cstring]()
+
+# INVARIANT: every FieldEntry.key comes from internField, so equal names have equal pointers.
+proc internField(key: string): cstring =
+  {.cast(gcsafe).}:
+    result = fieldNameTab.getOrDefault(key, nil)
+    if result.isNil:
+      let buf = alloc0(key.len + 1)
+      if key.len > 0: copyMem(buf, unsafeAddr key[0], key.len)
+      result = cast[cstring](buf)
+      fieldNameTab[key] = result
+
+proc keyEq(c: cstring, s: string): bool {.inline.} =
+  if s.len == 0: return c[0] == '\0'
+  equalMem(cast[pointer](c), unsafeAddr s[0], s.len) and c[s.len] == '\0'
+
 proc initFieldMap(cap: int = 0): FieldMap =
   result.items = newSeqOfCap[FieldEntry](cap)
 
 proc findField(m: FieldMap, key: string): int {.inline.} =
   for i in 0 ..< m.items.len:
-    if m.items[i].key == key: return i
+    if keyEq(m.items[i].key, key): return i
   -1
+
+# raw access on interned keys (no string creation): used by clone and equality
+proc findRaw(m: FieldMap, key: cstring): int {.inline.} =
+  for i in 0 ..< m.items.len:
+    if cast[pointer](m.items[i].key) == cast[pointer](key): return i
+  -1
+
+proc rawVal(m: FieldMap, i: int): Val {.inline.} = m.items[i].val
+
+proc rawAdd(m: var FieldMap, key: cstring, v: Val) {.inline.} =
+  m.items.add(FieldEntry(key: key, val: v))
+
+iterator rawPairs(m: FieldMap): (cstring, Val) =
+  for e in m.items: yield (e.key, e.val)
 
 proc len(m: FieldMap): int {.inline.} = m.items.len
 
@@ -396,7 +426,7 @@ proc `[]`(m: FieldMap, key: string): Val =
 proc `[]=`(m: var FieldMap, key: string, v: Val) =
   let i = m.findField(key)
   if i >= 0: m.items[i].val = v
-  else: m.items.add(FieldEntry(key: key, val: v))
+  else: m.items.add(FieldEntry(key: internField(key), val: v))
 
 proc del(m: var FieldMap, key: string) =
   let i = m.findField(key)
@@ -407,7 +437,7 @@ proc getOrDefault(m: FieldMap, key: string, def: Val): Val =
   if i >= 0: m.items[i].val else: def
 
 iterator pairs(m: FieldMap): (string, Val) =
-  for e in m.items: yield (e.key, e.val)
+  for e in m.items: yield ($e.key, e.val)
 
 proc `$`(t: NType): string =
   if t.isNil: return "void"

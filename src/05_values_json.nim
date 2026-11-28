@@ -30,8 +30,9 @@ func `==`(a, b: Val): bool =
   of vkObject:
     if a.vObj.shared or a.vObj.typ.isRef or b.vObj.shared or b.vObj.typ.isRef: return a.vObj == b.vObj
     if a.vObj.typ.objName != b.vObj.typ.objName: return false
-    for k, v in a.vObj.fields:
-      if k notin b.vObj.fields or b.vObj.fields[k] != v: return false
+    for k, v in a.vObj.fields.rawPairs:
+      let j = b.vObj.fields.findRaw(k)
+      if j < 0 or b.vObj.fields.rawVal(j) != v: return false
     true
   of vkJson: a.vJson == b.vJson
   of vkProc: system.`==`(cast[pointer](a.vProc), cast[pointer](b.vProc))
@@ -149,7 +150,7 @@ proc cloneDeep(v: Val): Val =
     Val(kind: vkTuple, vTup: TupRef(fields: fs))
   of vkObject:
     var tab = initFieldMap(v.vObj.fields.len)
-    for k, val in v.vObj.fields: tab[k] = cloneValueSemantics(val)
+    for k, val in v.vObj.fields.rawPairs: tab.rawAdd(k, cloneValueSemantics(val))
     let nt = (if v.vObj.typ.isRef: unrefType(v.vObj.typ) else: v.vObj.typ)
     Val(kind: vkObject, vObj: ObjRef(typ: nt, fields: tab))
   else:
