@@ -1,0 +1,19 @@
+@["id=42", "id=99"]
+true id=42 name=alice @["42", "alice"] 42
+@["<a><b><c>"]
+@["<a>", "<b>", "<c>"]
+@["aaa"]
+@["aa", "aa"]
+@["cat=cat", "x=x"]
+true
+@["100", "300"]
+@["200"]
+@["10", "30"]
+@["123", "456"]
+@["456", "789"]
+@["alpha", "beta", "gamma"]
+@["alpha"]
+false
+true
+nash:hello_world
+@["a", "b", "c", "d"]

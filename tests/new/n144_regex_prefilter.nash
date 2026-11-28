@@ -1,0 +1,9 @@
+# Pre-filter edge cases: character classes, negated classes, alternation, UTF-8
+let text = "   ---   ERROR: disk full (code 503)   ---   WARN: low mem (code 200)"
+echo search(text, re"\s*ERROR:\s+([a-z ]+)\s+\(code (\d+)\)").groups
+echo findAll(text, re"\b[A-Z]{4,5}:")
+echo find(text, re"\(code \d+\)")
+echo find(text, re"^WARN:")
+
+# Alternation & nested groups with quantifier
+echo findAll("abababx cdcdy", re"(?:(ab){2,3}x|(cd)+y)")
