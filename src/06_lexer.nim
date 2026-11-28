@@ -48,8 +48,8 @@ proc isCustomOpRun(run: string): bool =
     if run[ci] notin {'-', '+', '~', '$', '@', '^', '&'}: return true
   false
 
-proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
-  if i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
+proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'): string =
+  if q == '"' and i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
     i += 3
     while i < src.len:
       if i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
@@ -60,9 +60,11 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
       inc i
     cfail("LexerError", "Unterminated triple-quoted string \"\"\"", line, file)
 
-  inc i # skip '"'
-  while i < src.len and src[i] != '"':
+  inc i # skip the opening quote
+  while i < src.len and src[i] != q:
     if src[i] == '\n':
+      if q != '"':
+        cfail("LexerError", "Newline in '...' string literal; use \"\"\"...\"\"\" for multiline", line, file)
       cfail("LexerError", "Newline in single-quoted string; use \"\"\"...\"\"\" for multiline", line, file)
     if src[i] == '\\':
       inc i
@@ -82,12 +84,12 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
   if i >= src.len: cfail("LexerError", "Unterminated string literal", line, file)
   inc i
 
-proc readRawStr(src: string, i: var int, line: int, file = ""): string =
-  inc i # skip '"'
+proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string =
+  inc i # skip the opening quote
   while i < src.len:
-    if src[i] == '"':
-      if i + 1 < src.len and src[i+1] == '"':
-        result.add('"'); i += 2; continue
+    if src[i] == q:
+      if i + 1 < src.len and src[i+1] == q:
+        result.add(q); i += 2; continue
       inc i
       return
     result.add(src[i])
@@ -187,9 +189,9 @@ proc tokenize(src: string, file = ""): seq[Token] =
       else:
         result.add(Token(kind: tokDollar, lexeme: "$", line: line)); inc i
     of '&':
-      if i + 1 < src.len and src[i+1] == '"':
+      if i + 1 < src.len and src[i+1] in {'"', '\''}:
         let ln = line; inc i
-        let s = readEscapedStr(src, i, line, file)
+        let s = readEscapedStr(src, i, line, file, src[i])
         result.add(Token(kind: tokFmtStr, lexeme: s, line: ln))
       elif i + 1 < src.len and src[i+1] == '=':
         result.add(Token(kind: tokAssign, lexeme: "&=", line: line)); i += 2
@@ -207,25 +209,10 @@ proc tokenize(src: string, file = ""): seq[Token] =
       if quoted.len == 0: cfail("LexerError", "Empty backtick name", ln, file)
       result.add(Token(kind: tokIdent, lexeme: quoted, line: ln))
     of '\'':
-      let ln = line; inc i
-      var cStr = ""
-      if i < src.len and src[i] == '\\':
-        inc i
-        if i >= src.len: cfail("LexerError", "Unterminated char literal", ln, file)
-        case src[i]
-        of 'n': cStr = "\n"
-        of 'r': cStr = "\r"
-        of 't': cStr = "\t"
-        of '\\': cStr = "\\"
-        of '\'': cStr = "'"
-        else: cStr = $src[i]
-        inc i
-      elif i < src.len:
-        cStr = $src[i]; inc i
-      if i >= src.len or src[i] != '\'':
-        cfail("LexerError", "Expected closing ''' for char literal", ln, file)
-      inc i
-      result.add(Token(kind: tokStr, lexeme: cStr, line: ln))
+      # NOTE(design): there is no char type, so '...' is just another way to write a string (same escapes as "...").
+      let ln = line
+      let s = readEscapedStr(src, i, line, file, '\'')
+      result.add(Token(kind: tokStr, lexeme: s, line: ln))
     of '"':
       let ln = line
       let s = readEscapedStr(src, i, line, file)
@@ -295,22 +282,22 @@ proc tokenize(src: string, file = ""): seq[Token] =
       let start = i
       while i < src.len and src[i] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}: inc i
       let word = src[start ..< i]
-      if word == "r" and i < src.len and src[i] == '"':
+      if word == "r" and i < src.len and src[i] in {'"', '\''}:
         let ln = line
-        result.add(Token(kind: tokStr, lexeme: readRawStr(src, i, ln, file), line: ln))
+        result.add(Token(kind: tokStr, lexeme: readRawStr(src, i, ln, file, src[i]), line: ln))
         continue
-      if word == "re" and i < src.len and src[i] == '"':
+      if word == "re" and i < src.len and src[i] in {'"', '\''}:
         # re"pattern" (raw string) is sugar for re("pattern")
         let ln = line
-        let rawPat = readRawStr(src, i, ln, file)
+        let rawPat = readRawStr(src, i, ln, file, src[i])
         result.add(Token(kind: tokIdent, lexeme: "re", line: ln))
         result.add(Token(kind: tokLParen, lexeme: "(", line: ln))
         result.add(Token(kind: tokStr, lexeme: rawPat, line: ln))
         result.add(Token(kind: tokRParen, lexeme: ")", line: ln))
         continue
-      if word == "fmt" and i < src.len and src[i] == '"':
+      if word == "fmt" and i < src.len and src[i] in {'"', '\''}:
         let ln = line
-        result.add(Token(kind: tokFmtStr, lexeme: readEscapedStr(src, i, line, file), line: ln))
+        result.add(Token(kind: tokFmtStr, lexeme: readEscapedStr(src, i, line, file, src[i]), line: ln))
         continue
       let k = case word
         of "var": tokVar

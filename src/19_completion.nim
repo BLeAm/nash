@@ -60,10 +60,90 @@ proc completeFilePath(prefix: string): seq[string] =
   except OSError:
     discard
 
+# ---- `!cmd` / `!?cmd` completion ----
+# NOTE(design): command and variable names come from bash (`compgen -c` / `compgen -v`), so Tab offers what the user's shell
+# knows; file names use the native completeFilePath (no process per Tab press).
+const MaxShellCompletions = 300
+
+# NOTE(design): findGhostSuggestion (20) clears this while it calls getCompletions: the ghost hint is recomputed on every key
+# press and must not start a bash process each time.
+var shellCompletionAllowed = true
+
+proc bashCompgen(kind, word: string): seq[string] =
+  if word.len == 0 or findExe("bash").len == 0: return @[]
+  try:
+    let script = "compgen -" & kind & " -- " & quoteShell(word)
+    let (outp, _) = execCmdEx("bash -c " & quoteShell(script) & " 2>/dev/null")
+    for ln in outp.splitLines():
+      let s = ln.strip()
+      if s.len > 0 and s notin result:
+        result.add(s)
+        if result.len >= MaxShellCompletions: break
+    result.sort()
+  except CatchableError:
+    discard
+
+# `my\ file` -> `my file`
+proc shellUnescape(s: string): string =
+  var i = 0
+  while i < s.len:
+    if s[i] == '\\' and i + 1 < s.len: inc i
+    result.add(s[i])
+    inc i
+
+# `my file` -> `my\ file` (a leading `~` is kept as typed)
+proc shellEscapeFragment(s: string): string =
+  for c in s:
+    if c in {' ', '\t', '\'', '"', '\\', '(', ')', '&', ';', '|', '<', '>', '*', '?', '$', '`', '[', ']'}:
+      result.add('\\')
+    result.add(c)
+
+# Is the word starting at `wordStart` the name of a command? (first word, after | ; & ( or after sudo/env/xargs/...)
+proc shellIsCommandPosition(head: string, lo, wordStart: int): bool =
+  var j = wordStart - 1
+  while j >= lo and head[j] in {' ', '\t'}: dec j
+  if j < lo: return true
+  if head[j] in {'|', ';', '&', '('}: return true
+  var k = j
+  while k >= lo and head[k] notin {' ', '\t', '|', ';', '&', '(', '<', '>'}: dec k
+  head[k + 1 .. j] in ["sudo", "env", "time", "exec", "nohup", "command", "xargs", "watch", "nice", "doas", "builtin"]
+
+# `head` is the line up to the cursor, `bangEnd` the index of the first character after `!` / `!?`.
+proc completeShellEscape(head: string, bangEnd: int): tuple[replaceStart: int, matches: seq[string]] =
+  var ws = head.len
+  while ws > bangEnd and head[ws - 1] notin {' ', '\t', '|', ';', '&', '<', '>', '('}:
+    dec ws
+  var word = head[ws .. ^1]
+  var quote = '\0'
+  if word.len > 0 and word[0] in {'"', '\''}:
+    quote = word[0]
+    word = word[1 .. ^1]
+    inc ws
+  if '{' in word:
+    return (head.len, @[])                       # `{expr}` is a Nash interpolation, not a shell word
+  if quote == '\0' and word.len > 1 and word[0] == '$':
+    var vars: seq[string]
+    if shellCompletionAllowed:
+      for v in bashCompgen("v", word[1 .. ^1]): vars.add("$" & v)
+    return (ws, vars)
+  let pathLike = '/' in word or word.startsWith("~") or word.startsWith(".")
+  if quote == '\0' and not pathLike and shellIsCommandPosition(head, bangEnd, ws):
+    if not shellCompletionAllowed: return (ws, @[])
+    return (ws, bashCompgen("c", word))
+  var files = completeFilePath(if quote == '\0': shellUnescape(word) else: word)
+  if quote == '\0':
+    for i in 0 ..< files.len: files[i] = shellEscapeFragment(files[i])
+  (ws, files)
+
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
   let head = if cursor <= line.len: line[0 ..< cursor] else: line
   let trimmedHead = head.strip(leading = true, trailing = false)
   let leadLen = head.len - trimmedHead.len
+
+  # 0. Shell escape `!cmd` / `!?cmd` at the start of the line
+  if trimmedHead.startsWith("!") and not trimmedHead.startsWith("!="):
+    let bangEnd = leadLen + (if trimmedHead.startsWith("!?"): 2 else: 1)
+    return completeShellEscape(head, bangEnd)
 
   # 1. Colon or Magic commands at start of line
   if trimmedHead.startsWith(":") and ' ' notin trimmedHead:

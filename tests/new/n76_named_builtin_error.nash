@@ -1,2 +1,2 @@
-# expect-error: named arguments are only supported for user-defined procs
+# expect-error: 'len' has no parameter named 's'
 echo len(s = "abc")

@@ -1,0 +1,5 @@
+let r = parseArgs(valueOpts = @["x"])
+echo r.rest.len
+echo r.flags.len
+echo replace(by = "+", sub = "-", s = "x-y")
+echo "p-q".replace(by = "*", sub = "-")

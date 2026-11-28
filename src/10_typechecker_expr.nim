@@ -148,6 +148,42 @@ proc arrangeNamedArgs(tc: TypeChecker, params: seq[ProcParamType], args: seq[Exp
       slots[i] = params[i].defaultExpr
   result = slots[0 .. hi]
 
+# ---- named arguments for builtins ----
+# Parameter names and defaults are read from the `sig` text of the builtin's BuiltinDocs row.
+type
+  BuiltinParamInfo = object
+    name: string
+    hasDefault: bool
+    defaultText: string        # source text of the default value; "" when the parameter has none
+
+# CONTRACT(10->16): defined in 16 (BuiltinDocs lives there); forward-declared because 16 comes after 10.
+proc nashBuiltinParamInfo(name: string): seq[BuiltinParamInfo]
+
+# Builtins with special typing (no positional parameter list to arrange into) or that are not plain calls.
+const builtinNoNamed = ["newException", "getCurrentException", "getCurrentExceptionMsg", "fromJson",
+                        "initHashSet", "initOrderedSet", "mitems", "mpairs", "mvalues"]
+
+proc builtinAcceptsNamed(name: string): bool =
+  name notin builtinNoNamed and nashBuiltinParamInfo(name).len > 0
+
+# Arranges `args` + `named` into the positional order of builtin `name`. Skipped parameters in the middle get their
+# default (parsed from the sig text). With soft = true a failure returns @[] instead of raising (a user proc of the
+# same name exists, so its own error message stays the better one). A success is never empty (a named argument exists).
+proc arrangeBuiltinNamed(tc: TypeChecker, name: string, args: seq[Expr],
+                         named: seq[tuple[name: string, val: Expr]], line: int, soft: bool): seq[Expr] =
+  var ps: seq[ProcParamType]
+  for pi in nashBuiltinParamInfo(name):
+    var d: Expr = nil
+    if pi.hasDefault and pi.defaultText.len > 0:
+      var dp = Parser(toks: tokenize(pi.defaultText, ""), pos: 0, file: "")
+      d = dp.parseExpr()
+    ps.add(ProcParamType(name: pi.name, hasDefault: pi.hasDefault, defaultExpr: d))
+  try:
+    result = tc.arrangeNamedArgs(ps, args, named, line, "'" & name & "'")
+  except NashCompileError:
+    if not soft: raise
+    result = @[]
+
 # Like Nim's overload resolution: a user proc whose signature accepts the call wins over a
 # builtin of the same name; otherwise the builtin (if any) is used.
 # ---- generics (monomorphization) ----
@@ -1292,7 +1328,14 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           e.callUser = true
           e.typ = userT
           return e.typ
-        if hasNamed:
+        if hasNamed and builtinAcceptsNamed(mname):
+          let barr = tc.arrangeBuiltinNamed(mname, ufcsArgs, e.callNamed, e.line,
+                                            tc.collectProcCandidates(mname).len > 0)
+          if barr.len > 0:
+            ufcsArgs = barr                 # receiver first, then the arguments in parameter order
+            e.callArgs = barr[1 .. ^1]      # the ekDot call keeps its form; the VM builds callUfcsArgs from this
+            e.callNamed = @[]
+        if e.callNamed.len > 0:
           cfail("TypeError", "No proc '" & mname & "' accepts these arguments (named arguments are only " &
                 "supported for user-defined procs; check the parameter names and types)", e.line, tc.curFile)
         let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
@@ -1317,7 +1360,13 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         e.callUser = true
         e.typ = userT
         return e.typ
-      if hasNamed:
+      if hasNamed and builtinAcceptsNamed(fnName):
+        let barr = tc.arrangeBuiltinNamed(fnName, e.callArgs, e.callNamed, e.line,
+                                          tc.collectProcCandidates(fnName).len > 0 or fnName in tc.genericProcs)
+        if barr.len > 0:
+          e.callArgs = barr
+          e.callNamed = @[]                 # INVARIANT: after checking, callNamed of a proc/builtin call is empty
+      if e.callNamed.len > 0:
         let only = tc.collectProcCandidates(fnName)
         if only.len == 1 and fnName notin tc.genericProcs:
           # a single candidate: report the precise reason (unknown / duplicate / missing argument, type mismatch)

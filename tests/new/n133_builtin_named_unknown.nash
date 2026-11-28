@@ -1,0 +1,2 @@
+# expect-error: has no parameter named 'foo'
+echo "a,b".split(foo = ",")

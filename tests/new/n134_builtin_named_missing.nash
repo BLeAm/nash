@@ -1,0 +1,2 @@
+# expect-error: Missing argument 's'
+echo replace(by = "+", sub = "-")

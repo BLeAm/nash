@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 16** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 22** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -13,7 +13,13 @@ rev 12 = untyped lambdas (8, 10, 15, 17);
 rev 13 = `mitems`/`mpairs`/`mvalues` (7.3, 8, 15, 17);
 rev 14 = command-call syntax (8, 10, 15, 17);
 rev 15 = docs only: verified state after revs 12-14 (97 tests);
-rev 16 = command call with a parenthesised lambda (`xs.filter (x) => x > 4`, 8), 98 tests. If you were given an older revision, ask the maintainer for the latest.
+rev 16 = command call with a parenthesised lambda (`xs.filter (x) => x > 4`, 8), 98 tests;
+rev 17 = named arguments for builtins (6.3, 8, 9, 15, 17), tests n130-n135;
+rev 18 = `!cmd` Tab completion (13, 15, 17);
+rev 19 = complete `:full_help` manual (13, 15);
+rev 20 = docs only: verified state after revs 17-19 (104 tests; n76 now expects the unknown-parameter error of a builtin);
+rev 21 = single-quoted strings (8, 12, 17), tests n140-n142;
+rev 22 = docs only: verified state after rev 21 (107 tests). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -21,7 +27,7 @@ rev 16 = command call with a parenthesised lambda (`xs.filter (x) => x > 4`, 8),
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 98 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 107 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -247,7 +253,8 @@ All user-proc calls go through `userProcAccepts(name, args, line[, named])` (10)
 
 Callers then call `bindIdent(callee, lastCandInfo)` (a call with named arguments first takes
 `e.callArgs = lastCandArgs` and clears `e.callNamed`). Builtins are tried **after** user procs
-(`checkBuiltinCall` in 09), so user procs shadow builtins of the same name when types fit.
+(`checkBuiltinCall` in 09), so user procs shadow builtins of the same name when types fit. A call with named arguments that no user
+proc accepts is arranged for the builtin (`arrangeBuiltinNamed`, 10; names/defaults from `nashBuiltinParamInfo`, 16) before `checkBuiltinCall` runs.
 
 ### 6.4 Declarations
 
@@ -315,7 +322,8 @@ A user proc named `mitems`/`mpairs`/`mvalues` takes precedence. Outside a `for` 
   parser tells them apart by `lexeme`. `xor shl shr ashr` are `tokOp` words. Backticks make identifiers
   (`` `+` ``, `` `[]=` ``). Operator characters are lexed as maximal runs only when the run is a *custom*
   operator (`isCustomOpRun`); `*-`, `=-`, `==&`, `=@`, `=$` keep the old splitting so `a*-1`, `x=-1`,
-  `x=@[..]` and `y=$"cmd"` still work. `!cmd` at statement level is a shell escape. `;` outside brackets
+  `x=@[..]` and `y=$"cmd"` still work. `!cmd` at statement level is a shell escape. `'...'` is a string like `"..."` (same escapes, `readEscapedStr(.., q)`), also `&'..'`, `r'..'`,
+  `re'..'`; there is no char type, so `'a'` is the string "a" and `'''` is no longer a char literal. `$'..'` is NOT a shell string. `;` outside brackets
   is lexed exactly like a line break (`echo 1; echo 2`), so after an inline body (`if c: a; b`) `b` belongs
   to the enclosing block, unlike Nim; `;` inside `()`/`[]`/`{}` is still a lexer error. A one-line proc body
   (`proc f() = echo 1`) is parsed with `parseStmt`, so it may be any single statement.
@@ -353,7 +361,11 @@ A user proc named `mitems`/`mpairs`/`mvalues` takes precedence. Outside a `for` 
   checker (10, `arrangeNamedArgs` + `userProcAccepts`) arranges the arguments per overload candidate into parameter
   order (skipped parameters get the callee's default expression), publishes them in `lastCandArgs` and clears
   `callNamed`, so the VM only ever sees positional calls (it still reads `callNamed` for object construction).
-  Not supported: builtins (clear error). The parser accepts both `name = value` and `name: value` in every call.
+  Builtins: `split(s, sep = ",")`, `xs.add(item = 3)`, `for i in countup(1, 9, step = 2)`. The parameter names and the default texts are
+  read from the `sig` text of the builtin's `BuiltinDocs` row (`nashBuiltinParamInfo`, 16; the default text is parsed as a Nash
+  expression); `arrangeBuiltinNamed` (10) arranges them like `arrangeNamedArgs`, so 09/13 still see positional calls. Excluded:
+  `newException`, `getCurrentException*`, `fromJson`, `initHashSet`/`initOrderedSet`, `mitems`/`mpairs`/`mvalues` (`builtinNoNamed`, 10).
+  The parser accepts both `name = value` and `name: value` in every call.
 * **Command-call syntax:** `foo a, b` is parsed as `foo(a, b)`; the callee may be a dotted name (`xs.add 5`) and `name = value`
   arguments are accepted (`say "x", level = 2`). It is recognised only (1) at the start of a statement (also an inline body such as
   `if c: foo a`) and (2) as the right-hand side of `=`, `var`/`let`, `return`/`yield` and `discard` (`parseExprOrCommand`, 07); never
@@ -381,6 +393,8 @@ A builtin lives in three places: type rule in **09** (`checkBuiltinCall`: `reqCo
 (`evalBuiltin`: `of "name":`), and a row in **`BuiltinDocs`** (16; its size is inferred, so adding a row needs no
 count). Every builtin typed in 09 must have a row — `python3 tools/check_sync.py` verifies this and reports
 duplicate `case` labels (a compile error) by name.
+The `sig` text is also parsed for named arguments (`nashBuiltinParamInfo`, 16): list parameters as `name: type` or `name: type = default`
+with a default that parses as a Nash expression, and keep the order the builtin's typing rule in 09 expects.
 
 **Exported lists for the REPL (single source of truth, do not hard-code copies):** `nashKeywords()`,
 `nashWordOperators()`, `nashContextualWords()`, `nashTypeNames()` (06) and `nashBuiltinNames()`,
@@ -462,7 +476,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax.
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -492,8 +506,14 @@ less than the core (they are maintained like the rest of the code, R3). Contract
 * Completion for exception/generic types should skip hidden names (`_for_tN`) and probably mangled
   instances (`Box[int]`).
 * Done: Tab shows the candidate list (menu rows are fitted to the terminal width/height, see the NOTE in 20).
-* Wishlist for this side (not done, or not working yet): `!` completion from bash
-  (`bash -c 'compgen -c -- <prefix>'`, `compgen -f` for paths), and a complete `:full_help` manual.
+* Done: `!cmd` / `!?cmd` completion at the start of a line (`completeShellEscape`, 19): command names (first word, after `| ; & (` and after
+  `sudo`/`env`/`xargs`/...) from `bash -c 'compgen -c -- <prefix>'`, `$VAR` from `compgen -v`, file names natively (`completeFilePath`, escaped
+  for the shell). The ghost hint never starts bash (`shellCompletionAllowed`, 19/20). Not done: per-command programmable completion
+  (git subcommands, `--options`), and `!` inside an expression (`var x = !ls<Tab>`). It cannot be covered by `run_tests.py`; check by hand:
+  `!gi<Tab>`, `!ls ~/<Tab>`, `!echo $HO<Tab>`, `!ls | gre<Tab>`, `!cat my\ f<Tab>`.
+* Done: the `:full_help` manual (22) is the markup text `ManualSource` rendered by `renderManual`; the builtin reference and the reserved
+  words are generated from `BuiltinDocs` / `nashKeywords()`. RULE: a change that adds or alters syntax, a REPL command or a key binding
+  updates `ManualSource` in the same patch. Keep its lines within 78 columns (the pager counts lines, not wrapped rows).
 
 ---
 
@@ -675,7 +695,7 @@ Sessions mostly run one after another. What makes the switch seamless is the han
 
 Not implemented: closure iterators (`.next`), generic type aliases and default type
 arguments, generic procs nested in procs, sized integers (`uint8`, `int32`…), user `++`/`--`, upcasting of
-`ref` objects (a `ref ValueError` where `ref Exception` is expected), named arguments for builtins, module
+`ref` objects (a `ref ValueError` where `ref Exception` is expected), module
 namespaces (`lib.f()`, `from lib import f`; today `import` merges everything into one scope and a later
 definition silently wins), `$("cmd")` as a shell call (intentionally not supported — it is string conversion).
 
@@ -687,8 +707,8 @@ Known looseness (accepted for now; revisit when convenient):
   `filter` returns a set (Nim: arbitrary element / a seq); there is no operator for `symmetricDifference`
   (`-+-` is not lexed as one token); `set[T]`, `OrderedSet[T]` and `HashSet[T]` are the same type and always
   print as `HashSet[T]`; `insert`/`delete` are not provided for sets (`delete` on a seq means an index).
-* Named arguments: builtins are not supported (idea: parameter names from `BuiltinDocs`, default texts would
-  have to be parsed); `f(x: 1)` and `Point(x = 1)` are accepted although Nim rejects them (tightening needs
+* Named arguments: for builtins the names and defaults come from the `sig` text, so a wrong sig breaks the named call of that builtin
+  (the positional call still works); `f(x: 1)` and `Point(x = 1)` are accepted although Nim rejects them (tightening needs
   `callNamed` to remember which form was written); a skipped parameter is filled with the callee's own default
   `Expr`, evaluated in the caller's frame, so defaults should be constants or globals (as before).
 * The REPL keeps hand-written lists of builtin names (`NashBuiltinFuncs`, `NashBuiltinTypes` in 16): every new
@@ -706,9 +726,9 @@ inheritance and the optional `msg` of exceptions.
 iterable of a `for` (a user iterator of the same name wins); a closure that captures the mutable loop variable and assigns to it is not
 written back.
 
-Planned order (language side): import/namespaces, named arguments for builtins (named arguments for procs and
-`set[T]`/`HashSet[T]` are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu, `!` completion,
-`:full_help` manual (write the manual last, after the language side stabilises).
+Planned order (language side): import/namespaces (named arguments for procs and builtins, and
+`set[T]`/`HashSet[T]`, are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu
+(the `:full_help` manual is done: keep it in sync, section 13).
 
 ---
 
@@ -753,3 +773,7 @@ Planned order (language side): import/namespaces, named arguments for builtins (
 | Untyped lambda parameters are never inferred from the body; the expected proc type is pushed down (`hintLambda`, `Expr.lamHint`) before the lambda is checked | Nim-like (`sugar`) lambdas without a bidirectional inference engine; generic calls check lambdas last so that `T` is already bound |
 | `mitems`/`mpairs`/`mvalues` are a copy-back `for` loop (`Stmt.forMut`, `execMutFor`), not aliasing references | value semantics without `var` references; the write-back in a `finally` keeps partial changes on `break`/`return`/exceptions like Nim's aliasing would |
 | Command calls are parsed only at statement level and as the right-hand side of `=`/var/let/return/discard, and need whitespace + an unambiguous argument start (`Token.spBefore`); `foo -x` stays binary | matches Nim where it matters, cannot change the meaning of any existing expression (`a -1`, `a - 1`, `a[i]`, `f (x)`) |
+| Named arguments of builtins are arranged in the type checker from the `BuiltinDocs` `sig` text (parameter names, parsed default expressions); 09/13 stay positional | one source of truth for builtin signatures, no per-builtin change; same lowering as user procs |
+| `!cmd` completion takes command/variable names from `bash -c 'compgen ...'` and file names from the native `completeFilePath`; the ghost hint skips bash | the user's shell knows its commands; a process per key press would make typing lag |
+| The `:full_help` manual is a markup text rendered at run time, with builtins and keywords generated from the tables | the hand-written builtin list of the old manual had already fallen behind; generated parts cannot |
+| `'...'` is an ordinary string literal (no char type); `&'..'`, `r'..'`, `re'..'` follow, `$'..'` does not | the maintainer will not add a char type, so `'` can spare escaping `"`; `$'a'` already means `$` applied to a string |

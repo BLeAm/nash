@@ -1,0 +1,10 @@
+let a = 'hello'
+let b = "hello"
+if a == b: echo "same"
+echo 'say "hi"'
+echo 'it\'s'
+echo ''.len
+echo 'a\tb'.len
+echo '\n'.len
+echo 'x'
+echo 'a # b'

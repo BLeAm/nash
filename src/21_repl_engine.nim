@@ -114,6 +114,7 @@ proc scanOpen(buf: string): (int, bool) =
   var depth = 0
   var inTriple = false
   var inStr = false
+  var strQuote = '"'
   while i < buf.len:
     let c = buf[i]
     if inTriple:
@@ -125,7 +126,7 @@ proc scanOpen(buf: string): (int, bool) =
       if c == '\\':
         i += 2
         continue
-      if c == '"' or c == '\n': inStr = false
+      if c == strQuote or c == '\n': inStr = false
     else:
       case c
       of '"':
@@ -134,10 +135,10 @@ proc scanOpen(buf: string): (int, bool) =
           i += 3
           continue
         inStr = true
+        strQuote = '"'
       of '\'':
-        if i + 1 < buf.len and buf[i + 1] == '\\': i += 4
-        else: i += 3
-        continue
+        inStr = true
+        strQuote = '\''
       of '#':
         while i < buf.len and buf[i] != '\n': inc i
         continue
@@ -149,14 +150,17 @@ proc scanOpen(buf: string): (int, bool) =
 
 proc stripComment(line: string): string =
   var inStr = false
+  var quote = '"'
   var i = 0
   while i < line.len:
     let c = line[i]
     if inStr:
       if c == '\\': i += 2; continue
-      if c == '"': inStr = false
+      if c == quote: inStr = false
     else:
-      if c == '"': inStr = true
+      if c == '"' or c == '\'':
+        inStr = true
+        quote = c
       elif c == '#': return line[0 ..< i].strip()
     inc i
   line.strip()
