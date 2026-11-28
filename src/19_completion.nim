@@ -7,7 +7,7 @@ const
                 "replace", "startsWith", "endsWith", "find", "repeat", "contains", "count",
                 "match", "search", "findAll", "findBounds", "escapeRe", "parseInt", "parseFloat",
                 "parseBool", "parseJson", "fromJson"]
-  SeqMethods = ["len", "add", "pop", "delete", "deduplicate", "reversed", "concat", "zip",
+  SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
   SetMethods = ["len", "card", "incl", "excl", "contains", "containsOrIncl", "missingOrExcl", "union",

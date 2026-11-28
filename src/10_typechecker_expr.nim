@@ -852,6 +852,19 @@ proc tryUserStringify(tc: TypeChecker, a: Expr) =
   let (ok, rt) = tc.userProcAccepts("$", @[orig], a.line)
   if ok: tc.rewriteToUserCall(a, "$", @[orig], rt)
 
+# NOTE(design): Nim converts an int LITERAL where a float is expected (`x * 2`, `100 / 2 / 2`, `t += 1`); a non-literal int never does.
+# Rewrites the literal (also `-3`) into a float literal in place; returns false when `e` is not an int literal.
+proc intLitToFloat(e: Expr): bool =
+  if e.kind == ekInt:
+    let fl = Expr(line: e.line, kind: ekFloat, floatVal: float(e.intVal), typ: tFloat)
+    e[] = fl[]
+    return true
+  if e.kind == ekUnary and e.unOp == "-" and e.unExpr.kind == ekInt:
+    discard intLitToFloat(e.unExpr)
+    e.typ = tFloat
+    return true
+  false
+
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   case e.kind
   of ekInt: e.typ = tInt
@@ -914,10 +927,13 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       e.fastOp = fboOf
       e.typ = tBool
       return e.typ
-    let lt = tc.checkExpr(e.binLeft)
-    let rt = tc.checkExpr(e.binRight)
+    var lt = tc.checkExpr(e.binLeft)
+    var rt = tc.checkExpr(e.binRight)
     e.fastOp = fboGeneric
     if tc.tryUserBinary(e): return e.typ
+    if e.binOp in ["+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="]:
+      if lt.kind == tkFloat and rt.kind == tkInt and intLitToFloat(e.binRight): rt = tFloat
+      elif lt.kind == tkInt and rt.kind == tkFloat and intLitToFloat(e.binLeft): lt = tFloat
     if lt.kind == tkTable and lt.tabIsSet and rt.kind == tkTable and rt.tabIsSet and
        e.binOp in ["+", "-", "*", "<", "<=", ">", ">="]:
       # NOTE(design): set operators become calls of the set builtins (union, difference, ...); the VM has no set operator code
@@ -961,10 +977,10 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     of "/":
       if sameType(lt, tStr) and sameType(rt, tStr):
         e.fastOp = fboJoinPath; e.typ = tStr
-      elif lt.kind in {tkInt, tkFloat} and sameType(lt, rt):
+      elif lt.kind in {tkInt, tkFloat} and rt.kind in {tkInt, tkFloat}:
         e.fastOp = fboDivFloat; e.typ = tFloat
       else:
-        cfail("TypeError", "'/' requires (string, string) for path join or matching numbers", e.line, tc.curFile)
+        cfail("TypeError", "'/' requires (string, string) for path join or matching numbers, got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
     of "div":
       if sameType(lt, tInt) and sameType(rt, tInt): e.fastOp = fboDivInt; e.typ = tInt
       else: cfail("TypeError", "'div' requires (int, int)", e.line, tc.curFile)

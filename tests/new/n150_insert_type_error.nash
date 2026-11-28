@@ -1,0 +1,3 @@
+# expect-error: 'insert' expects (seq[T], T[, int])
+var xs = @[1, 2]
+xs.insert("a")

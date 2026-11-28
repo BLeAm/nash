@@ -1,0 +1,16 @@
+# command-call syntax where the receiver is not a plain name
+proc names(): seq[string] = @["a.bak", "b.txt", "c.bak"]
+let hit = "file.bak".endsWith ".bak"
+echo hit
+let miss = "file.txt".endsWith ".bak"
+echo miss
+let baks = names().filter (e) => e.endsWith(".bak")
+echo baks.len
+echo baks[1]
+let lens = names().map (e) => e.len
+echo lens[0]
+let joined = names().join ", "
+echo joined
+var xs = @[1, 2]
+xs.add 3
+echo xs.len
