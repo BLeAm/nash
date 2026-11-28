@@ -1,0 +1,16 @@
+type P = object
+  x: int
+
+var ps = @[P(x: 1), P(x: 2)]
+for p in mitems(ps):
+  p.x = p.x + 10
+echo ps[0].x
+echo ps[1].x
+
+var grid = @[@[1, 2], @[3]]
+for row in mitems(grid):
+  row.add(0)
+echo grid
+for row in mitems(grid):
+  row = @[9]
+echo grid

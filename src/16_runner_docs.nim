@@ -57,7 +57,7 @@ const
     "isNil", "newRef", "deref",
     "initHashSet", "initOrderedSet", "toHashSet", "toOrderedSet", "toSeq", "incl", "excl", "containsOrIncl",
     "missingOrExcl", "card", "union", "intersection", "difference", "symmetricDifference", "disjoint",
-    "isSubset", "isStrictSubset"
+    "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues"
   ]
 
   NashColonCmds = [
@@ -170,6 +170,9 @@ const BuiltinDocs = [
   BuiltinDoc(name: "enumerate", sig: "enumerate(x: seq[T] | string, start: int = 0): seq[tuple[int, T]]", category: "Iteration", desc: "Like pairs with a custom first index: `for i, x in enumerate(xs, 1)`."),
   BuiltinDoc(name: "zip", sig: "zip(a: seq[A], b: seq[B]): seq[tuple[A, B]]", category: "Iteration", desc: "Pair up two seqs (shortest wins): `for x, y in zip(xs, ys)`."),
   BuiltinDoc(name: "items", sig: "items(x: seq[T] | string): seq[T]", category: "Iteration", desc: "The elements of a seq or the characters of a string."),
+  BuiltinDoc(name: "mitems", sig: "mitems(x: var seq[T]): T", category: "Iteration", desc: "Mutable iteration, only as the iterator of a `for` loop: `for x in mitems(xs): x = x * 2` writes every change back into `xs`."),
+  BuiltinDoc(name: "mpairs", sig: "mpairs(x: var seq[T] | var Table[K,V]): tuple", category: "Iteration", desc: "Like pairs, but the second loop variable is written back: `for i, x in mpairs(xs): x += i`, `for k, v in mpairs(t): v += 1`."),
+  BuiltinDoc(name: "mvalues", sig: "mvalues(t: var Table[K,V]): V", category: "Iteration", desc: "Mutable iteration over the values of a Table: `for v in mvalues(t): v = v * 2`."),
   BuiltinDoc(name: "int", sig: "int(x: int | float | bool | string): int", category: "Conversion", desc: "Convert to int (floats are truncated, strings are parsed)."),
   BuiltinDoc(name: "float", sig: "float(x: int | float | string): float", category: "Conversion", desc: "Convert to float (strings are parsed)."),
   BuiltinDoc(name: "bool", sig: "bool(x: bool | int | string): bool", category: "Conversion", desc: "Convert to bool (an int is true when non-zero, strings are parsed)."),

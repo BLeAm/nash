@@ -27,3 +27,9 @@ fix-n92-n96-tests
 perf-intern-field-names
 docs-rev10-history
 claude-perf-copies
+claude-untyped-lambda
+claude-mitems
+claude-command-call
+docs-verified-rev15
+claude-command-call-lambda
+docs-verified-rev16

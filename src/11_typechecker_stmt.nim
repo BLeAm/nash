@@ -47,6 +47,19 @@ proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
   elif e.callTarget.kind == ekDot: nm = e.callTarget.dotField
   nm in ["pairs", "enumerate", "zip"] and not tc.scope.lookupSym(nm)[0]
 
+# `mitems(xs)` / `mpairs(xs)` / `mvalues(xs)` / `xs.mitems` / `xs.mitems()`  ->  (iterator name, container expression);
+# ("", nil) for anything else. The caller still has to check that no user proc of that name exists.
+proc mutIterParts(e: Expr): (string, Expr) =
+  const mutNames = ["mitems", "mpairs", "mvalues"]
+  if e.kind == ekCall and e.callNamed.len == 0:
+    if e.callTarget.kind == ekIdent and e.callTarget.identName in mutNames and e.callArgs.len == 1:
+      return (e.callTarget.identName, e.callArgs[0])
+    if e.callTarget.kind == ekDot and e.callTarget.dotField in mutNames and e.callArgs.len == 0:
+      return (e.callTarget.dotField, e.callTarget.dotTarget)
+  elif e.kind == ekDot and e.dotField in mutNames:
+    return (e.dotField, e.dotTarget)
+  ("", nil)
+
 proc checkStmtInner(tc: TypeChecker, s: Stmt)
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
@@ -170,6 +183,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       var declT: NType = nil
       if not s.varType.isNil: declT = tc.resolveType(s.varType)
       if not s.varInit.isNil:
+        hintLambda(s.varInit, declT)
         let initT = tc.checkExpr(s.varInit)
         if initT.kind == tkVoid:
           cfail("TypeError", "Cannot initialize '" & nm & "' with void expression", s.line, tc.curFile)
@@ -223,6 +237,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if not tc.isMutableLVal(s.asgnTarget):
       cfail("TypeError", "Cannot assign to immutable target (declare with 'var' to allow mutation)", s.line, tc.curFile)
     let lt = tc.checkExpr(s.asgnTarget)
+    hintLambda(s.asgnVal, lt)
     let rt = tc.checkExpr(s.asgnVal)
     case s.asgnOp
     of "=":
@@ -268,6 +283,51 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.forSlots = @[]
     s.forIsGlobal = (tc.curProcId == 0)
     s.forIsRange = false
+    # Mutable iteration. The iterator call is lowered to `forMut` + the plain container expression (so a re-check of
+    # this statement sees forMut != 0); the VM writes the last loop variable back after every iteration (execMutFor, 15).
+    if s.forMut == 0:
+      let (mnm, mcont) = mutIterParts(s.forIter)
+      if mnm.len > 0 and not tc.scope.lookupSym(mnm)[0] and mnm notin tc.genericProcs:
+        s.forMut = (if mnm == "mitems": 1 elif mnm == "mpairs": 2 else: 3)
+        s.forIter = mcont
+    if s.forMut != 0:
+      let mname = (if s.forMut == 1: "mitems" elif s.forMut == 2: "mpairs" else: "mvalues")
+      s.forCount = 0
+      s.forIsIter = false
+      s.forUnpack = false
+      let mt = tc.checkExpr(s.forIter)
+      if not tc.isMutableLVal(s.forIter):
+        cfail("TypeError", "'" & mname & "' needs a mutable (var) container: declare it with 'var' " &
+              "and pass the variable itself, not a call result", s.line, tc.curFile)
+      let wantVars = (if s.forMut == 2: 2 else: 1)
+      if s.forVars.len != wantVars:
+        cfail("TypeError", "'" & mname & "' needs " & $wantVars & " loop variable(s)" &
+              (if s.forMut == 2: " (for i, x in mpairs(xs))" else: ""), s.line, tc.curFile)
+      let mIsTab = (mt.kind == tkTable and not mt.tabIsSet)
+      if s.forMut == 1 and mt.kind != tkSeq:
+        cfail("TypeError", "'mitems' requires a seq[T] (use mvalues or mpairs for a Table), got '" & $mt & "'",
+              s.line, tc.curFile)
+      if s.forMut == 3 and not mIsTab:
+        cfail("TypeError", "'mvalues' requires a Table[K, V], got '" & $mt & "'", s.line, tc.curFile)
+      if s.forMut == 2 and mt.kind != tkSeq and not mIsTab:
+        cfail("TypeError", "'mpairs' requires a seq[T] or a Table[K, V], got '" & $mt & "'", s.line, tc.curFile)
+      let mSaved = tc.scope
+      tc.scope = newScope(mSaved)
+      if s.forMut == 1:
+        let (_, slE) = tc.allocVarSlot(s.forVars[0], mt.seqElem, true)
+        s.forSlots = @[slE]
+      elif s.forMut == 3:
+        let (_, slV) = tc.allocVarSlot(s.forVars[0], mt.tabVal, true)
+        s.forSlots = @[slV]
+      else:
+        let (_, slA) = tc.allocVarSlot(s.forVars[0], (if mIsTab: mt.tabKey else: tInt), false)
+        let (_, slB) = tc.allocVarSlot(s.forVars[1], (if mIsTab: mt.tabVal else: mt.seqElem), true)
+        s.forSlots = @[slA, slB]
+      inc tc.loopDepth
+      for st in s.forBody: tc.checkStmt(st)
+      dec tc.loopDepth
+      tc.scope = mSaved
+      return
     if s.forVars.len == 1 and s.forIter.kind == ekBinary and s.forIter.binOp in ["..", "..<"]:
       discard tc.checkExpr(s.forIter)
       s.forIsRange = true
@@ -499,6 +559,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     tc.curIsFunc = s.procIsFunc
     for i in 0 ..< s.procBody.len:
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
+        hintLambda(s.procBody[i].exprStmt, retT)
         let exprT = tc.checkExpr(s.procBody[i].exprStmt)
         if tc.coerceTo(s.procBody[i].exprStmt, exprT, retT):
           s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
@@ -543,6 +604,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if s.retExpr.isNil:
       if tc.curRet.kind != tkVoid and false: discard # bare 'return' returns 'result'!
     else:
+      hintLambda(s.retExpr, tc.curRet)
       let rt = tc.checkExpr(s.retExpr)
       if not tc.coerceTo(s.retExpr, rt, tc.curRet):
         cfail("TypeError", "Return type mismatch: expected " & $tc.curRet & ", got " & $rt, s.line, tc.curFile)

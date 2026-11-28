@@ -1,0 +1,13 @@
+proc say(msg: string, level: int = 1) =
+  echo "[" & $level & "] " & msg
+
+say "start"
+say "warn", 2
+say "named", level = 3
+if true: say "inline"
+
+proc run(): int =
+  say "in proc"
+  return 7
+
+echo run()

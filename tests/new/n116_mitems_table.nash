@@ -1,0 +1,4 @@
+# expect-error: 'mitems' requires a seq[T]
+var t = {"a": 1}
+for v in mitems(t):
+  echo v

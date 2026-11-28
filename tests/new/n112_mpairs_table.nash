@@ -1,0 +1,9 @@
+var t = {"a": 1, "b": 2}
+for k, v in mpairs(t):
+  v = v * 10
+echo t["a"]
+echo t["b"]
+for v in mvalues(t):
+  v += 1
+echo t["a"]
+echo t["b"]

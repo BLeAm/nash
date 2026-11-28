@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 11** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 16** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -8,7 +8,12 @@ rev 7 = sessions are mostly sequential (14.1, 14.10 simplified);
 rev 8 = this file is updated by patch (R8, 14.4);
 rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index;
 rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments, interned field names (5, 7, 10, 15, 17);
-rev 11 = perf round 2 from a real profile: no per-execution copies in `skIf` / `callProc` (17). If you were given an older revision, ask the maintainer for the latest.
+rev 11 = perf round 2 from a real profile: no per-execution copies in `skIf` / `callProc` (17);
+rev 12 = untyped lambdas (8, 10, 15, 17);
+rev 13 = `mitems`/`mpairs`/`mvalues` (7.3, 8, 15, 17);
+rev 14 = command-call syntax (8, 10, 15, 17);
+rev 15 = docs only: verified state after revs 12-14 (97 tests);
+rev 16 = command call with a parenthesised lambda (`xs.filter (x) => x > 4`, 8), 98 tests. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -16,10 +21,11 @@ rev 11 = perf round 2 from a real profile: no per-execution copies in `skIf` / `
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 71 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 98 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
-`func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`).
+`func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
+untyped lambdas, `mitems`/`mpairs`/`mvalues`, command-call syntax (`foo a, b`).
 
 ---
 
@@ -294,6 +300,15 @@ runs, the iterator's own context is popped, so a `yield` inside it belongs to th
 
 ---
 
+### 7.3 Mutable iteration (`mitems` / `mpairs` / `mvalues`)
+
+There are no `var` references, so mutable iteration is a copy-back loop: the checker (11) lowers `for x in mitems(xs)` (also
+`xs.mitems`, `xs.mitems()`) to `Stmt.forMut` (1 `mitems`, 2 `mpairs`, 3 `mvalues`) + the plain container expression and allocates the
+LAST loop variable as mutable. `execMutFor` (15) stores it into the container after every iteration, in a `finally`, so a `break`,
+`return`, `continue` or an exception keeps the changes made so far. The container must satisfy `isMutableLVal` (a `var`, a `var`
+parameter, a field or element of one). A seq is walked live (length fixed at loop start), a Table over a snapshot of its keys.
+A user proc named `mitems`/`mpairs`/`mvalues` takes precedence. Outside a `for` the names are a TypeError (09).
+
 ## 8. Feature notes
 
 * **Lexer tricks (06):** `iterator`, `func`, `converter` are lexed as `tokProc`; `yield` as `tokReturn`; the
@@ -339,6 +354,24 @@ runs, the iterator's own context is popped, so a `yield` inside it belongs to th
   order (skipped parameters get the callee's default expression), publishes them in `lastCandArgs` and clears
   `callNamed`, so the VM only ever sees positional calls (it still reads `callNamed` for object construction).
   Not supported: builtins (clear error). The parser accepts both `name = value` and `name: value` in every call.
+* **Command-call syntax:** `foo a, b` is parsed as `foo(a, b)`; the callee may be a dotted name (`xs.add 5`) and `name = value`
+  arguments are accepted (`say "x", level = 2`). It is recognised only (1) at the start of a statement (also an inline body such as
+  `if c: foo a`) and (2) as the right-hand side of `=`, `var`/`let`, `return`/`yield` and `discard` (`parseExprOrCommand`, 07); never
+  inside a larger expression (`1 + foo a` is an error, as in Nim) and there is no trailing-block form (`foo x:`). `isCommandCallStart`
+  needs a dotted name, WHITESPACE (`Token.spBefore`, set by the lexer: whitespace or a line break directly before the token), then a
+  token of the same line that can only start an argument: identifier, int/float/string/bool/nil literal, `not`, `@`, `[`, `{`, `$x`
+  or a shell literal, or `(` when the matching `)` is followed by `=>` (`xs.filter (x) => x > 4`). Unchanged on purpose: `foo (x)` is an ordinary call already, and `foo -x` / `foo +x` stay binary operators
+  (write `foo(-x)`; `add xs, -1` is fine, only the FIRST argument is affected). The argument list ends at the end of the line (no
+  continuation after a trailing comma). The node is the same `ekCall` as `foo(a, b)`, so nothing after the parser knows the difference.
+* **Untyped lambdas:** `(x) => x * 2`, `x => x * 2`, `(a, b) => a + b`, mixed `(acc: int, x) => ...`. The parser leaves
+  `ParamDecl.typ` nil for an untyped parameter (`parseParamList(allowUntyped = true)`, arrow lambdas only; `proc(x) = ...` still needs
+  types). The type checker never infers parameter types from the body: `hintLambda` / `hintLambdaTypes` (08) store the expected
+  parameter types in `Expr.lamHint` BEFORE the lambda is checked, and the `ekLambda` branch of `checkExpr` (10) reads them (error
+  "Cannot infer the type of lambda parameter" without a hint). Hint sources: `checkProcCallSig` (every user-proc call, overloads and
+  named arguments included), `inferGenericCall` (untyped lambdas are checked AFTER the other arguments bound the type parameters;
+  the lambda's type then binds the rest, e.g. `R` of `proc(a: T): R`), builtins `map filter any all foldl` (09), a declared `var`/`let`
+  type, an assignment target, `return` and the last expression of a proc body (11). Not hinted (annotate the parameters there): seq/table
+  literals, object-construction fields, `case`/`if` branches, lambdas nested as the body of another lambda.
 
 ---
 
@@ -389,6 +422,10 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
 13. A finished call releases its register frame (`releaseFrame`, 12): `callProc`, `callProcVals` and `runIterator` clear the
    managed slots of their frame when they end (also on exceptions). Any new way to run a body in a fresh frame must do the same,
    otherwise the values of the finished call stay reachable from `vm.regs` and the memory is never freed.
+14. An untyped lambda can only be checked after `hintLambda` gave it its parameter types. A new place that checks an expression against
+   a known proc type (a new kind of call, an initialiser, a field) must call `hintLambda(e, expectedType)` before `checkExpr(e)`.
+15. `Token.spBefore` is filled in by the loop head of `tokenize` (06) for the first token of the previous iteration; a token
+   built by hand (e.g. `Token(kind: tokEof, ...)`) simply has it false. Do not use it for anything but command-call detection.
 ---
 
 ## 11. Recipes
@@ -425,7 +462,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters.
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -616,7 +653,9 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | `TcSnapshot` fix (explicit field list + overload tables) + Tab candidate menu | done outside this workflow (Gemini's attempt at `TcSnapshot` failed) | master | 21, 19, 20 | done; `TcSnapshot` rollback checked in the REPL |
 | Use the exported lists in highlight/completion (replace the copies in 17/19) | Claude | master | 17, 19 | open (17/19 still use their own `NashKeywords` / `NashBuiltinFuncs` copies) |
 | Named arguments for procs; `HashSet[T]`/`set[T]`/`OrderedSet[T]` (patches `named-args`, `hashset`, `hashset-seqlike`) | Claude | merged to master | 04–11, 13, 14, 16, 17, 19 | done (71 tests green, rev 9) |
-| Untyped lambdas | Claude | master | 07, 09, 10, 13 | ready (touches different files than the row above, so it need not wait) |
+| Untyped lambdas (patch `claude-untyped-lambda`) | Claude | master | 04, 07–11 | done (rev 12, 97 tests green) |
+| `mitems`/`mpairs`/`mvalues` (patch `claude-mitems`, requires the row above) | Claude | master | 04, 09, 11, 15, 16 | done (rev 13, 97 tests green) |
+| Command-call syntax (patch `claude-command-call`, requires both rows above) | Claude | master | 06, 07 | done (rev 14, 97 tests green) |
 
 ### 14.10 Switching sessions, and occasional parallel work
 
@@ -634,10 +673,9 @@ Sessions mostly run one after another. What makes the switch seamless is the han
 
 ## 15. Known limitations / roadmap
 
-Not implemented: closure iterators (`.next`), `mitems`/`mpairs`, generic type aliases and default type
+Not implemented: closure iterators (`.next`), generic type aliases and default type
 arguments, generic procs nested in procs, sized integers (`uint8`, `int32`…), user `++`/`--`, upcasting of
-`ref` objects (a `ref ValueError` where `ref Exception` is expected), lambdas without parameter types
-(`(x) => x * 2`), command-call syntax (`foo a, b`), named arguments for builtins, module
+`ref` objects (a `ref ValueError` where `ref Exception` is expected), named arguments for builtins, module
 namespaces (`lib.f()`, `from lib import f`; today `import` merges everything into one scope and a later
 definition silently wins), `$("cmd")` as a shell call (intentionally not supported — it is string conversion).
 
@@ -664,8 +702,11 @@ inside a block keeps its slot until the proc ends (only the end of a call releas
 NAME (linear `FieldMap` lookup), a typechecker-assigned slot index would remove the lookup but has to cope with case objects,
 inheritance and the optional `msg` of exceptions.
 
-Planned order (language side): untyped lambdas, `mitems`/`mpairs`,
-command-call syntax, import/namespaces, named arguments for builtins (named arguments for procs and
+`mitems` / `mpairs` / `mvalues` work on a seq or a Table only (not on strings or sets); the iterator-call form is recognised only as the
+iterable of a `for` (a user iterator of the same name wins); a closure that captures the mutable loop variable and assigns to it is not
+written back.
+
+Planned order (language side): import/namespaces, named arguments for builtins (named arguments for procs and
 `set[T]`/`HashSet[T]` are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu, `!` completion,
 `:full_help` manual (write the manual last, after the language side stabilises).
 
@@ -709,3 +750,6 @@ command-call syntax, import/namespaces, named arguments for builtins (named argu
 | `callProc` reserves the callee frame before evaluating the arguments and stores them straight into it | a nested call in an argument then builds its frame above it; removes the per-call `argVals` allocation |
 | `FieldMap` keys are interned (shared) names | every object instance used to own a heap copy of each of its field names |
 | In hot VM paths never bind a heap-owning element of an AST seq/field with `for x in ...` or `let x = seq[i]` (use index access) | perf on `fib(35)`: the copy of `s.ifBranches` entries and of `ProcParamType` showed up as allocation, `rememberCycle` and `eqcopy_`/`eqdestroy_` time; first profile top: `evalExpr` 25%, `callProc` 11%, `=destroy(Val)` 11%, `execStmt` 11% |
+| Untyped lambda parameters are never inferred from the body; the expected proc type is pushed down (`hintLambda`, `Expr.lamHint`) before the lambda is checked | Nim-like (`sugar`) lambdas without a bidirectional inference engine; generic calls check lambdas last so that `T` is already bound |
+| `mitems`/`mpairs`/`mvalues` are a copy-back `for` loop (`Stmt.forMut`, `execMutFor`), not aliasing references | value semantics without `var` references; the write-back in a `finally` keeps partial changes on `break`/`return`/exceptions like Nim's aliasing would |
+| Command calls are parsed only at statement level and as the right-hand side of `=`/var/let/return/discard, and need whitespace + an unambiguous argument start (`Token.spBefore`); `foo -x` stays binary | matches Nim where it matters, cannot change the meaning of any existing expression (`a -1`, `a - 1`, `a[i]`, `f (x)`) |

@@ -1,0 +1,15 @@
+var xs = @[1, 2, 3]
+for x in mitems(xs):
+  x = x * 2
+echo xs
+for x in xs.mitems:
+  x += 1
+echo xs
+var names = @["a", "b"]
+for n in mitems(names):
+  n = n & "!"
+echo names
+for x in mitems(xs):
+  if x > 5: break
+  x = 0
+echo xs

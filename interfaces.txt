@@ -239,7 +239,7 @@ proc parseTypeNode(p: var Parser): TypeNode
 
 proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
 proc isArrowAfterParen(p: Parser): bool =
-proc parseParamList(p: var Parser): seq[ParamDecl] =
+proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
 proc parseTypeNode(p: var Parser): TypeNode =
 proc parsePrimary(p: var Parser): Expr =
 proc customOpPrec(lex: string): int =
@@ -247,6 +247,9 @@ proc isPrefixOpLexeme(lex: string): bool =
 proc parseUnary(p: var Parser): Expr =
 proc binPrec(t: Token): int =
 proc parseExpr(p: var Parser, minPrec = 0): Expr =
+proc isCommandCallStart(p: Parser): bool =
+proc parseCommandCall(p: var Parser): Expr =
+proc parseExprOrCommand(p: var Parser): Expr =
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
 proc parseBlock(p: var Parser): seq[Stmt] =
 proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
@@ -286,6 +289,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType
 proc checkStmt(tc: TypeChecker, s: Stmt)
 
 proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
+proc isUntypedLambda(e: Expr): bool =
+proc hintLambdaTypes(e: Expr, ptypes: seq[NType]) =
+proc hintLambda(e: Expr, expected: NType) =
 
 ------------- src/09_typechecker_builtins.nim ------------
 
@@ -365,6 +371,7 @@ proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
 proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
                     body: seq[Stmt], line: int): (bool, int) =
 proc isIterBuiltinCall(tc: TypeChecker, e: Expr): bool =
+proc mutIterParts(e: Expr): (string, Expr) =
 proc checkStmtInner(tc: TypeChecker, s: Stmt)
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
@@ -421,6 +428,8 @@ proc runIterator(vm: VM, fp: int, curClosure: ProcRef, fn: ProcRef, argExprs: se
 proc runExceptBody(vm: VM, fp: int, curClosure: ProcRef, ev: Val, rawMsg: string,
                    types: seq[string], varName: string, isGlobal: bool, slot: int,
                    body: seq[Stmt]): ExecSig =
+proc getSlotVal(vm: VM, isGlobal: bool, slot: int, fp: int): Val {.inline.} =
+proc execMutFor(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
 ------------- src/16_runner_docs.nim ------------

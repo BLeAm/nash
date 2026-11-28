@@ -1,0 +1,28 @@
+proc apply(x: int, f: proc(a: int): int): int =
+  f(x)
+
+proc twice(f: proc(a: int): int, x: int): int =
+  f(f(x))
+
+echo apply(5, (n) => n * n)
+echo twice(n => n + 3, 1)
+let k = 10
+echo apply(2, (n) => n + k)
+echo apply(x = 3, f = (n) => n - 1)
+
+var g: proc(a: int, b: int): int = (a, b) => a * b
+echo g(6, 7)
+g = (p, q) => p - q
+echo g(6, 7)
+
+proc makeAdder(n: int): proc(x: int): int =
+  return (x) => x + n
+
+let add5 = makeAdder(5)
+echo add5(1)
+
+proc makeMul(n: int): proc(x: int): int =
+  (x) => x * n
+
+let m3 = makeMul(3)
+echo m3(4)

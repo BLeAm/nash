@@ -1,0 +1,14 @@
+proc mapAll[T, R](xs: seq[T], f: proc(a: T): R): seq[R] =
+  var res: seq[R]
+  for x in xs:
+    res.add(f(x))
+  return res
+
+echo mapAll(@[1, 2, 3], (x) => x * 10)
+echo mapAll(@["a", "bb"], s => s.len)
+
+proc applyTo[T](x: T, f: proc(a: T): T): T =
+  f(x)
+
+echo applyTo(4, (v) => v + 1)
+echo applyTo("ab", (s) => s & "c")

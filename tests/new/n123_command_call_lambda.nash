@@ -1,0 +1,8 @@
+proc apply(xs: seq[int], f: proc(x: int): int): seq[int] =
+  var res: seq[int]
+  for x in xs:
+    res.add(f(x))
+  return res
+
+let ys = apply @[1, 2, 3], (x) => x * x
+echo ys

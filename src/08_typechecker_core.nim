@@ -207,3 +207,23 @@ proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
   else:
     false
 
+# An arrow lambda with at least one parameter written without a type: `(x) => x * 2`, `x => x * 2`.
+proc isUntypedLambda(e: Expr): bool =
+  if e.isNil or e.kind != ekLambda: return false
+  for lp in e.lamParams:
+    if lp.typ.isNil: return true
+  false
+
+# CONTRACT(hintLambda->ekLambda): the lambda check (10) takes the types of its untyped parameters from
+# Expr.lamHint; call this BEFORE checkExpr of an argument / initialiser / return value that may be an untyped lambda.
+# Harmless for every other expression; the hint stays on the node, so re-checking stays idempotent.
+proc hintLambdaTypes(e: Expr, ptypes: seq[NType]) =
+  if not e.isUntypedLambda() or e.lamParams.len != ptypes.len: return
+  e.lamHint = ptypes
+
+proc hintLambda(e: Expr, expected: NType) =
+  if expected.isNil or expected.kind != tkProc or not e.isUntypedLambda(): return
+  var ptypes: seq[NType]
+  for pp in expected.procParams: ptypes.add(pp.typ)
+  e.hintLambdaTypes(ptypes)
+

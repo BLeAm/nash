@@ -166,6 +166,61 @@ proc runExceptBody(vm: VM, fp: int, curClosure: ProcRef, ev: Val, rawMsg: string
   finally:
     discard vm.excStack.pop()
 
+proc getSlotVal(vm: VM, isGlobal: bool, slot: int, fp: int): Val {.inline.} =
+  if isGlobal: vm.globals[slot] else: vm.regs[fp + slot]
+
+# `for x in mitems(xs)` / `for i, x in mpairs(xs)` / `for k, v in mpairs(t)` / `for v in mvalues(t)` (Stmt.forMut != 0).
+# NOTE(design): the last loop variable is a normal (mutable) slot; after every iteration its value is stored back into the
+# container, also when the body breaks, returns or raises (try/finally). A seq is walked live with its length fixed at loop
+# start; a Table over a snapshot of its keys (keys removed by the body are skipped, new keys are not visited).
+proc execMutFor(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
+  let cont = vm.evalExpr(fp, curClosure, s.forIter)
+  if cont.kind != vkSeq and cont.kind != vkTable:
+    rfail("'mitems' / 'mpairs' / 'mvalues' need a seq or a Table", s.line)
+  let wbSlot = s.forSlots[^1]
+  var keys: seq[Val]
+  var n = 0
+  if cont.kind == vkSeq:
+    n = cont.vSeq.data.len
+  else:
+    for k in cont.vTab.data.keys: keys.add(k)
+    n = keys.len
+  var idx = 0
+  while idx < n:
+    if cont.kind == vkSeq:
+      if idx >= cont.vSeq.data.len: break
+      if s.forMut == 2: vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkInt, vInt: idx))
+      vm.setSlot(s.forIsGlobal, wbSlot, fp, cont.vSeq.data[idx])
+    else:
+      if not cont.vTab.data.hasKey(keys[idx]):
+        inc idx
+        continue
+      if s.forMut == 2: vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, keys[idx])
+      vm.setSlot(s.forIsGlobal, wbSlot, fp, cont.vTab.data[keys[idx]])
+    var outSig = ExecSig(kind: sigNone)
+    var stop = false
+    try:
+      for st in s.forBody:
+        let sig = vm.execStmt(fp, curClosure, st)
+        if sig.kind == sigReturn:
+          outSig = sig
+          stop = true
+          break
+        if sig.kind == sigBreak:
+          if sig.label.len > 0: outSig = sig
+          stop = true
+          break
+        if sig.kind == sigContinue: break
+    finally:
+      let nv = vm.getSlotVal(s.forIsGlobal, wbSlot, fp)
+      if cont.kind == vkSeq:
+        if idx < cont.vSeq.data.len: cont.vSeq.data[idx] = nv
+      elif cont.vTab.data.hasKey(keys[idx]):
+        cont.vTab.data[keys[idx]] = nv
+    if stop: return outSig
+    inc idx
+  ExecSig(kind: sigNone)
+
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
   case s.kind
   of skGroup:
@@ -244,6 +299,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
         if sig.kind == sigContinue: break
 
   of skFor:
+    if s.forMut != 0: return vm.execMutFor(fp, curClosure, s)
     if s.forIsIter:
       let ce = s.forIter
       var itFn: ProcRef

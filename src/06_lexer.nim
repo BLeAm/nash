@@ -18,6 +18,7 @@ type
     kind: TokKind
     lexeme: string
     line: int
+    spBefore: bool    # whitespace (or a line break) directly before the token; used by command-call syntax (07)
 
 # CONTRACT(06->17,19): single source of truth for highlighting/completion. nashKeywordList must contain EXACTLY the
 # words that `tokenize` (below) turns into a keyword/operator token; `python3 tools/check_sync.py` verifies it.
@@ -100,8 +101,16 @@ proc tokenize(src: string, file = ""): seq[Token] =
     indentStack = @[0]
     parenDepth = 0
     atLineStart = true
+    spMark = 0          # tokens before this index already carry their spBefore flag
+    spCur = false       # whitespace before the character the current iteration starts at
 
   while i < src.len:
+    # NOTE(design): an iteration may add several tokens or none; the flag goes to the first token the previous
+    # iteration produced (every `continue` of the loop body ends up here as well).
+    if result.len > spMark:
+      result[spMark].spBefore = spCur
+      spMark = result.len
+    spCur = i > 0 and src[i - 1] in {' ', '\t', '\n', '\r'}
     if atLineStart and parenDepth == 0:
       var spaces = 0
       while i < src.len and (src[i] == ' ' or src[i] == '\t'):
@@ -346,6 +355,8 @@ proc tokenize(src: string, file = ""): seq[Token] =
     else:
       cfail("LexerError", "Unexpected character '" & $ch & "'", line, file)
 
+  if result.len > spMark:
+    result[spMark].spBefore = spCur
   if result.len > 0 and result[^1].kind != tokNewline:
     result.add(Token(kind: tokNewline, line: line))
   while indentStack.len > 1:

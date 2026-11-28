@@ -1,0 +1,3 @@
+let xs = @[1, 2, 3]
+echo xs.foldl(0, (acc: int, x) => acc + x)
+echo xs.foldl(1, (acc, x: int) => acc * (x + 1))

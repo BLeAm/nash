@@ -1,0 +1,3 @@
+# expect-error: can only be used as the iterator of a 'for' loop
+var xs = @[1]
+let ys = mitems(xs)

@@ -1,0 +1,17 @@
+proc greet(name: string) =
+  echo "hello " & name
+
+proc addTwo(a: int, b: int): int =
+  a + b
+
+proc show(x: int) =
+  echo x
+
+greet "world"
+show addTwo(1, 2)
+var xs: seq[int]
+xs.add 5
+add xs, 6
+echo xs
+let n = addTwo 3, 4
+echo n

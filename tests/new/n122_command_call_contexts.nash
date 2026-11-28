@@ -1,0 +1,14 @@
+proc twice(x: int): int =
+  x * 2
+
+proc quad(x: int): int =
+  return twice twice(x)
+
+proc noop(x: int) = discard
+
+discard twice 4
+var r = 0
+r = twice 21
+echo r
+echo quad(3)
+noop 1
