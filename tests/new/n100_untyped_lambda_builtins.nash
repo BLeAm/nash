@@ -1,0 +1,10 @@
+let xs = @[1, 2, 3, 4]
+echo xs.map((x) => x * 2)
+echo xs.filter(x => x mod 2 == 0)
+echo xs.map(x => $x & "!")
+echo xs.foldl(0, (acc, x) => acc + x)
+echo xs.any(x => x > 3)
+echo xs.all((x) => x > 3)
+let names = @["bob", "al"]
+echo names.map(n => n.len)
+echo map(xs, (x) => x + 1)

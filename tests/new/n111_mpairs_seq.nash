@@ -1,0 +1,7 @@
+var xs = @[10, 20, 30]
+for i, x in mpairs(xs):
+  x = x + i
+echo xs
+for i, x in xs.mpairs:
+  if i == 1: x = 0 - 1
+echo xs

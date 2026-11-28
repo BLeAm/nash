@@ -1,0 +1,4 @@
+# expect-error: needs a mutable (var) container
+let xs = @[1, 2]
+for x in mitems(xs):
+  echo x

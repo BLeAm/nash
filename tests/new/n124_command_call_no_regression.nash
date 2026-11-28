@@ -1,0 +1,12 @@
+let a = 5
+let b = a -1
+let c = a - 1
+let d = a-1
+echo b
+echo c
+echo d
+let xs = @[10, 20, 30]
+echo xs [1] + 1
+proc id(x: int): int =
+  x
+echo id (7)

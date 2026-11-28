@@ -1,0 +1,9 @@
+let xs = @[1, 2, 3, 4, 5, 6]
+let big = xs.filter (x) => x > 4
+echo big
+let ys = xs.map (x) => x * 2
+echo ys
+echo xs.filter(x => x > 5)
+proc id(x: int): int =
+  x
+echo id (7)

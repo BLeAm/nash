@@ -1,0 +1,3 @@
+# expect-error: 'filter' requires
+let xs = @[1, 2, 3]
+echo xs.filter(x => x + 1)

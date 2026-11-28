@@ -386,7 +386,9 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     return (true, NType(kind: tkSeq, seqElem: tup))
   of "map":
     reqCount(2, 2)
-    let t0 = argT(0); let fn = argT(1)
+    let t0 = argT(0)
+    if isSeqLike(t0): hintLambdaTypes(args[1], @[elemOf(t0)])
+    let fn = argT(1)
     if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
        not sameType(elemOf(t0), fn.procParams[0].typ):
       cfail("TypeError", "'map' requires (seq[T], proc(x: T): R) or (HashSet[T], proc(x: T): R)", line, tc.curFile)
@@ -398,21 +400,27 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     return (true, NType(kind: tkSeq, seqElem: fn.procRet))
   of "filter":
     reqCount(2, 2)
-    let t0 = argT(0); let fn = argT(1)
+    let t0 = argT(0)
+    if isSeqLike(t0): hintLambdaTypes(args[1], @[elemOf(t0)])
+    let fn = argT(1)
     if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
        not sameType(elemOf(t0), fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
       cfail("TypeError", "'filter' requires (seq[T], proc(x: T): bool) or (HashSet[T], proc(x: T): bool)", line, tc.curFile)
     return (true, t0)
   of "any", "all":
     reqCount(2, 2)
-    let t0 = argT(0); let fn = argT(1)
+    let t0 = argT(0)
+    if isSeqLike(t0): hintLambdaTypes(args[1], @[elemOf(t0)])
+    let fn = argT(1)
     if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 1 or
        not sameType(elemOf(t0), fn.procParams[0].typ) or not sameType(fn.procRet, tBool):
       cfail("TypeError", "'" & name & "' requires (seq[T], proc(x: T): bool) or (HashSet[T], proc(x: T): bool)", line, tc.curFile)
     return (true, tBool)
   of "foldl":
     reqCount(3, 3)
-    let t0 = argT(0); let initT = argT(1); let fn = argT(2)
+    let t0 = argT(0); let initT = argT(1)
+    if isSeqLike(t0): hintLambdaTypes(args[2], @[initT, elemOf(t0)])
+    let fn = argT(2)
     if not isSeqLike(t0) or fn.kind != tkProc or fn.procParams.len != 2 or
        not sameType(fn.procParams[0].typ, initT) or not sameType(fn.procParams[1].typ, elemOf(t0)) or
        not sameType(fn.procRet, initT):
@@ -479,6 +487,10 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if t0.kind == tkTable:
       return (true, NType(kind: tkSeq, seqElem: NType(kind: tkTuple, tupFields: @[("", t0.tabKey), ("", t0.tabVal)])))
     cfail("TypeError", "'pairs' requires seq[T], string or Table[K, V]", line, tc.curFile)
+  of "mitems", "mpairs", "mvalues":
+    # the `for` statement lowers these calls itself (11); anywhere else there is nothing to write back into
+    cfail("TypeError", "'" & name & "' can only be used as the iterator of a 'for' loop, e.g. for x in " & name & "(xs):",
+          line, tc.curFile)
   of "enumerate":
     reqCount(1, 2)
     if args.len == 2 and not sameType(argT(1), tInt):

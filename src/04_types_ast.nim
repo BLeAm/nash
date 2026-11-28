@@ -174,7 +174,8 @@ type
       lamLocalCount: int
       lamResultSlot: int
       lamInferRet: bool
-      lamParams: seq[ParamDecl]
+      lamParams: seq[ParamDecl]     # ParamDecl.typ is nil for an untyped parameter (arrow lambdas only)
+      lamHint: seq[NType]           # types for the untyped parameters, set by hintLambda before the lambda is checked
       lamUsesUp: bool
       lamRet: TypeNode
       lamBody: seq[Stmt]
@@ -249,6 +250,7 @@ type
       forIsIter: bool       # iterating a user-defined inline iterator
       forCount: int         # 1 = countup(...), 2 = countdown(...): allocation-free counting loop
       forUnpack: bool       # items are tuples unpacked into the loop variables (pairs/enumerate/zip)
+      forMut: int           # 0 = normal, 1 = mitems, 2 = mpairs, 3 = mvalues: the LAST loop variable is written back (execMutFor)
     of skCase:
       caseExpr: Expr
       caseBranches: seq[tuple[pats: seq[CasePattern], body: seq[Stmt]]]

@@ -106,6 +106,7 @@ proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, l
           (if minArgs != fnT.procParams.len: ".." & $fnT.procParams.len else: "") &
           " arg(s), got " & $args.len, line, tc.curFile)
   for i, a in args:
+    hintLambda(a, fnT.procParams[i].typ)
     let at = tc.checkExpr(a)
     if not sameType(fnT.procParams[i].typ, at) and
        (fnT.procParams[i].isVar or tc.findConverter(at, fnT.procParams[i].typ) < 0):
@@ -305,7 +306,11 @@ proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, g
   if tc.explicitName == tmpl.procName:
     for i in 0 ..< min(tc.explicitTypeArgs.len, names.len): binds[names[i]] = tc.explicitTypeArgs[i]
   if args.len > tmpl.procParams.len: return false
+  var lamArgs: seq[int]          # untyped lambdas wait until the other arguments have bound their type parameters
   for i in 0 ..< args.len:
+    if args[i].isUntypedLambda():
+      lamArgs.add(i)
+      continue
     var at: NType = nil
     try:
       at = tc.checkExpr(args[i])
@@ -313,6 +318,31 @@ proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, g
       return false
     if at.isNil or at.kind == tkNil: continue
     if not tc.unifyTypeNode(tmpl.procParams[i].typ, at, names, binds): return false
+  for li in lamArgs:
+    # proc(a: T): R  with T already bound: resolve the parameter types, check the lambda, unify its type to bind R
+    let ptn = tmpl.procParams[li].typ
+    if ptn.isNil or ptn.kind != tnProc or ptn.tnProcParams.len != args[li].lamParams.len: return false
+    var bnames: seq[string]
+    var btypes: seq[NType]
+    for n in names:
+      if n in binds:
+        bnames.add(n)
+        btypes.add(binds[n])
+    var lamTypes: seq[NType]
+    let savedB = tc.bindTypeParams(bnames, btypes)
+    try:
+      for pp in ptn.tnProcParams: lamTypes.add(tc.resolveType(pp.typ))
+    except NashCompileError:
+      tc.unbindTypeParams(bnames, savedB)
+      return false
+    tc.unbindTypeParams(bnames, savedB)
+    hintLambdaTypes(args[li], lamTypes)
+    var lamT: NType = nil
+    try:
+      lamT = tc.checkExpr(args[li])
+    except NashCompileError:
+      return false
+    if not tc.unifyTypeNode(ptn, lamT, names, binds): return false
   var types: seq[NType]
   for n in names:
     if n notin binds: return false
@@ -1114,8 +1144,20 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     e.typ = blkType
   of ekLambda:
     var pTypes: seq[ProcParamType]
-    for p in e.lamParams:
-      let pt = tc.resolveType(p.typ)
+    for pi in 0 ..< e.lamParams.len:
+      let p = e.lamParams[pi]
+      var pt: NType
+      if p.typ.isNil:
+        # untyped parameter: the type comes from the context (hintLambda in 08)
+        if pi < e.lamHint.len and not e.lamHint[pi].isNil:
+          pt = e.lamHint[pi]
+        else:
+          cfail("TypeError", "Cannot infer the type of lambda parameter '" & p.name & "': write it as (" & p.name &
+                ": T) => ..., or use the lambda where its proc type is known (an argument of map/filter/any/all/foldl " &
+                "or of a proc with a proc-typed parameter, a variable or return value with a declared proc type)",
+                e.line, tc.curFile)
+      else:
+        pt = tc.resolveType(p.typ)
       if not p.defaultExpr.isNil and not sameType(pt, tc.checkExpr(p.defaultExpr)):
         cfail("TypeError", "Default value mismatch for parameter '" & p.name & "'", e.line, tc.curFile)
       pTypes.add(ProcParamType(name: p.name, typ: pt, isVar: p.isVar,

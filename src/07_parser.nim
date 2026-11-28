@@ -79,20 +79,25 @@ proc isArrowAfterParen(p: Parser): bool =
     inc idx
   idx < p.toks.len and p.toks[idx].kind == tokArrow
 
-proc parseParamList(p: var Parser): seq[ParamDecl] =
+proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
   discard p.expect(tokLParen)
   if not p.match(tokRParen):
     while true:
       var names = @[p.expect(tokIdent, "Expected parameter name").lexeme]
       while p.match(tokComma):
         names.add(p.expect(tokIdent, "Expected parameter name").lexeme)
-      discard p.expect(tokColon, "Expected ':' in parameter declaration")
-      let isVar = p.match(tokVar)
-      let t = p.parseTypeNode()
+      var isVar = false
+      var t: TypeNode = nil
       var defExpr: Expr = nil
-      if p.cur.kind == tokAssign and p.cur.lexeme == "=":
-        discard p.advance()
-        defExpr = p.parseExpr()
+      if allowUntyped and p.cur.kind != tokColon:
+        discard     # untyped lambda parameter(s): the type comes from the context (hintLambda, 08)
+      else:
+        discard p.expect(tokColon, "Expected ':' in parameter declaration")
+        isVar = p.match(tokVar)
+        t = p.parseTypeNode()
+        if p.cur.kind == tokAssign and p.cur.lexeme == "=":
+          discard p.advance()
+          defExpr = p.parseExpr()
       for n in names:
         result.add(ParamDecl(name: n, typ: t, isVar: isVar, defaultExpr: defExpr))
       if not p.match(tokComma): break
@@ -238,6 +243,14 @@ proc parsePrimary(p: var Parser): Expr =
       let tn = p.parseTypeNode()
       discard p.expect(tokRParen)
       result = Expr(line: ln, kind: ekFromJson, fjExpr: srcExpr, fjTypeNode: tn)
+    elif p.peek().kind == tokArrow:
+      # `x => x * 2`: a lambda with one untyped parameter
+      let pname = p.advance().lexeme
+      discard p.advance()
+      let lamBodyExpr = p.parseExpr()
+      result = Expr(line: ln, kind: ekLambda, lamInferRet: true,
+                    lamParams: @[ParamDecl(name: pname, typ: nil)],
+                    lamBody: @[Stmt(line: ln, kind: skExpr, exprStmt: lamBodyExpr)])
     else:
       result = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
   of tokProc:
@@ -255,7 +268,7 @@ proc parsePrimary(p: var Parser): Expr =
     result = Expr(line: ln, kind: ekLambda, lamInferRet: false, lamParams: params, lamRet: ret, lamBody: body)
   of tokLParen:
     if p.isArrowAfterParen():
-      let params = p.parseParamList()
+      let params = p.parseParamList(allowUntyped = true)
       discard p.expect(tokArrow, "Expected '=>' in arrow lambda")
       let bodyExpr = p.parseExpr()
       result = Expr(line: ln, kind: ekLambda, lamInferRet: true, lamParams: params,
@@ -436,6 +449,59 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr =
     let rhs = p.parseExpr(prec + 1)
     result = Expr(line: opTok.line, kind: ekBinary, binOp: opTok.lexeme, binLeft: result, binRight: rhs)
 
+# ---- command-call syntax:  `foo a, b`  ==  `foo(a, b)` ----
+# Recognised at the start of a statement and as the right-hand side of `=` / var / let / return / yield / discard, never inside a
+# larger expression. Rule: a dotted name, WHITESPACE, then a token of the same line that can only start an argument.
+# `foo (x)` is an ordinary call already; `foo -x` / `foo +x` stay binary operators (write `foo(-x)`).
+# CONTRACT(06->07): relies on Token.spBefore, set by tokenize.
+proc isCommandCallStart(p: Parser): bool =
+  if p.cur.kind != tokIdent: return false
+  var j = p.pos + 1
+  while j + 1 < p.toks.len and p.toks[j].kind == tokDot and p.toks[j + 1].kind == tokIdent:
+    j += 2
+  if j >= p.toks.len: return false
+  let t = p.toks[j]
+  if not t.spBefore or t.line != p.cur.line: return false
+  if t.kind == tokLParen:
+    # `foo (x) => x + 1`: only when the matching ')' is followed by '=>' (otherwise `foo (x)` is an ordinary call)
+    var depth = 1
+    var k = j + 1
+    while k < p.toks.len and depth > 0:
+      if p.toks[k].kind == tokLParen: inc depth
+      elif p.toks[k].kind == tokRParen: dec depth
+      inc k
+    return k < p.toks.len and p.toks[k].kind == tokArrow
+  case t.kind
+  of tokInt, tokFloat, tokStr, tokFmtStr, tokBool, tokNil, tokIdent, tokShellCode, tokShellOut, tokShellBoth,
+     tokNot, tokAt, tokLBracket, tokLBrace, tokDollar:
+    result = true
+  else:
+    result = false
+
+proc parseCommandCall(p: var Parser): Expr =
+  let ln = p.cur.line
+  var target = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
+  while p.cur.kind == tokDot:
+    discard p.advance()
+    let f = p.expect(tokIdent, "Expected a method name after '.'")
+    target = Expr(line: f.line, kind: ekDot, dotTarget: target, dotField: f.lexeme)
+  var args: seq[Expr]
+  var named: seq[tuple[name: string, val: Expr]]
+  while true:
+    if p.cur.kind == tokIdent and p.peek().kind == tokAssign and p.peek().lexeme == "=":
+      # `say "x", level = 2`: a named argument
+      let n = p.advance().lexeme
+      discard p.advance()
+      named.add((n, p.parseExpr()))
+    else:
+      args.add(p.parseExpr())
+    if not p.match(tokComma): break
+  result = Expr(line: ln, kind: ekCall, callTarget: target, callArgs: args, callNamed: named)
+
+proc parseExprOrCommand(p: var Parser): Expr =
+  if p.isCommandCallStart(): result = p.parseCommandCall()
+  else: result = p.parseExpr()
+
 # `defer: X` followed by statements S  ==>  `try: S finally: X`  (runs X when the block is left)
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
   for i in 0 ..< stmts.len:
@@ -579,7 +645,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
     discard p.expect(tokRParen)
     discard p.expect(tokAssign, "Expected '=' after tuple unpacking")
-    let init = p.parseExpr()
+    let init = p.parseExprOrCommand()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
@@ -587,7 +653,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   var tn: TypeNode = nil
   var init: Expr = nil
   if p.match(tokColon): tn = p.parseTypeNode()
-  if p.match(tokAssign): init = p.parseExpr()
+  if p.match(tokAssign): init = p.parseExprOrCommand()
   if tn.isNil and init.isNil:
     cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
   discard p.match(tokNewline)
@@ -848,7 +914,7 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var e: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      e = p.parseExpr()
+      e = p.parseExprOrCommand()
     elif isYield:
       cfail("ParseError", "'yield' requires a value", ln, p.file)
     discard p.match(tokNewline)
@@ -876,15 +942,15 @@ proc parseStmt(p: var Parser): Stmt =
   of tokDiscard:
     discard p.advance()
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      discard p.parseExpr()
+      discard p.parseExprOrCommand()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skDiscard)
 
   else:
-    let lhs = p.parseExpr()
+    let lhs = p.parseExprOrCommand()
     if p.cur.kind == tokAssign:
       let op = p.advance().lexeme
-      let rhs = p.parseExpr()
+      let rhs = p.parseExprOrCommand()
       discard p.match(tokNewline)
       return Stmt(line: ln, kind: skAssign, asgnTarget: lhs, asgnOp: op, asgnVal: rhs)
     discard p.match(tokNewline)
