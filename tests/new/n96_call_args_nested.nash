@@ -1,0 +1,31 @@
+proc idn(x: int): int = x
+
+proc add3(a: int, b: int, c: int = 100): int =
+  return a * 10000 + b * 100 + c
+
+proc bumpq(x: var int): int =
+  x += 1
+  return x
+
+proc fib(n: int): int =
+  if n < 2:
+    return n
+  return fib(n - 1) + fib(n - 2)
+
+proc risky(n: int): int =
+  if n > 1:
+    raise "bad arg"
+  return n
+
+echo add3(idn(1), add3(idn(0), idn(0), idn(0)), idn(3))
+echo add3(idn(2), idn(3))
+var q = 1
+echo add3(bumpq(q), bumpq(q), bumpq(q))
+echo q
+echo fib(10)
+try:
+  echo add3(idn(1), risky(5), idn(2))
+except e:
+  echo "caught"
+echo add3(idn(4), idn(5), idn(6))
+echo fib(7)

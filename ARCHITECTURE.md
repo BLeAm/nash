@@ -1,12 +1,13 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 9** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 10** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
 rev 7 = sessions are mostly sequential (14.1, 14.10 simplified);
 rev 8 = this file is updated by patch (R8, 14.4);
-rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index. If you were given an older revision, ask the maintainer for the latest.
+rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index;
+rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments (5, 7, 10, 15, 17). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -181,6 +182,10 @@ Errors: compile-time `cfail(kind, msg, line, file)` raises `NashCompileError`; r
 * `Val` (kind `vk*`): ints/floats/strings/bools plus ref wrappers (`SeqRef`, `TabRef`, `TupRef`, `ObjRef`, …).
   **Value semantics** are implemented by cloning on assignment/argument passing (`cloneValueSemantics`,
   `cloneFor(expr, val)` in 05/14); reference semantics only through `ref object`/`newRef`.
+* Object fields (`ObjRef.fields`) are a `FieldMap` (04): an insertion-ordered list of (name, value) entries with the table-like API
+  the code already used (`[]`, `[]=`, `hasKey`, `in`, `del`, `getOrDefault`, `pairs`, `len`) and a linear lookup. It replaced an
+  `OrderedTable`, which cost kilobytes per instance. Order = declaration order; case objects add/delete entries when the
+  discriminant changes. Create one with `initFieldMap(capacity)`, never with `initOrderedTable`.
 * `Token` (06): `kind`, `lexeme`, `line`. `Parser` (07): `toks`, `pos`, `prevLine`, `file`; helpers `cur`,
   `advance`, `match`, `expect`, `peek`.
 
@@ -252,15 +257,18 @@ object (with `object of Parent`, inherited fields flattened) / aliases; generic 
 
 * `VM`: register file `vm.regs` with frame base `fp` and stack pointer `vm.sp`; `vm.frames`
   (`ActiveFrame`, used for closure capture); `vm.types`; `vm.excStack`; `vm.yieldStack`; `vm.lastTail`.
-* `callProc` (12) evaluates arguments in the caller frame, allocates the callee frame at `vm.sp`, binds
-  parameters, runs the body, writes back `var` parameters. Before building a frame it calls
+* `callProc` (12) reserves the callee frame at `vm.sp` first, then evaluates each argument in the caller
+  frame straight into it (a nested call inside an argument builds its frame above the reserved one, so no temporary argument list is
+  needed), runs the body, writes back `var` parameters. Before building a frame it calls
   `checkStackDepth` (12): Nash recursion uses the native Nim stack, so once the measured stack use exceeds
   `maxNativeStackBytes` (6 MB, assuming an 8 MB main-thread stack) it raises the catchable runtime error
   `ResourceExhaustedError` ("recursion too deep") instead of crashing with SIGSEGV.
 * `evalExpr` (14) switches on `Expr.kind`; binary operators use precomputed `FastBinOp` (`fbo*`) chosen by the
-  typechecker, falling back to string dispatch (`fboGeneric`).
+  typechecker, falling back to string dispatch (`fboGeneric`). A method-style call `x.f(a)` that stays an `ekDot` call (builtins) keeps its
+  receiver-first argument list in `Expr.callUfcsArgs`, built on first execution (the AST is immutable after checking).
 * `execStmt` (15) returns an `ExecSig` (`sigNone | sigBreak | sigContinue | sigReturn`, with `label`, value).
-  Loops, blocks, `try` propagate non-`sigNone` signals.
+  Loops, blocks, `try` propagate non-`sigNone` signals. `for x in <seq>` walks the live seq by index with the length
+  fixed at loop start (no copy; items appended by the body are not visited); tables are still iterated over a snapshot of their entries.
 * Builtins: typed in 09 (`checkBuiltinCall`), executed in 13 (`evalBuiltin`, a big `case name`).
 
 ### 7.1 Exceptions
@@ -375,6 +383,9 @@ Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd
 12. A call with named arguments is rewritten only after a candidate was chosen (the arranged list is built per
    candidate and published in `lastCandArgs`). After type checking `callNamed` is empty for proc calls; the
    VM never sees named arguments except for object construction.
+13. A finished call releases its register frame (`releaseFrame`, 12): `callProc`, `callProcVals` and `runIterator` clear the
+   managed slots of their frame when they end (also on exceptions). Any new way to run a body in a fresh frame must do the same,
+   otherwise the values of the finished call stay reachable from `vm.regs` and the memory is never freed.
 ---
 
 ## 11. Recipes
@@ -411,7 +422,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -642,6 +653,14 @@ Known looseness (accepted for now; revisit when convenient):
 * The REPL keeps hand-written lists of builtin names (`NashBuiltinFuncs`, `NashBuiltinTypes` in 16): every new
   builtin must be added there too (recipe in 11) until the work-board task for the exported lists is done.
 
+Known performance costs (found by reading the code, NOT profiled; profile before changing them): every read of a `string` variable
+copies the buffer (`Val` holds a Nim `string`, string literals are copied on each evaluation); `return <local>` deep-copies the value
+(`cloneFor`); `execStmt` returns an `ExecSig` (about 48 bytes, with a `string` and a `Val`) for every statement; builtins are dispatched
+by `case name` at run time; `captureActiveFrames` copies the slots of every active frame when a closure is created; a local declared
+inside a block keeps its slot until the proc ends (only the end of a call releases it, section 10 item 13); object fields are found by
+NAME (linear `FieldMap` lookup), a typechecker-assigned slot index would remove the lookup but has to cope with case objects,
+inheritance and the optional `msg` of exceptions.
+
 Planned order (language side): untyped lambdas, `mitems`/`mpairs`,
 command-call syntax, import/namespaces, named arguments for builtins (named arguments for procs and
 `set[T]`/`HashSet[T]` are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu, `!` completion,
@@ -680,3 +699,8 @@ command-call syntax, import/namespaces, named arguments for builtins (named argu
 | Sets are a flagged Table (`NType.tabIsSet`, `TabRef.isSet`): one type for `HashSet`/`OrderedSet`/`set`, insertion order, `{a, b}` literal = `ekTableLit` with nil values | R9 (no new enum members), reuses all table code, deterministic output |
 | Set operators (`+ - * < <= > >=`) are lowered to calls of the set builtins during type checking | the VM needs no set operator code |
 | Named arguments are arranged per overload candidate inside `userProcAccepts` and lowered to a positional call; builtins deferred | VM unchanged; overload resolution stays the single choke point |
+| A call releases its register frame when it ends (`releaseFrame`) | values of finished calls stayed reachable from `vm.regs`, so memory was never returned |
+| Object fields are a `FieldMap` (ordered list), not an `OrderedTable` | a table allocated ~1-2 KB per instance (plus a temporary one per constructor call); objects have few fields |
+| `x.builtin(a)` keeps its `ekDot` form; the receiver-first argument list is cached in `Expr.callUfcsArgs` | rewriting builtins to plain calls would touch every builtin's typing rule; a per-site cache removes the per-call allocation |
+| `for x in <seq>` iterates the live seq (length fixed at start) instead of a copy; tables keep the snapshot | copying a big seq (strings deep) before every loop was costly; Nim forbids changing a seq while iterating it |
+| `callProc` reserves the callee frame before evaluating the arguments and stores them straight into it | a nested call in an argument then builds its frame above it; removes the per-call `argVals` allocation |

@@ -1,0 +1,29 @@
+type
+  Meta = object
+    id: int
+    name: string
+    tags: seq[int]
+
+var a = Meta(id: 1, name: "a")
+echo a
+var b = a
+b.id = 2
+b.name = "b"
+b.tags.add(7)
+b.id += 5
+echo a
+echo b
+var c = a
+echo a == c
+c.name = "x"
+echo a == c
+var m = Meta(name: "z", id: 9)
+echo m
+echo m.id + 1
+echo m.name & "!"
+var items: seq[Meta] = @[]
+for i in 0 ..< 3:
+  items.add(Meta(id: i, name: "n" & $i))
+echo items.len
+echo items[2]
+echo items[1].name

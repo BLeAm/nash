@@ -85,7 +85,7 @@ proc defaultVal(t: NType): Val =
     for f in t.tupFields: fs.add((f.name, defaultVal(f.typ)))
     Val(kind: vkTuple, vTup: TupRef(fields: fs))
   of tkObject:
-    var tab = initOrderedTable[string, Val]()
+    var tab = initFieldMap(t.objFields.len)
     var activeTag = ""
     if t.discName.len > 0:
       let dv = defaultVal(t.discType)
@@ -148,7 +148,7 @@ proc cloneDeep(v: Val): Val =
     for f in v.vTup.fields: fs.add((f.name, cloneValueSemantics(f.val)))
     Val(kind: vkTuple, vTup: TupRef(fields: fs))
   of vkObject:
-    var tab = initOrderedTable[string, Val]()
+    var tab = initFieldMap(v.vObj.fields.len)
     for k, val in v.vObj.fields: tab[k] = cloneValueSemantics(val)
     let nt = (if v.vObj.typ.isRef: unrefType(v.vObj.typ) else: v.vObj.typ)
     Val(kind: vkObject, vObj: ObjRef(typ: nt, fields: tab))
@@ -332,7 +332,7 @@ proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
     return Val(kind: vkTuple, vTup: TupRef(fields: fs))
   of tkObject:
     if jn.kind != JObject: rfail("JSON expected object for " & t.objName, line)
-    var objTab = initOrderedTable[string, Val]()
+    var objTab = initFieldMap(t.objFields.len)
     var activeTag = ""
     if t.discName.len > 0:
       let dv = if jn.hasKey(t.discName): jsonNodeToTypedVal(jn[t.discName], t.discType, line)

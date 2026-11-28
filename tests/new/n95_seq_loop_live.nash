@@ -1,0 +1,14 @@
+var xs = @[1, 2, 3]
+var n = 0
+for x in xs:
+  xs.add(x * 10)
+  n += 1
+echo n
+echo xs
+var words = @["a", "bb", "ccc"]
+var total = 0
+for w in words:
+  total += w.len
+echo total
+for i, w in words:
+  echo i, w

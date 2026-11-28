@@ -366,7 +366,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if e.callTarget.kind == ekIdent and e.callTarget.identName in vm.types:
       let ot = vm.types[e.callTarget.identName]
       if ot.kind == tkObject:
-        var provided = initOrderedTable[string, Val]()
+        var provided = initFieldMap(e.callNamed.len + 1)
         for na in e.callNamed:
           provided[na.name] = cloneFor(na.val, vm.evalExpr(fp, curClosure, na.val))
         var activeTag = ""
@@ -374,7 +374,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
           let dv = if ot.discName in provided: provided[ot.discName] else: defaultVal(ot.discType)
           provided[ot.discName] = dv
           activeTag = discTagOf(dv)
-        var objTab = initOrderedTable[string, Val]()
+        var objTab = initFieldMap(ot.objFields.len)
         for fd in ot.objFields:
           if isStaticFieldActive(ot, activeTag, fd):
             objTab[fd.name] = if fd.name in provided: provided[fd.name] else: defaultVal(fd.typ)
@@ -402,12 +402,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       if isFieldProc:
         let fnVal = vm.evalExpr(fp, curClosure, e.callTarget)
         return vm.callProc(fp, curClosure, fnVal.vProc, e.callArgs, e.line)
-      let ufcsArgs = @[recv] & e.callArgs
+      # INVARIANT: the AST is immutable once checked, so the receiver-first list is built once per call site.
+      if e.callUfcsArgs.len == 0:
+        e.callUfcsArgs = @[recv] & e.callArgs
       if not e.callUser:
-        let (isB, bv) = vm.evalBuiltin(fp, curClosure, mname, ufcsArgs, e.line)
+        let (isB, bv) = vm.evalBuiltin(fp, curClosure, mname, e.callUfcsArgs, e.line)
         if isB: return bv
       if mname in procRegistry:
-        return vm.callProc(fp, curClosure, procRegistry[mname], ufcsArgs, e.line)
+        return vm.callProc(fp, curClosure, procRegistry[mname], e.callUfcsArgs, e.line)
       rfail("UFCS proc '" & mname & "' resolution failed", e.line)
 
     if e.callTarget.kind == ekIdent and not e.callUser:
