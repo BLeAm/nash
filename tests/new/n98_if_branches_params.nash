@@ -1,0 +1,27 @@
+proc classify(n: int): string =
+  if n < 0:
+    echo "neg"
+    return "negative"
+  elif n == 0:
+    return "zero"
+  elif n < 10:
+    var s = "small"
+    return s
+  else:
+    return "big"
+
+echo classify(-5)
+echo classify(0)
+echo classify(7)
+echo classify(100)
+
+proc bump(x: var int, by: int = 2) =
+  x += by
+
+var a = 1
+bump(a)
+bump(a, 10)
+echo a
+
+proc fib(n: int): int = if n <= 1: n else: fib(n-1) + fib(n-2)
+echo fib(15)

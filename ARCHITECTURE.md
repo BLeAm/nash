@@ -1,13 +1,14 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 10** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 11** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
 rev 7 = sessions are mostly sequential (14.1, 14.10 simplified);
 rev 8 = this file is updated by patch (R8, 14.4);
 rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index;
-rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments, interned field names (5, 7, 10, 15, 17). If you were given an older revision, ask the maintainer for the latest.
+rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments, interned field names (5, 7, 10, 15, 17);
+rev 11 = perf round 2 from a real profile: no per-execution copies in `skIf` / `callProc` (17). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -424,7 +425,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names.
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -707,3 +708,4 @@ command-call syntax, import/namespaces, named arguments for builtins (named argu
 | `for x in <seq>` iterates the live seq (length fixed at start) instead of a copy; tables keep the snapshot | copying a big seq (strings deep) before every loop was costly; Nim forbids changing a seq while iterating it |
 | `callProc` reserves the callee frame before evaluating the arguments and stores them straight into it | a nested call in an argument then builds its frame above it; removes the per-call `argVals` allocation |
 | `FieldMap` keys are interned (shared) names | every object instance used to own a heap copy of each of its field names |
+| In hot VM paths never bind a heap-owning element of an AST seq/field with `for x in ...` or `let x = seq[i]` (use index access) | perf on `fib(35)`: the copy of `s.ifBranches` entries and of `ProcParamType` showed up as allocation, `rememberCycle` and `eqcopy_`/`eqdestroy_` time; first profile top: `evalExpr` 25%, `callProc` 11%, `=destroy(Val)` 11%, `execStmt` 11% |
