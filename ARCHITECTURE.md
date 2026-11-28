@@ -7,7 +7,7 @@ rev 6 = collaboration protocol for several Claude sessions and feature branches 
 rev 7 = sessions are mostly sequential (14.1, 14.10 simplified);
 rev 8 = this file is updated by patch (R8, 14.4);
 rev 9 = sets and named arguments (6.3, 8, 10, 11, 17), backlog of known looseness (15), test index;
-rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments (5, 7, 10, 15, 17). If you were given an older revision, ask the maintainer for the latest.
+rev 10 = performance round: frame release, compact object fields, UFCS argument cache, live seq loops, callProc frame-first arguments, interned field names (5, 7, 10, 15, 17). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
