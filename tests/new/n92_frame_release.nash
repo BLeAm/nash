@@ -1,0 +1,76 @@
+proc fact(n: int): int =
+  if n <= 1:
+    return 1
+  return n * fact(n - 1)
+
+proc bump(x: var int, by: int) =
+  x += by
+
+proc label(i: int): string =
+  var s = "item"
+  var xs = @[i, i + 1]
+  s = s & $xs[1]
+  return s
+
+proc boom(n: int): int =
+  var big = @[1, 2, 3]
+  if n > 2:
+    raise "too big"
+  return big[n]
+
+proc fill() =
+  var a = @[1, 2, 3]
+  var s = "hello"
+  echo a.len
+  echo s
+
+proc fresh() =
+  var a: seq[int]
+  var s: string
+  echo a.len
+  echo s.len
+
+proc mk(n: int): seq[int] =
+  var r: seq[int] = @[]
+  for i in 0 ..< n:
+    r.add(i)
+  return r
+
+proc grab(): string =
+  var parts = @["x", "y"]
+  var s = ""
+  for p in parts:
+    s = s & p
+  return s
+
+proc sq(n: int): seq[int] =
+  result = @[n, n * n]
+
+iterator countTo(n: int): int =
+  var i = 1
+  while i <= n:
+    yield i
+    i += 1
+
+var total = 0
+bump(total, 5)
+bump(total, 7)
+echo total
+echo fact(5)
+echo label(3)
+echo boom(1)
+try:
+  echo boom(5)
+except e:
+  echo "caught"
+echo boom(0)
+echo label(9)
+var acc = 0
+for v in countTo(4):
+  acc += v
+echo acc
+fill()
+fresh()
+echo mk(4)
+echo grab()
+echo sq(3)

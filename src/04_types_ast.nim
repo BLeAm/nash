@@ -165,6 +165,7 @@ type
       callArgs: seq[Expr]
       callNamed: seq[tuple[name: string, val: Expr]]
       callUser: bool
+      callUfcsArgs: seq[Expr]     # runtime cache of @[receiver] & callArgs for `x.f(...)` (filled by the VM on first run)
     of ekShell:
       shMode: ShellMode
       shParts: seq[Expr]
@@ -318,9 +319,18 @@ type
     fields: seq[tuple[name: string, val: Val]]
     shared: bool
 
+  # NOTE(design): object fields are a small insertion-ordered list (FieldMap), not a hash table: an OrderedTable
+  # costs kilobytes per instance, objects have few fields, and the order is the declaration order.
+  FieldEntry = object
+    key: cstring     # interned (see internField): one shared, never-freed copy per distinct field name
+    val: Val
+
+  FieldMap = object
+    items: seq[FieldEntry]
+
   ObjRef = ref object
     typ: NType
-    fields: OrderedTable[string, Val]
+    fields: FieldMap
     shared: bool
 
   ProcRef = ref object
@@ -362,6 +372,72 @@ let
   tRegex = NType(kind: tkRegex)
   tProcess = NType(kind: tkProcess)
   tNil = NType(kind: tkNil)
+
+# ---- FieldMap: insertion-ordered (name -> Val) list with the table-like API the code base uses ----
+var fieldNameTab = initTable[string, cstring]()
+
+# INVARIANT: every FieldEntry.key comes from internField, so equal names have equal pointers.
+proc internField(key: string): cstring =
+  {.cast(gcsafe).}:
+    result = fieldNameTab.getOrDefault(key, nil)
+    if result.isNil:
+      let buf = alloc0(key.len + 1)
+      if key.len > 0: copyMem(buf, unsafeAddr key[0], key.len)
+      result = cast[cstring](buf)
+      fieldNameTab[key] = result
+
+proc keyEq(c: cstring, s: string): bool {.inline.} =
+  if s.len == 0: return c[0] == '\0'
+  equalMem(cast[pointer](c), unsafeAddr s[0], s.len) and c[s.len] == '\0'
+
+proc initFieldMap(cap: int = 0): FieldMap =
+  result.items = newSeqOfCap[FieldEntry](cap)
+
+proc findField(m: FieldMap, key: string): int {.inline.} =
+  for i in 0 ..< m.items.len:
+    if keyEq(m.items[i].key, key): return i
+  -1
+
+# raw access on interned keys (no string creation): used by clone and equality
+proc findRaw(m: FieldMap, key: cstring): int {.inline.} =
+  for i in 0 ..< m.items.len:
+    if cast[pointer](m.items[i].key) == cast[pointer](key): return i
+  -1
+
+proc rawVal(m: FieldMap, i: int): Val {.inline.} = m.items[i].val
+
+proc rawAdd(m: var FieldMap, key: cstring, v: Val) {.inline.} =
+  m.items.add(FieldEntry(key: key, val: v))
+
+iterator rawPairs(m: FieldMap): (cstring, Val) =
+  for e in m.items: yield (e.key, e.val)
+
+proc len(m: FieldMap): int {.inline.} = m.items.len
+
+proc hasKey(m: FieldMap, key: string): bool {.inline.} = m.findField(key) >= 0
+
+proc contains(m: FieldMap, key: string): bool {.inline.} = m.findField(key) >= 0
+
+proc `[]`(m: FieldMap, key: string): Val =
+  let i = m.findField(key)
+  if i < 0: raise newException(KeyError, "key not found: " & key)
+  m.items[i].val
+
+proc `[]=`(m: var FieldMap, key: string, v: Val) =
+  let i = m.findField(key)
+  if i >= 0: m.items[i].val = v
+  else: m.items.add(FieldEntry(key: internField(key), val: v))
+
+proc del(m: var FieldMap, key: string) =
+  let i = m.findField(key)
+  if i >= 0: m.items.delete(i)
+
+proc getOrDefault(m: FieldMap, key: string, def: Val): Val =
+  let i = m.findField(key)
+  if i >= 0: m.items[i].val else: def
+
+iterator pairs(m: FieldMap): (string, Val) =
+  for e in m.items: yield ($e.key, e.val)
 
 proc `$`(t: NType): string =
   if t.isNil: return "void"

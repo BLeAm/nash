@@ -1,0 +1,9 @@
+var ys: seq[int] = @[]
+for i in 0 ..< 5:
+  ys.add(i * i)
+echo ys
+for p in @["n", "x", "c"]:
+  echo ["n", "c"].contains(p)
+var names = @["b", "a"]
+names.add("c")
+echo names.len

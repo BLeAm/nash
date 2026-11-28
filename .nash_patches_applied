@@ -18,3 +18,10 @@ claude-docs-rev7
 claude-docs-rev8
 hashset-seqlike
 docs-sets-named-args
+perf-release-frame-regs
+perf-compact-obj-fields
+perf-ufcs-args-cache
+perf-seq-loop-live
+perf-callproc-frame-args
+fix-n92-n96-tests
+perf-intern-field-names

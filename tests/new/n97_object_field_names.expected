@@ -1,0 +1,14 @@
+P(x: 1, name: "a")
+Q(name: "b", x: 2)
+true
+false
+a
+1
+true
+false
+deep
+other
+3
+q3
+6
+false

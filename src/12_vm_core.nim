@@ -67,7 +67,7 @@ proc makeExcVal(vm: VM, typeName, msg: string): Val =
   if t.isNil:
     t = NType(kind: tkObject, objName: typeName, isRef: true,
               objFields: @[ObjectFieldDef(name: "msg", typ: tStr)])
-  var tab = initOrderedTable[string, Val]()
+  var tab = initFieldMap(t.objFields.len)
   for fd in t.objFields: tab[fd.name] = defaultVal(fd.typ)
   tab["msg"] = Val(kind: vkStr, vStr: msg)
   Val(kind: vkObject, vObj: ObjRef(typ: t, fields: tab))
@@ -110,6 +110,13 @@ proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
   for fr in vm.frames:
     result[fr.procId] = vm.regs[fr.fp ..< fr.fp + fr.localCount]
 
+# INVARIANT: a frame's register slots are released when its call ends. Otherwise the values of a finished call
+# (seqs, objects, strings) stay reachable from vm.regs until a later call happens to reuse the same slots.
+proc releaseFrame(vm: VM, fp, count: int) {.inline.} =
+  for i in fp ..< fp + count:
+    if vm.regs[i].kind >= vkStr:
+      vm.regs[i] = Val(kind: vkVoid)
+
 # NOTE(design): Nash calls recurse on the native Nim stack (callProc -> execStmt -> evalExpr -> callProc), so
 # unbounded recursion would segfault. The real stack use is measured (the native frame size per Nash call
 # varies a lot, so counting vm.frames would need a magic number). Assumes the usual downward-growing stack
@@ -127,37 +134,34 @@ proc checkStackDepth(line: int) =
 
 proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExprs: seq[Expr], line: int): Val =
   checkStackDepth(line)
-  # Evaluate every argument BEFORE the new frame exists: nested calls inside the
-  # arguments must not overwrite registers of the frame being built.
-  var argVals = newSeqOfCap[Val](fn.params.len)
-  for i in 0 ..< fn.params.len:
-    let p = fn.params[i]
-    if i < argExprs.len:
-      let argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])
-      argVals.add(argVal)      # non-var parameters are immutable, so sharing is safe
-    else:
-      if p.defaultExpr.isNil:
-        rfail("Missing argument " & $(i + 1) & " in call", line)
-      argVals.add(cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, p.defaultExpr)))
-
   let newFp = vm.sp
   let needed = newFp + fn.localCount
   if vm.regs.len < needed:
     vm.regs.setLen(max(needed + 1024, vm.regs.len * 2))
-
-  if fn.resultSlot >= 0:
-    vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
-
   let paramOffset = if fn.resultSlot >= 0: 1 else: 0
   var writeBacks: seq[tuple[paramSlot: int, targetExpr: Expr, orig: Val]]
-  for i in 0 ..< fn.params.len:
-    vm.regs[newFp + paramOffset + i] = argVals[i]
-    if fn.params[i].isVar and i < argExprs.len:
-      writeBacks.add((paramOffset + i, argExprs[i], argVals[i]))
-
+  var framePushed = false
+  # INVARIANT: the callee frame is reserved BEFORE the arguments are evaluated and every argument is stored straight
+  # into it. A nested call inside an argument builds its frame at the new vm.sp (above `needed`), so it cannot overwrite
+  # this frame. The frame goes on vm.frames only when the body starts.
   vm.sp = needed
-  vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
   try:
+    for i in 0 ..< fn.params.len:
+      let p = fn.params[i]
+      var argVal: Val
+      if i < argExprs.len:
+        argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])   # non-var parameters are immutable, so sharing is safe
+      else:
+        if p.defaultExpr.isNil:
+          rfail("Missing argument " & $(i + 1) & " in call", line)
+        argVal = cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, p.defaultExpr))
+      vm.regs[newFp + paramOffset + i] = argVal
+      if p.isVar and i < argExprs.len:
+        writeBacks.add((paramOffset + i, argExprs[i], argVal))
+    if fn.resultSlot >= 0:
+      vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
+    vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
+    framePushed = true
     for st in fn.body:
       let sig = vm.execStmt(newFp, fn, st)
       if sig.kind == sigReturn:
@@ -175,13 +179,15 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
   finally:
     var wbIdx: seq[int]
     var wbVals: seq[Val]
-    for wi in 0 ..< writeBacks.len:
-      let curVal = vm.regs[newFp + writeBacks[wi].paramSlot]
-      if not sameInstance(curVal, writeBacks[wi].orig):
-        wbIdx.add(wi)
-        wbVals.add(curVal)
-    discard vm.frames.pop()
+    if framePushed:
+      for wi in 0 ..< writeBacks.len:
+        let curVal = vm.regs[newFp + writeBacks[wi].paramSlot]
+        if not sameInstance(curVal, writeBacks[wi].orig):
+          wbIdx.add(wi)
+          wbVals.add(curVal)
+      discard vm.frames.pop()
     vm.sp = newFp
+    vm.releaseFrame(newFp, fn.localCount)
     for j in 0 ..< wbIdx.len:
       vm.assignLVal(callerFp, callerClosure, writeBacks[wbIdx[j]].targetExpr, "=", wbVals[j], line)
 
@@ -207,4 +213,5 @@ proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
   finally:
     discard vm.frames.pop()
     vm.sp = newFp
+    vm.releaseFrame(newFp, fn.localCount)
 

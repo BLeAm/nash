@@ -144,6 +144,7 @@ proc runIterator(vm: VM, fp: int, curClosure: ProcRef, fn: ProcRef, argExprs: se
     outSig = vm.yieldStack.pop().outSig
     discard vm.frames.pop()
     vm.sp = newFp
+    vm.releaseFrame(newFp, fn.localCount)
   if outSig.kind == sigBreak and outSig.label.len == 0:
     return ExecSig(kind: sigNone)
   return outSig
@@ -302,8 +303,14 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     let it = vm.callUfcsOrExpr(fp, curClosure, s.forIter)
     case it.kind
     of vkSeq:
-      let seqSnapshot = it.vSeq.data
-      for idx, item in seqSnapshot:
+      # NOTE(design): walks the live seq by index, length fixed at loop start (no copy of the whole seq).
+      let seqRef = it.vSeq
+      let seqLen = seqRef.data.len
+      var idx = -1
+      while true:
+        inc idx
+        if idx >= seqLen or idx >= seqRef.data.len: break
+        let item = seqRef.data[idx]
         if s.forUnpack:
           for vi in 0 ..< s.forVars.len:
             vm.setSlot(s.forIsGlobal, s.forSlots[vi], fp, item.vTup.fields[vi].val)
