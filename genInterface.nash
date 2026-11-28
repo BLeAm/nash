@@ -1,6 +1,7 @@
 #!/usr/bin/env nash
 let
-  filename = "interfaces.txt"
+  argv = parseArgs()
+  filename = try: argv.rest[0] except: "interfaces.txt"
   typePat = re(r"^type.*(?:\r?\n[ \​t]+.*)*","m")
   procPat = re(r"^proc\b(?:[^=(){}]|\([^)]*\)|\{[^}]*\})*=","m")
 
@@ -12,7 +13,7 @@ Project structure
 
 ./nash.nim
 """)
-let files = walkDirRec("./src").filter((e:string) => not(e.endsWith(".bak")))
+let files = walkDirRec("./src").filter((e) => not e.endsWith(".bak"))
 appendFile(filename,&"""{files.join("\n")}
 
 =======================
@@ -30,3 +31,5 @@ for f in files:
     interfaces = data.findAll(procPat).join("\n")
 
   appendFile(filename,&"{types}\n{interfaces}")
+
+echo &"Wrote: {filename}"
