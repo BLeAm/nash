@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 22** (2026-11-28). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 23** (2026-11-29). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -19,7 +19,8 @@ rev 18 = `!cmd` Tab completion (13, 15, 17);
 rev 19 = complete `:full_help` manual (13, 15);
 rev 20 = docs only: verified state after revs 17-19 (104 tests; n76 now expects the unknown-parameter error of a builtin);
 rev 21 = single-quoted strings (8, 12, 17), tests n140-n142;
-rev 22 = docs only: verified state after rev 21 (107 tests). If you were given an older revision, ask the maintainer for the latest.
+rev 22 = docs only: verified state after rev 21 (107 tests);
+rev 23 = regex bytecode VM and pre-filters (2, 12, 17), tests n143-n144. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -27,7 +28,7 @@ rev 22 = docs only: verified state after rev 21 (107 tests). If you were given a
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 107 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 109 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -110,7 +111,7 @@ nim c -d:release -o:<writable output path> nash.nim
 ```
 nash.nim                      # only `include`s the files below, in order
 src/01_diagnostics.nim        # NashCompileError / NashRuntimeError, cfail / rfail
-src/02_regex_engine.nim       # PCRE-flavoured regex engine            (not reviewed in detail)
+src/02_regex_engine.nim       # PCRE-flavoured regex engine (AST -> flat bytecode VM + pre-filters)
 src/03_process_handles.nim    # background processes / pipes           (not reviewed in detail)
 src/04_types_ast.nim          # NType, TypeNode, Expr, Stmt, Val        — the shared vocabulary
 src/05_values_json.nim        # value helpers, valToStr, cloning, JSON
@@ -476,7 +477,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -676,7 +677,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Untyped lambdas (patch `claude-untyped-lambda`) | Claude | master | 04, 07–11 | done (rev 12, 97 tests green) |
 | `mitems`/`mpairs`/`mvalues` (patch `claude-mitems`, requires the row above) | Claude | master | 04, 09, 11, 15, 16 | done (rev 13, 97 tests green) |
 | Command-call syntax (patch `claude-command-call`, requires both rows above) | Claude | master | 06, 07 | done (rev 14, 97 tests green) |
-
+| Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -777,3 +778,4 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | `!cmd` completion takes command/variable names from `bash -c 'compgen ...'` and file names from the native `completeFilePath`; the ghost hint skips bash | the user's shell knows its commands; a process per key press would make typing lag |
 | The `:full_help` manual is a markup text rendered at run time, with builtins and keywords generated from the tables | the hand-written builtin list of the old manual had already fallen behind; generated parts cannot |
 | `'...'` is an ordinary string literal (no char type); `&'..'`, `r'..'`, `re'..'` follow, `$'..'` does not | the maintainer will not add a char type, so `'` can spare escaping `"`; `$'a'` already means `$` applied to a string |
+| Regex AST compiles to a flat bytecode program (`RxProg` / `RxInst`) run by an explicit-stack VM with `firstBytes` bitmap, anchor (`^`/`\A`) and required-literal pre-filters | removes per-step `RxCont` heap closures and quantifier `positions` seq allocations while keeping the parser and external regex API unchanged |

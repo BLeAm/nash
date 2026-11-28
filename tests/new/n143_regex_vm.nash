@@ -1,0 +1,33 @@
+# Bytecode regex VM: quantifiers, lazy/greedy, groups, backrefs, lookaround, anchors, UTF-8
+let s = "id=42 name=alice id=99 name=bob"
+echo findAll(s, re"id=(\d+)")
+let m = search(s, re"id=(?<num>\d+)\s+name=(\w+)")
+echo m.found, " ", m.text, " ", m.groups, " ", m.named["num"]
+
+# Lazy vs greedy quantifiers
+echo findAll("<a><b><c>", re"<.+>")
+echo findAll("<a><b><c>", re"<.+?>")
+echo findAll("aaaa", re"a{2,3}")
+echo findAll("aaaa", re"a{2,3}?")
+
+# Backreferences (case-sensitive and case-insensitive)
+echo findAll("cat=cat dog=cat x=x", re"(\w+)=\1")
+echo match("AbC-aBc", re"(?i)^([a-z]+)-\1$")
+
+# Lookahead and lookbehind (fixed-length and variable-length)
+echo findAll("100px 200em 300px", re"\d+(?=px)")
+echo findAll("100px 200em 300px", re"\d+(?!px|\d)")
+echo findAll("$10 €20 $30", re"(?<=\$)\d+")
+echo findAll("foo123 bar456 baz789", re"(?<=foo|bar)\d+")
+echo findAll("foo123 bar456 baz789", re"(?<!foo)\d{3}")
+
+# Multiline ^ and $ fast-path skipping
+let lines = "alpha: 1\nbeta: 2\ngamma: 3"
+echo findAll(lines, re("^[a-z]+", "m"))
+echo findAll(lines, re("^[a-z]+", ""))
+
+# Zero-width repeat guard & endsWith
+echo match("aaac", re"(a*)*b")
+echo "hello_world.nash".endsWith(re"\.nash$")
+echo "hello_world.nash".replace(re"(\w+)\.(\w+)", "$2:$1")
+echo "a, b ,  c,d".split(re"\s*,\s*")
