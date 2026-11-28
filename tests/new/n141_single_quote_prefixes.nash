@@ -1,0 +1,5 @@
+let d = {"k": "v"}
+let n = 3
+echo &'n={n} d={d["k"]}'
+echo r'a\nb'
+echo r'it''s'

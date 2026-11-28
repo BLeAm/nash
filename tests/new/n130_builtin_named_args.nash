@@ -1,0 +1,12 @@
+let parts = "a,b,c".split(sep = ",")
+echo parts.len
+echo parts[2]
+echo "a-b".replace(sub = "-", by = "+")
+echo join(@["a", "b"], sep = "/")
+echo getEnv("NASH_UNSET_VAR_XYZ_12345", default = "fallback")
+var xs = @[1, 2]
+xs.add(item = 3)
+echo xs.len
+for i in countup(1, 6, step = 2):
+  echo i
+echo "hello".find(item = "l")

@@ -40,7 +40,13 @@ proc findGhostSuggestion(ed: LineEditor, buf: string, tc: TypeChecker): string =
     let h = ed.history[i]
     if h.startsWith(buf) and h.len > buf.len and '\n' notin h[buf.len .. ^1]:
       return h[buf.len .. ^1]
-  let (repStart, matches) = getCompletions(buf, buf.len, tc)
+  var repStart = 0
+  var matches: seq[string]
+  shellCompletionAllowed = false      # CONTRACT(20->19): no bash process for the ghost hint
+  try:
+    (repStart, matches) = getCompletions(buf, buf.len, tc)
+  finally:
+    shellCompletionAllowed = true
   if matches.len > 0 and repStart < buf.len:
     let prefixLen = buf.len - repStart
     if matches[0].len > prefixLen:

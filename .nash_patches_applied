@@ -33,3 +33,11 @@ claude-command-call
 docs-verified-rev15
 claude-command-call-lambda
 docs-verified-rev16
+claude-builtin-named-args
+claude-bang-completion
+claude-full-help
+claude-fix-n76
+claude-docs-verified-104
+claude-initset-doc
+claude-single-quote-strings
+claude-docs-verified-107

@@ -343,6 +343,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       return
 
     s.forUnpack = false
+    # countup(1, 9, step = 2): arrange first, otherwise the fast path below would drop the named argument
+    if s.forIter.kind == ekCall and s.forIter.callNamed.len > 0 and s.forIter.callTarget.kind == ekIdent and
+       s.forIter.callTarget.identName in ["countup", "countdown"] and
+       not tc.scope.lookupSym(s.forIter.callTarget.identName)[0]:
+      s.forIter.callArgs = tc.arrangeBuiltinNamed(s.forIter.callTarget.identName, s.forIter.callArgs,
+                                                  s.forIter.callNamed, s.line, false)
+      s.forIter.callNamed = @[]
     # countup / countdown: allocation-free counting loops
     if s.forVars.len == 1 and s.forIter.kind == ekCall and s.forIter.callTarget.kind == ekIdent and
        s.forIter.callTarget.identName in ["countup", "countdown"] and

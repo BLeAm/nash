@@ -203,8 +203,8 @@ const BuiltinDocs = [
   BuiltinDoc(name: "getOrDefault", sig: "getOrDefault(t: Table[K,V], key: K, default: V): V", category: "Table/JSON", desc: "The value for `key`, or `default` when the key is missing."),
   BuiltinDoc(name: "del", sig: "del(t: var Table[K,V] | JsonNode, key: K | string)", category: "Table/JSON", desc: "Remove `key` from a Table or a JSON object."),
   BuiltinDoc(name: "clear", sig: "clear(t: var Table[K,V])", category: "Table/JSON", desc: "Remove every entry of a Table."),
-  BuiltinDoc(name: "initHashSet", sig: "initHashSet(): HashSet[T]", category: "Set", desc: "An empty set; the element type is written in brackets: initHashSet[int](). set[T] and OrderedSet[T] are the same type; elements keep insertion order."),
-  BuiltinDoc(name: "initOrderedSet", sig: "initOrderedSet(): HashSet[T]", category: "Set", desc: "Same as initHashSet: initOrderedSet[string]()."),
+  BuiltinDoc(name: "initHashSet", sig: "initHashSet(): HashSet[T]", category: "Set", desc: "Always call it WITH the element type in brackets: initHashSet[int]() (a bare initHashSet() is an error). set[T] and OrderedSet[T] are the same type; elements keep insertion order."),
+  BuiltinDoc(name: "initOrderedSet", sig: "initOrderedSet(): HashSet[T]", category: "Set", desc: "Same as initHashSet, with the element type in brackets: initOrderedSet[string]()."),
   BuiltinDoc(name: "toHashSet", sig: "toHashSet(xs: seq[T]): HashSet[T]", category: "Set", desc: "A set with the distinct elements of `xs`. T: int, string, bool, enum, float or tuple. A literal {1, 2, 3} also makes a set."),
   BuiltinDoc(name: "toOrderedSet", sig: "toOrderedSet(xs: seq[T]): HashSet[T]", category: "Set", desc: "Same as toHashSet."),
   BuiltinDoc(name: "incl", sig: "incl(s: var HashSet[T], x: T)", category: "Set", desc: "Add `x` to the set."),
@@ -267,6 +267,62 @@ proc nashBuiltinParams(name: string): seq[string] =
       inc i
     let lastNm = cur.strip().split({':', '=', ' '})[0]
     if lastNm.len > 0: result.add(lastNm)
+    return
+
+# One parameter declaration of a sig text: "step: int = 1" -> name "step", default "1"; "sep: string | Regex = \"\"" -> default "\"\"".
+proc parseBuiltinParamDecl(part: string): BuiltinParamInfo =
+  var depth = 0
+  var inStr = false
+  var eq = -1
+  for i in 0 ..< part.len:
+    let c = part[i]
+    if inStr:
+      if c == '"': inStr = false
+    elif c == '"': inStr = true
+    elif c in {'(', '[', '{'}: inc depth
+    elif c in {')', ']', '}'}: dec depth
+    elif c == '=' and depth == 0:
+      eq = i
+      break
+  let head = (if eq >= 0: part[0 ..< eq] else: part).strip()
+  result.name = head.split({':', ' '})[0]
+  if eq >= 0:
+    result.hasDefault = true
+    result.defaultText = part[eq + 1 .. ^1].strip()
+
+# CONTRACT(16->10): named arguments of builtins use these names/defaults; a `sig` must list its parameters as
+# `name: type` or `name: type = default` with a default that parses as a Nash expression.
+proc nashBuiltinParamInfo(name: string): seq[BuiltinParamInfo] =
+  for d in BuiltinDocs:
+    if d.name != name: continue
+    let lp = d.sig.find('(')
+    if lp < 0: return
+    var depth = 0
+    var inStr = false
+    var cur = ""
+    var i = lp + 1
+    while i < d.sig.len:
+      let c = d.sig[i]
+      if inStr:
+        cur.add(c)
+        if c == '"': inStr = false
+      elif c == '"':
+        cur.add(c)
+        inStr = true
+      elif c in {'(', '[', '{'}:
+        inc depth
+        cur.add(c)
+      elif c in {')', ']', '}'}:
+        if depth == 0: break
+        dec depth
+        cur.add(c)
+      elif c == ',' and depth == 0:
+        if cur.strip().len > 0: result.add(parseBuiltinParamDecl(cur.strip()))
+        cur = ""
+      else:
+        cur.add(c)
+      inc i
+    if cur.strip().len > 0: result.add(parseBuiltinParamDecl(cur.strip()))
     return
 
 proc reportError(ex: ref Exception) =

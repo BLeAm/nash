@@ -141,9 +141,10 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
       let start = i
       while i < line.len and line[i] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}: inc i
       let word = line[start ..< i]
-      if (word == "r" or word == "re" or word == "fmt") and i < line.len and line[i] == '"':
+      if (word == "r" or word == "re" or word == "fmt") and i < line.len and line[i] in {'"', '\''}:
+        let pq = line[i]
         inc i
-        while i < line.len and line[i] != '"':
+        while i < line.len and line[i] != pq:
           if line[i] == '\\' and i + 1 < line.len: i += 2
           else: inc i
         if i < line.len: inc i

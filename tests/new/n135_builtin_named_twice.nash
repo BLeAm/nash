@@ -1,0 +1,2 @@
+# expect-error: given more than once
+echo "a".split(",", sep = ";")

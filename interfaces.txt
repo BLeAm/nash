@@ -216,8 +216,8 @@ proc nashWordOperators(): seq[string] =
 proc nashContextualWords(): seq[string] =
 proc nashTypeNames(): seq[string] =
 proc isCustomOpRun(run: string): bool =
-proc readEscapedStr(src: string, i: var int, line: var int, file = ""): string =
-proc readRawStr(src: string, i: var int, line: int, file = ""): string =
+proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'): string =
+proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string =
 proc tokenize(src: string, file = ""): seq[Token] =
 
 ------------- src/07_parser.nim ------------
@@ -299,6 +299,11 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
 
 ------------- src/10_typechecker_expr.nim ------------
 type
+  BuiltinParamInfo = object
+    name: string
+    hasDefault: bool
+    defaultText: string        # source text of the default value; "" when the parameter has none
+type
   GenCand = object                 # one applicable generic proc template with its inferred type arguments
     tmpl: Stmt
     names: seq[string]
@@ -323,6 +328,13 @@ proc findConverter(tc: TypeChecker, actual, expected: NType): int =
 proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, label: string) =
 proc arrangeNamedArgs(tc: TypeChecker, params: seq[ProcParamType], args: seq[Expr],
                       named: seq[tuple[name: string, val: Expr]], line: int, label: string): seq[Expr] =
+proc nashBuiltinParamInfo(name: string): seq[BuiltinParamInfo]
+
+# Builtins with special typing (no positional parameter list to arrange into) or that are not plain calls.
+const builtinNoNamed =
+proc builtinAcceptsNamed(name: string): bool =
+proc arrangeBuiltinNamed(tc: TypeChecker, name: string, args: seq[Expr],
+                         named: seq[tuple[name: string, val: Expr]], line: int, soft: bool): seq[Expr] =
 proc snapshotChecker(tc: TypeChecker): CheckerSnapshot =
 proc enterGlobalContext(tc: TypeChecker) =
 proc restoreChecker(tc: TypeChecker, s: CheckerSnapshot) =
@@ -441,6 +453,8 @@ type
     desc: string
 proc nashBuiltinNames(): seq[string] =
 proc nashBuiltinParams(name: string): seq[string] =
+proc parseBuiltinParamDecl(part: string): BuiltinParamInfo =
+proc nashBuiltinParamInfo(name: string): seq[BuiltinParamInfo] =
 proc reportError(ex: ref Exception) =
 proc execTop(vm: VM, stmts: seq[Stmt]) =
 proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
@@ -471,6 +485,11 @@ proc readKeyEvent(): KeyEvent =
 
 proc methodsForType(t: NType): seq[string] =
 proc completeFilePath(prefix: string): seq[string] =
+proc bashCompgen(kind, word: string): seq[string] =
+proc shellUnescape(s: string): string =
+proc shellEscapeFragment(s: string): string =
+proc shellIsCommandPosition(head: string, lo, wordStart: int): bool =
+proc completeShellEscape(head: string, bangEnd: int): tuple[replaceStart: int, matches: seq[string]] =
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
 proc longestCommonPrefix(strs: seq[string]): string =
 
@@ -540,8 +559,23 @@ proc runTimeitCommand(tc: TypeChecker, vm: VM, code: string) =
 proc replTypeOf(tc: TypeChecker, exprSrc: string) =
 
 ------------- src/22_pager_manual.nim ------------
-
+type Color = enum red, green, blue
+type Point = object
+  x, y: int
+type Dog = object of Animal                   # inheritance
+type Node = ref object                        # reference semantics
+  value: int
+  next: Node
+type MyErr = object of CatchableError         # own exception type
 proc displayWithPager(title, content: string) =
+proc add2(a: int, b: int = 1): int =
+proc inc3(x: var int) =
+proc area(w, h: float): float =
+proc `+`(a, b: Point): Point =
+proc first[T](xs: seq[T]): T =
+proc manWrap(text: string, indent: int, width = 78): seq[string] =
+proc manBuiltinReference(): string =
+proc renderManual(src: string): string =
 proc getFullHelpManual(): string =
 
 ------------- src/23_block_editor.nim ------------
