@@ -221,10 +221,12 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     else: discard vm.callUfcsOrExpr(fp, curClosure, s.exprStmt)
 
   of skIf:
-    for br in s.ifBranches:
-      if vm.callUfcsOrExpr(fp, curClosure, br.cond).vBool:
-        for st in br.body:
-          let sig = vm.execStmt(fp, curClosure, st)
+    # NOTE(design): index access on purpose; `for br in s.ifBranches` binds a COPY of the (cond, body) tuple, i.e. a
+    # seq allocation plus a refcount per statement, on every execution of an `if`.
+    for bi in 0 ..< s.ifBranches.len:
+      if vm.callUfcsOrExpr(fp, curClosure, s.ifBranches[bi].cond).vBool:
+        for si in 0 ..< s.ifBranches[bi].body.len:
+          let sig = vm.execStmt(fp, curClosure, s.ifBranches[bi].body[si])
           if sig.kind != sigNone: return sig
         return ExecSig(kind: sigNone)
     for st in s.ifElse:

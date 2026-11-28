@@ -147,16 +147,16 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
   vm.sp = needed
   try:
     for i in 0 ..< fn.params.len:
-      let p = fn.params[i]
+      # NOTE(design): no `let p = fn.params[i]`: that copies the ProcParamType (with its name string) on every call.
       var argVal: Val
       if i < argExprs.len:
         argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])   # non-var parameters are immutable, so sharing is safe
       else:
-        if p.defaultExpr.isNil:
+        if fn.params[i].defaultExpr.isNil:
           rfail("Missing argument " & $(i + 1) & " in call", line)
-        argVal = cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, p.defaultExpr))
+        argVal = cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, fn.params[i].defaultExpr))
       vm.regs[newFp + paramOffset + i] = argVal
-      if p.isVar and i < argExprs.len:
+      if fn.params[i].isVar and i < argExprs.len:
         writeBacks.add((paramOffset + i, argExprs[i], argVal))
     if fn.resultSlot >= 0:
       vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
