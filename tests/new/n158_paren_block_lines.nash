@@ -1,0 +1,9 @@
+var total = (
+  var acc = 0
+  for i in 1..4:
+    acc += i
+  acc
+)
+echo total
+let k = ((var m = 2; m * 3) + (var n = 4; n))
+echo k, " ", m, " ", n

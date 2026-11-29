@@ -93,7 +93,8 @@ const ManualSource = """
   Comments       '#' up to the end of the line.
   Statements     one per line; ';' separates statements on one line like a
                  line break (`echo 1; echo 2`). Lines continue freely inside
-                 (), [] and {}; ';' is an error there.
+                 (), [] and {}; ';' is an error in [] and {}. A () that
+                 holds statements is a statement-list expression (5).
   echo           `echo a, b` prints the values joined WITHOUT a separator
                  and ends the line.
   Reserved words:
@@ -186,6 +187,18 @@ block outer:
   evaluates and ignores a value. `defer:` runs its block when the
   enclosing block is left. mitems/mpairs/mvalues work on a `var` seq/Table
   and only as the iterator of `for`.
+  A () that holds statements (a var/let/echo/... line, ';' or several
+  lines) is an expression whose value is its last expression. Unlike a
+  `block` it opens no scope: the names it declares stay visible after it.
+```
+var a = (
+  var b = 1
+  var c = 2
+  b + c
+)
+echo a, " ", b, " ", c                        # 3 1 2
+var d = (var e = 5; e * 2)                    # one line: d is 10, e is 5
+```
 
 ## 6. PROCEDURES
 ```

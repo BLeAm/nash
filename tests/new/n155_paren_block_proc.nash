@@ -1,0 +1,10 @@
+proc f(n: int): int =
+  let r = (
+    var t = n * 2
+    if t > 10:
+      t = t - 4
+    t * 2
+  )
+  r + t
+echo f(3)
+echo f(8)

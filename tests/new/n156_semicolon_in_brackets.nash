@@ -1,0 +1,3 @@
+# expect-error: Unexpected character ';'
+let xs = [1; 2]
+echo xs
