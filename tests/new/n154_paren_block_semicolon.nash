@@ -1,0 +1,7 @@
+var a = (var x = 10; var y = 5; x * y)
+echo a
+echo x + y
+let s = (echo "side"; "done")
+echo s
+echo (var q = 4; q) + 1
+echo q

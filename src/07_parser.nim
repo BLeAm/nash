@@ -280,7 +280,20 @@ proc parsePrimary(p: var Parser): Expr =
       body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
     result = Expr(line: ln, kind: ekLambda, lamInferRet: false, lamParams: params, lamRet: ret, lamBody: body)
   of tokLParen:
-    if p.isArrowAfterParen():
+    if p.cur.lexeme == "(;":
+      # `( stmt; stmt; value )`: the lexer marks a '(' that holds statements with the lexeme "(;". A block expression that
+      # opens no scope (blkNoScope), so the names it declares stay visible after it, as in Nim.
+      discard p.advance()
+      var body: seq[Stmt]
+      while p.cur.kind notin {tokRParen, tokEof}:
+        if p.match(tokNewline): continue
+        let st = p.parseStmt()
+        if st.kind == skDefer:
+          cfail("ParseError", "'defer' is not allowed inside a statement-list expression", st.line, p.file)
+        body.add(st)
+      discard p.expect(tokRParen, "Expected ')' to close the statement list")
+      result = Expr(line: ln, kind: ekBlock, blkLabel: "", blkNoScope: true, blkBody: body)
+    elif p.isArrowAfterParen():
       let params = p.parseParamList(allowUntyped = true)
       discard p.expect(tokArrow, "Expected '=>' in arrow lambda")
       let bodyExpr = p.parseExpr()

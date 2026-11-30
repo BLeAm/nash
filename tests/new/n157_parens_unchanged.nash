@@ -1,0 +1,18 @@
+proc add3(a: int,
+          b: int,
+          c: int): int = a + b + c
+let t = (
+  1,
+  2
+)
+echo add3(
+  1,
+  2,
+  3
+)
+echo t[0] + t[1]
+let v = (1 +
+  2)
+echo v
+let w = (if v > 2: "big" else: "small")
+echo w

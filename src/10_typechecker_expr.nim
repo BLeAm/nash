@@ -1174,11 +1174,14 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
   of ekNil:
     e.typ = tNil
   of ekBlock:
+    # INVARIANT: a statement list `( stmts; value )` declares into the enclosing scope, so it is checked ONCE: argument expressions
+    # can be visited several times (6.2) and a second visit would declare its names again.
+    if e.blkNoScope and e.typ != nil: return e.typ
     inc tc.blockDepth
     tc.exprBlockStack.add((tc.loopDepth, tc.blockLabels.len))
     if e.blkLabel.len > 0: tc.blockLabels.add(e.blkLabel)
     let blkSaved = tc.scope
-    tc.scope = newScope(blkSaved)
+    if not e.blkNoScope: tc.scope = newScope(blkSaved)
     var blkType = tVoid
     for idx in 0 ..< e.blkBody.len:
       let st = e.blkBody[idx]

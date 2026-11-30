@@ -33,7 +33,8 @@
   "./Manual.md",
   "./out.txt",
   "./out_20_23.txt",
-  "./ARCHITECTURE.md"
+  "./ARCHITECTURE.md",
+  "./tmp.nims"
   ],
 "output": "result.txt"
 }

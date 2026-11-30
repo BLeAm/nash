@@ -186,6 +186,7 @@ type
     of ekBlock:
       blkLabel: string
       blkBody: seq[Stmt]
+      blkNoScope: bool          # `( stmts; value )`: declares into the enclosing scope (Nim), checked only once
     of ekNil:
       discard
 

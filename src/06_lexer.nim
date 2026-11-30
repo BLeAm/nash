@@ -96,12 +96,149 @@ proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string 
     inc i
   cfail("LexerError", "Unterminated raw string literal", line, file)
 
+# ---- statement-list parentheses: `( stmt; stmt; value )` and the same over several lines ----
+# NOTE(design): line breaks inside brackets are normally dropped. Inside a `(` tokenize emits them as "soft" tokNewline tokens (lexeme
+# "s<column of the next line>", or "s;" for an explicit ';'). resolveParenBlocks keeps them, turned into real tokNewline / tokIndent /
+# tokDedent, only in a `(` that holds statements and deletes them everywhere else, so every other bracket sees the token stream it always had.
+# CONTRACT(06->07): a `(` that holds statements gets the lexeme "(;" (parsePrimary builds a block expression that opens no scope).
+type
+  ParenFrame = object
+    stmtList: bool      # this bracket is a `(` that holds statements
+    base: int           # column of its statements; -1 until the first line break inside it
+    inds: seq[int]      # columns of the open indented blocks, inds[0] = base
+
+const
+  softContinue = {tokOp, tokAssign, tokArrow, tokColon, tokComma, tokDot, tokRParen, tokRBracket, tokRBrace,
+                  tokAnd, tokOr, tokIn, tokNotin, tokDiv, tokMod, tokOf, tokElse, tokElif, tokExcept, tokFinally, tokEof}
+  softStmtWords = {tokVar, tokLet, tokConst, tokDiscard, tokEcho, tokWhile, tokFor, tokReturn, tokBreak, tokContinue,
+                   tokRaise, tokDefer, tokImport, tokType}
+  softExprEnds = {tokInt, tokFloat, tokBool, tokStr, tokFmtStr, tokShellCode, tokShellOut, tokShellBoth, tokBangOut,
+                  tokBangBoth, tokIdent, tokNil, tokRParen, tokRBracket, tokRBrace, tokBreak, tokContinue}
+
+proc isSoftNl(t: Token): bool = t.kind == tokNewline and t.lexeme.len > 0
+
+# Indentation column of the first line at or after src[start] that is neither blank nor a comment.
+proc nextLineIndent(src: string, start: int): int =
+  var j = start
+  while j < src.len:
+    var col = 0
+    while j < src.len and src[j] == ' ':
+      inc col
+      inc j
+    if j >= src.len: return 0
+    if src[j] in {'\n', '\r', '#'}:
+      while j < src.len and src[j] != '\n': inc j
+      if j < src.len: inc j
+      continue
+    return col
+  0
+
+# Does the `(` at token index `i` (closed at `m`) hold statements? Yes when it starts with a statement keyword, or when a ';' or a line
+# break between the end of one expression and the start of the next stands at its top level (nested brackets are skipped).
+proc parenHoldsStmts(toks: seq[Token], closeOf: seq[int], i, m: int): bool =
+  var f = i + 1
+  while f < m and isSoftNl(toks[f]): inc f
+  if f >= m: return false
+  if toks[f].kind in softStmtWords: return true
+  var k = f
+  while k < m:
+    let tk = toks[k].kind
+    if tk in {tokLParen, tokLBracket, tokLBrace}:
+      if closeOf[k] <= k: return false
+      k = closeOf[k]
+    elif isSoftNl(toks[k]):
+      if toks[k].lexeme == "s;": return true
+      var a = k - 1
+      while a > f and isSoftNl(toks[a]): dec a
+      var b = k + 1
+      while b < m and isSoftNl(toks[b]): inc b
+      if toks[a].kind in softExprEnds and toks[b].kind notin softContinue: return true
+    inc k
+  false
+
+proc resolveParenBlocks(toks: var seq[Token]) =
+  var anySoft = false
+  for i in 0 ..< toks.len:
+    if isSoftNl(toks[i]):
+      anySoft = true
+      break
+  if not anySoft: return
+
+  var closeOf = newSeq[int](toks.len)
+  var openStack: seq[int]
+  for i in 0 ..< toks.len:
+    closeOf[i] = -1
+    case toks[i].kind
+    of tokLParen, tokLBracket, tokLBrace: openStack.add(i)
+    of tokRParen, tokRBracket, tokRBrace:
+      if openStack.len > 0: closeOf[openStack.pop()] = i
+    else: discard
+  var holds = newSeq[bool](toks.len)
+  for i in 0 ..< toks.len:
+    if toks[i].kind == tokLParen and closeOf[i] > i:
+      holds[i] = parenHoldsStmts(toks, closeOf, i, closeOf[i])
+
+  var outp = newSeqOfCap[Token](toks.len)
+  var frames: seq[ParenFrame]
+  for idx in 0 ..< toks.len:
+    let tk = toks[idx].kind
+    let ln = toks[idx].line
+    if isSoftNl(toks[idx]):
+      if frames.len == 0 or not frames[^1].stmtList: continue      # not a statement list: dropped, as before
+      var nx = idx + 1
+      while nx < toks.len and isSoftNl(toks[nx]): inc nx
+      let nextKind = if nx < toks.len: toks[nx].kind else: tokEof
+      let atOpen = outp[^1].kind == tokLParen
+      if toks[idx].lexeme == "s;":
+        if not atOpen and outp[^1].kind notin {tokNewline, tokIndent}:
+          outp.add(Token(kind: tokNewline, line: ln))
+        continue
+      let col = parseInt(toks[idx].lexeme[1 .. ^1])
+      if frames[^1].base < 0:
+        frames[^1].base = col
+        frames[^1].inds = @[col]
+      if nextKind == tokRParen or atOpen: continue                  # the closing ')' flushes pending dedents
+      let top = frames[^1].inds[^1]
+      if col > top:
+        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
+        outp.add(Token(kind: tokIndent, line: ln))
+        frames[^1].inds.add(col)
+      elif col < top and frames[^1].inds.len > 1:
+        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
+        while frames[^1].inds.len > 1 and col < frames[^1].inds[^1]:
+          discard frames[^1].inds.pop()
+          outp.add(Token(kind: tokDedent, line: ln))
+      elif outp[^1].kind notin {tokNewline, tokIndent}:
+        outp.add(Token(kind: tokNewline, line: ln))
+      continue
+    case tk
+    of tokLParen, tokLBracket, tokLBrace:
+      let isList = tk == tokLParen and holds[idx]
+      frames.add(ParenFrame(stmtList: isList, base: -1))
+      if isList:
+        var opener = toks[idx]
+        opener.lexeme = "(;"
+        outp.add(opener)
+      else:
+        outp.add(toks[idx])
+    of tokRParen, tokRBracket, tokRBrace:
+      if frames.len > 0:
+        let fr = frames.pop()
+        if fr.stmtList and fr.inds.len > 1:
+          if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
+          for _ in 1 ..< fr.inds.len: outp.add(Token(kind: tokDedent, line: ln))
+      outp.add(toks[idx])
+    else:
+      outp.add(toks[idx])
+  toks = outp
+
 proc tokenize(src: string, file = ""): seq[Token] =
   var
     i = 0
     line = 1
     indentStack = @[0]
     parenDepth = 0
+    parenKinds: seq[char]     # innermost bracket kind: '(' '[' '{'
     atLineStart = true
     spMark = 0          # tokens before this index already carry their spBefore flag
     spCur = false       # whitespace before the character the current iteration starts at
@@ -147,21 +284,43 @@ proc tokenize(src: string, file = ""): seq[Token] =
         if result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
           result.add(Token(kind: tokNewline, line: line))
         atLineStart = true
+      elif parenKinds.len > 0 and parenKinds[^1] == '(' and not (result.len > 0 and isSoftNl(result[^1])):
+        result.add(Token(kind: tokNewline, lexeme: "s" & $nextLineIndent(src, i + 1), line: line))
       inc line; inc i
-    of '(': inc parenDepth; result.add(Token(kind: tokLParen, lexeme: "(", line: line)); inc i
-    of ')': dec parenDepth; result.add(Token(kind: tokRParen, lexeme: ")", line: line)); inc i
-    of '[': inc parenDepth; result.add(Token(kind: tokLBracket, lexeme: "[", line: line)); inc i
-    of ']': dec parenDepth; result.add(Token(kind: tokRBracket, lexeme: "]", line: line)); inc i
-    of '{': inc parenDepth; result.add(Token(kind: tokLBrace, lexeme: "{", line: line)); inc i
-    of '}': dec parenDepth; result.add(Token(kind: tokRBrace, lexeme: "}", line: line)); inc i
+    of '(':
+      inc parenDepth
+      parenKinds.add('(')
+      result.add(Token(kind: tokLParen, lexeme: "(", line: line)); inc i
+    of ')':
+      dec parenDepth
+      if parenKinds.len > 0: discard parenKinds.pop()
+      result.add(Token(kind: tokRParen, lexeme: ")", line: line)); inc i
+    of '[':
+      inc parenDepth
+      parenKinds.add('[')
+      result.add(Token(kind: tokLBracket, lexeme: "[", line: line)); inc i
+    of ']':
+      dec parenDepth
+      if parenKinds.len > 0: discard parenKinds.pop()
+      result.add(Token(kind: tokRBracket, lexeme: "]", line: line)); inc i
+    of '{':
+      inc parenDepth
+      parenKinds.add('{')
+      result.add(Token(kind: tokLBrace, lexeme: "{", line: line)); inc i
+    of '}':
+      dec parenDepth
+      if parenKinds.len > 0: discard parenKinds.pop()
+      result.add(Token(kind: tokRBrace, lexeme: "}", line: line)); inc i
     of ':': result.add(Token(kind: tokColon, lexeme: ":", line: line)); inc i
     of ',': result.add(Token(kind: tokComma, lexeme: ",", line: line)); inc i
     of ';':
       # NOTE(design): `a; b` is lexed exactly like a line break, so after an inline body (`if c: a; b`)
       # `b` belongs to the enclosing block, not to the body (Nim would put it in the body).
       if parenDepth > 0:
-        cfail("LexerError", "Unexpected character ';'", line, file)
-      if result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
+        if parenKinds.len == 0 or parenKinds[^1] != '(':
+          cfail("LexerError", "Unexpected character ';'", line, file)
+        result.add(Token(kind: tokNewline, lexeme: "s;", line: line))      # soft: see resolveParenBlocks
+      elif result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
         result.add(Token(kind: tokNewline, line: line))
       inc i
     of '^': result.add(Token(kind: tokCaret, lexeme: "^", line: line)); inc i
@@ -344,6 +503,7 @@ proc tokenize(src: string, file = ""): seq[Token] =
 
   if result.len > spMark:
     result[spMark].spBefore = spCur
+  resolveParenBlocks(result)
   if result.len > 0 and result[^1].kind != tokNewline:
     result.add(Token(kind: tokNewline, line: line))
   while indentStack.len > 1:
