@@ -314,14 +314,13 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       quit(if args.len == 1: av(0).vInt else: 0)
     # JSON
     of "toJson":
-      let jn = valToJsonNode(av(0))
+      let v0 = av(0)
       let prettyFlag = args.len == 2 and av(1).vBool
-      return (true, Val(kind: vkStr, vStr: if prettyFlag: jn.pretty() else: $jn))
+      return (true, Val(kind: vkStr, vStr: valToJsonStr(v0, prettyFlag)))
     of "toJsonPretty":
-      return (true, Val(kind: vkStr, vStr: valToJsonNode(av(0)).pretty()))
+      return (true, Val(kind: vkStr, vStr: valToJsonStr(av(0), true)))
     of "parseJson":
-      try: return (true, Val(kind: vkJson, vJson: parseJson(av(0).vStr)))
-      except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, line, "JsonParsingError")
+      return (true, Val(kind: vkJson, vJson: parseJsonFast(av(0).vStr, line)))
     of "toJsonNode":
       return (true, Val(kind: vkJson, vJson: valToJsonNode(av(0))))
     of "getStr":

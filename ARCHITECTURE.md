@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 27** (2026-11-30). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 28** (2026-11-30). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -24,7 +24,8 @@ rev 23 = regex bytecode VM and pre-filters (2, 12, 17), tests n143-n144;
 rev 24 = int literal converts to float (8), command call on any method chain (8), `insert` for seq (11), tests n145-n150;
 rev 25 = `/` accepts any int/float mix (8), `insert` on a string variable (6.3, 13), tests n151-n152 (n146 now checks `+`);
 rev 26 = statement-list expressions `( stmt; stmt; value )` (6.2, 8, 10, 17), tests n153-n158;
-rev 27 = Unicode runes: `Rune` (= string of one code point), `toRunes`/`runes`/`runeLen`/`runeAt`/`runeAtPos`/`runeSubStr`/`Rune(c)`/`isAlpha`…/`validateUtf8`, Unicode `toUpper`/`toLower`/`reversed`, `ord` of a non-ASCII character (9, 17), tests n160-n165. If you were given an older revision, ask the maintainer for the latest.
+rev 27 = Unicode runes: `Rune` (= string of one code point), `toRunes`/`runes`/`runeLen`/`runeAt`/`runeAtPos`/`runeSubStr`/`Rune(c)`/`isAlpha`…/`validateUtf8`, Unicode `toUpper`/`toLower`/`reversed`, `ord` of a non-ASCII character (9, 17), tests n160-n165;
+rev 28 = direct single-buffer JSON encoder (`valToJsonStr`) and single-pass cursor decoder (`parseJsonFast`, `fromJsonFast` in 05/13/14), tests n166-n168. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -32,7 +33,7 @@ rev 27 = Unicode runes: `Rune` (= string of one code point), `toRunes`/`runes`/`
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 109 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 132 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -512,7 +513,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -713,6 +714,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | `mitems`/`mpairs`/`mvalues` (patch `claude-mitems`, requires the row above) | Claude | master | 04, 09, 11, 15, 16 | done (rev 13, 97 tests green) |
 | Command-call syntax (patch `claude-command-call`, requires both rows above) | Claude | master | 06, 07 | done (rev 14, 97 tests green) |
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
+| Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -819,3 +821,4 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | Regex AST compiles to a flat bytecode program (`RxProg` / `RxInst`) run by an explicit-stack VM with `firstBytes` bitmap, anchor (`^`/`\A`) and required-literal pre-filters | removes per-step `RxCont` heap closures and quantifier `positions` seq allocations while keeping the parser and external regex API unchanged |
 | A `(` that holds statements is lexed with soft line-break tokens that a post-pass keeps only for that paren (marker lexeme `(;`, flag `ekBlock.blkNoScope`); no new token or expression kind | Nim's `(var b = 1; b)` shares the enclosing scope; the post-pass leaves every other bracket's token stream unchanged, and a flag avoids new enum members (R9) |
 | `Rune` is an alias of `string` (a string of exactly one code point) and the `std/unicode` calls are qualified (`from std/unicode import nil`) | the maintainer will not add a char type; an alias needs no new `TypeKind`/`ValKind` (R9) and makes `seq[Rune]`, `find`, `==`, `&`, `join`, `echo` work with no other change; qualified calls cannot clash with Nash's own identifiers |
+| `toJson`/`toJsonPretty` serialize `Val` directly into a single string buffer (`valToJsonStr`) and `fromJson`/`parseJson` use a single-pass cursor parser (`fromJsonFast`/`parseJsonFast`) with zero-allocation skipping of unknown fields | avoids allocating and destroying an intermediate `JsonNode` tree on every `toJson` and `fromJson` call and avoids `std/streams` lexer overhead |

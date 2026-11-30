@@ -22,7 +22,7 @@ elif defined(arm64):
   --gcc.linkerexe:aarch64-linux-gnu-gcc --dynlibOverrideAll
   --passC:"-O3 -march=armv8-a -flto"
   --passL:"-static -flto"
-else:
+elif not defined(bypass):
   echo "Compile for x64."
   --passC:"-O3 -march=native -flto"
   --passL:"-flto"

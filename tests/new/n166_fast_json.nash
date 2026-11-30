@@ -1,0 +1,74 @@
+type Status = enum
+  stPending, stActive, stDone
+
+type Item = object
+  id: int
+  title: string
+  tags: seq[string]
+  ok: bool
+
+type Wrapper = object
+  name: string
+  status: Status
+  scores: Table[string, int]
+  pair: tuple[a: int, b: string]
+  items: seq[Item]
+  extra: int
+
+var scores = {"alpha": 10, "beta": -25}
+var it1 = Item(id: 1, title: "hello \"world\"\nline2\t" & chr(1), tags: @["a", "b"], ok: true)
+var it2 = Item(id: 2, title: "ไทย / unicode 🚀", tags: @[], ok: false)
+var w = Wrapper(
+  name: "test\\slash",
+  status: stActive,
+  scores: scores,
+  pair: (a: 7, b: "seven"),
+  items: @[it1, it2],
+  extra: 99
+)
+
+let compact = w.toJson()
+echo compact
+
+let decoded = compact.fromJson(Wrapper)
+echo decoded.name
+echo decoded.status
+echo decoded.scores["alpha"], " ", decoded.scores["beta"]
+echo decoded.pair.a, ":", decoded.pair.b
+let anon = (100, 200)
+echo anon.toJson()
+let anonBack = "[100,200]".fromJson(tuple[x: int, y: int])
+echo anonBack[0], ",", anonBack[1]
+echo decoded.items.len
+echo decoded.items[0].id, " ", decoded.items[0].title.len, " ", decoded.items[0].ok
+echo decoded.items[1].title
+echo decoded.toJson() == compact
+
+# Pretty JSON round-trip and unicode surrogate / unknown field skipping
+let pretty = it1.toJsonPretty()
+echo pretty.contains("\n  \"id\": 1,")
+let it1Back = pretty.fromJson(Item)
+echo it1Back == it1
+
+let rawWithUnknown = r'{"extra_arr": [1, true, {"nested": "skip\nme", "u": "\u0041\uD83D\uDE80"}], "id": 42, "title": "\u0048i \uD83D\uDE80", "tags": ["x"], "ok": null, "z": false}'
+let itSkipped = rawWithUnknown.fromJson(Item)
+echo itSkipped.id, " ", itSkipped.title, " ", itSkipped.tags[0], " ", itSkipped.ok
+
+# Set serialization and dynamic parseJson
+let s = {10, 20, 30}
+echo s.toJson()
+let jn = parseJson(rawWithUnknown)
+echo jn["id"].getInt(), " ", jn["title"].getStr(), " ", jn.hasKey("extra_arr")
+
+# Catchable JsonParsingError
+try:
+  let bad1 = parseJson("{\"a\": 1} trailing")
+  echo bad1
+except JsonParsingError:
+  echo "caught trailing"
+
+try:
+  let bad2 = "[1, 2".fromJson(seq[int])
+  echo bad2.len
+except JsonParsingError:
+  echo "caught unclosed"

@@ -1,0 +1,3 @@
+# expect-error: Invalid JSON:
+let j = parseJson("{\"unterminated\": 123")
+echo j

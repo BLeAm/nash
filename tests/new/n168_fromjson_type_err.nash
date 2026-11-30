@@ -1,0 +1,3 @@
+# expect-error: JSON expected int, got JString
+let n = "\"not_an_int\"".fromJson(int)
+echo n

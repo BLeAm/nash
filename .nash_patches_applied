@@ -46,3 +46,6 @@ claude-literal-cmdcall-insert
 claude-float-div-string-insert
 claude-paren-block
 claude-unicode-runes
+fast-json
+fast-json-expected-fix
+docs-fast-json

@@ -47,10 +47,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
         ("output", Val(kind: vkStr, vStr: o)), ("code", Val(kind: vkInt, vInt: c))]))
   of ekFromJson:
     let raw = vm.evalExpr(fp, curClosure, e.fjExpr).vStr
-    var jn: JsonNode
-    try: jn = parseJson(raw)
-    except JsonParsingError as je: rfail("Invalid JSON: " & je.msg, e.line, "JsonParsingError")
-    jsonNodeToTypedVal(jn, e.fjTargetType, e.line)
+    fromJsonFast(raw, e.fjTargetType, e.line)
   of ekIfExpr:
     if vm.evalExpr(fp, curClosure, e.ifeCond).vBool: vm.evalExpr(fp, curClosure, e.ifeThen)
     else: vm.evalExpr(fp, curClosure, e.ifeElse)

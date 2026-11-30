@@ -1,0 +1,18 @@
+{"name":"test\\slash","status":"stActive","scores":{"alpha":10,"beta":-25},"pair":{"a":7,"b":"seven"},"items":[{"id":1,"title":"hello \"world\"\nline2\t\u0001","tags":["a","b"],"ok":true},{"id":2,"title":"ไทย / unicode 🚀","tags":[],"ok":false}],"extra":99}
+test\slash
+stActive
+10 -25
+7:seven
+[100,200]
+100,200
+2
+1 21 true
+ไทย / unicode 🚀
+true
+true
+true
+42 Hi 🚀 x false
+[10,20,30]
+42 Hi 🚀 true
+caught trailing
+caught unclosed
