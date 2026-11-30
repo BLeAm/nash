@@ -5,6 +5,14 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
             " argument(s), got " & $args.len, line, tc.curFile)
   template argT(idx: int): NType = tc.checkExpr(args[idx])
 
+  if name in tmOpNames:      # the operators on date/time values are lowered to these in 10
+    reqCount(1, 2)
+    let ta = argT(0)
+    let tb = (if args.len > 1: argT(1) else: nil)
+    let topRes = tmOpResult(name, ta, tb)
+    if topRes.isNil: cfail("TypeError", "no '" & name & "' for these operand types", line, tc.curFile)
+    return (true, topRes)
+
   case name
   # Input & Terminal
   of "readLine", "readKey", "readPassword":
@@ -577,6 +585,16 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if not isSeqLike(t0):
       cfail("TypeError", "'toSeq' requires a HashSet[T] or seq[T], got '" & $t0 & "'", line, tc.curFile)
     return (true, NType(kind: tkSeq, seqElem: elemOf(t0)))
+  # Date & time (types and signatures: 04b_times.nim)
+  of "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso":
+    let tsig = tmSigOf(name)
+    reqCount(tsig.minArgs, tsig.params.len)
+    for i in 0 ..< args.len:
+      let at = argT(i)
+      if not tmTypeFits(tsig.params[i], at):
+        cfail("TypeError", "'" & name & "' argument " & $(i + 1) & " must be " & $tmCodeType(tsig.params[i]) &
+              ", got " & $at, line, tc.curFile)
+    return (true, tmCodeType(tsig.ret))
   else:
     return (false, nil)
 

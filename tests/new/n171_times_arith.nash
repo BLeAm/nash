@@ -1,0 +1,26 @@
+let d = initDateTime(5, mMar, 2024, 14, 30, 15, zone = fixedZone(7 * 3600))
+let h = initDuration(hours = 1, minutes = 30)
+echo h
+echo initDuration(weeks = 1, days = 2, hours = 3, seconds = 4, milliseconds = 5)
+echo initDuration(), " ", initDuration(seconds = 1), " ", initDuration(nanoseconds = 1500)
+echo -h, " ", h + h, " ", h - initDuration(minutes = 45)
+echo h * 3, " ", 2 * h
+echo inMinutes(h), " ", inSeconds(h), " ", inHours(h), " ", inMilliseconds(h), " ", inDays(initDuration(days = 9)), " ", inWeeks(initDuration(days = 9))
+echo inSeconds(-initDuration(milliseconds = 1500)), " ", inMilliseconds(-initDuration(milliseconds = 1500)), " ", inNanoseconds(initDuration(microseconds = 2))
+echo h < initDuration(hours = 2), " ", h <= h, " ", h == initDuration(minutes = 90), " ", h > initDuration(hours = 2), " ", h != h, " ", h >= h
+echo isNegative(-h), " ", isNegative(h)
+echo d + h
+echo d - h
+echo h + d
+echo d + initDuration(days = 30), " ", d + initDuration(milliseconds = 1250)
+echo d + initDuration(nanoseconds = 999_999_999) + initDuration(nanoseconds = 1)
+echo initDateTime(6, mMar, 2024) - initDateTime(5, mMar, 2024, 12)
+echo initDateTime(5, mMar, 2024) - initDateTime(6, mMar, 2024)
+let utcT = initDateTime(5, mMar, 2024, 7, 30, 15)
+echo d == utcT, " ", d != utcT, " ", d < utcT, " ", d >= utcT, " ", d <= utcT, " ", d > utcT
+echo d - utcT
+echo inZone(d, utc()), " ", inZone(d, fixedZone(-5 * 3600)), " ", toUtc(d)
+echo toUtc(d) == d, " ", inZone(d, utc()).hour
+let ti = initTimeInterval(months = 1, days = 2)
+echo ti, " ", -ti, " ", ti + ti, " ", ti - initTimeInterval(days = 2)
+echo initTimeInterval(), " ", initTimeInterval(years = 1, months = 2, weeks = 3, hours = 4, nanoseconds = 5)

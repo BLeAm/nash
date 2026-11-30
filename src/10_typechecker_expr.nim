@@ -909,6 +909,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       elif sameType(sub, tBool): e.typ = tBool
       else: cfail("TypeError", "'not' requires bool or int, got " & $sub, e.line, tc.curFile)
     of "-":
+      let timeNegT = tmOpResult("timeNeg", sub, nil)
+      if not timeNegT.isNil:
+        e[] = Expr(line: e.line, kind: ekCall, callTarget: Expr(line: e.line, kind: ekIdent, identName: "timeNeg"),
+                   callArgs: @[e.unExpr], typ: timeNegT)[]
+        return e.typ
       if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '-' requires int or float", e.line, tc.curFile)
       e.typ = sub
     of "$":
@@ -957,6 +962,16 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
                          callTarget: Expr(line: e.line, kind: ekIdent, identName: fname),
                          callArgs: (if swapArgs: @[rArg, lArg] else: @[lArg, rArg]), typ: resT)
       e[] = setCall[]
+      return e.typ
+    let (tfn, tswap, tneg, tres) = timeOpPlan(e.binOp, lt, rt)
+    if tfn.len > 0:
+      # NOTE(design): like the set operators, + - * < <= == > >= != on DateTime/Duration/TimeInterval become calls of
+      # the internal builtins timeAdd.. (04b); `!=` is `not timeEq`, `>`/`>=` swap the operands
+      let timeCall = Expr(line: e.line, kind: ekCall,
+                          callTarget: Expr(line: e.line, kind: ekIdent, identName: tfn),
+                          callArgs: (if tswap: @[e.binRight, e.binLeft] else: @[e.binLeft, e.binRight]), typ: tres)
+      if tneg: e[] = Expr(line: e.line, kind: ekUnary, unOp: "not", unExpr: timeCall, typ: tBool)[]
+      else: e[] = timeCall[]
       return e.typ
     case e.binOp
     of "+":

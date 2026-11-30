@@ -62,6 +62,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       stdout.flushFile()
       sleep(av(0).vInt)
       return (true, Val(kind: vkVoid))
+    # ---- Date & time (04b_times.nim) ----
+    of "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso", "timeAdd", "timeSub", "timeMul", "timeNeg", "timeLt", "timeLe", "timeEq":
+      var timeArgs: seq[Val]
+      for i in 0 ..< args.len: timeArgs.add(av(i))
+      return (true, evalTimeBuiltin(name, timeArgs, line))
     of "findExe":
       return (true, Val(kind: vkStr, vStr: findExe(av(0).vStr)))
     of "fileSize":

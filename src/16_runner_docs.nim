@@ -29,7 +29,8 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
-    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune"
+    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune",
+    "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"
   ]
 
   NashBuiltinFuncs = [
@@ -59,7 +60,8 @@ const
     "missingOrExcl", "card", "union", "intersection", "difference", "symmetricDifference", "disjoint",
     "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues",
     "toRunes", "runes", "runeLen", "runeAt", "runeAtPos", "runeSubStr", "Rune", "isAlpha", "isUpper", "isLower",
-    "isTitle", "isWhiteSpace", "isCombining", "validateUtf8"
+    "isTitle", "isWhiteSpace", "isCombining", "validateUtf8",
+    "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso"
   ]
 
   NashColonCmds = [
@@ -241,7 +243,41 @@ const BuiltinDocs = [
   BuiltinDoc(name: "getInt", sig: "getInt(n: JsonNode, default: int = 0): int", category: "JSON", desc: "The int value of a JSON node, or `default`."),
   BuiltinDoc(name: "getFloat", sig: "getFloat(n: JsonNode, default: float = 0.0): float", category: "JSON", desc: "The float value of a JSON node, or `default`."),
   BuiltinDoc(name: "getBool", sig: "getBool(n: JsonNode, default: bool = false): bool", category: "JSON", desc: "The bool value of a JSON node, or `default`."),
-  BuiltinDoc(name: "toJsonNode", sig: "toJsonNode(x: any): JsonNode", category: "JSON", desc: "Convert any Nash value to a JsonNode.")
+  BuiltinDoc(name: "toJsonNode", sig: "toJsonNode(x: any): JsonNode", category: "JSON", desc: "Convert any Nash value to a JsonNode."),
+  BuiltinDoc(name: "now", sig: "now(): DateTime", category: "Date/Time", desc: "The current time in the machine's local time zone (DST aware)."),
+  BuiltinDoc(name: "utcNow", sig: "utcNow(): DateTime", category: "Date/Time", desc: "The current time in UTC."),
+  BuiltinDoc(name: "epochTime", sig: "epochTime(): float", category: "Date/Time", desc: "Seconds since 1970-01-01 UTC as a float (sub-second resolution)."),
+  BuiltinDoc(name: "utc", sig: "utc(): Timezone", category: "Date/Time", desc: "The UTC time zone."),
+  BuiltinDoc(name: "local", sig: "local(): Timezone", category: "Date/Time", desc: "The local time zone of this machine; its offset follows DST."),
+  BuiltinDoc(name: "fixedZone", sig: "fixedZone(seconds: int): Timezone", category: "Date/Time", desc: "A zone with a fixed offset of `seconds` EAST of UTC (+07:00 is 25200). |seconds| must be below 86400."),
+  BuiltinDoc(name: "initDateTime", sig: "initDateTime(monthday: int, month: Month, year: int, hour: int = 0, minute: int = 0, second: int = 0, nanosecond: int = 0, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "A DateTime from wall-clock fields in `zone` (ValueError for an impossible date or time). Fields: year month monthday hour minute second nanosecond weekday yearday isDst utcOffset (seconds WEST, as in Nim) zone. Month is mJan..mDec."),
+  BuiltinDoc(name: "initDuration", sig: "initDuration(nanoseconds: int = 0, microseconds: int = 0, milliseconds: int = 0, seconds: int = 0, minutes: int = 0, hours: int = 0, days: int = 0, weeks: int = 0): Duration", category: "Date/Time", desc: "An exact length of time. Operators: d + d, d - d, -d, d * n, n * d, < <= == > >= !=; dt + d, dt - d; dt - dt is a Duration."),
+  BuiltinDoc(name: "initTimeInterval", sig: "initTimeInterval(nanoseconds: int = 0, microseconds: int = 0, milliseconds: int = 0, seconds: int = 0, minutes: int = 0, hours: int = 0, days: int = 0, weeks: int = 0, months: int = 0, years: int = 0): TimeInterval", category: "Date/Time", desc: "A calendar interval: dt + initTimeInterval(months = 1) clamps the day to the month (Jan 31 + 1 month = Feb 28/29), days and weeks keep the wall-clock time. Operators: ti + ti, ti - ti, -ti, dt + ti, dt - ti."),
+  BuiltinDoc(name: "fromUnix", sig: "fromUnix(secs: int, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "The DateTime for `secs` seconds since 1970-01-01 UTC shown in `zone`."),
+  BuiltinDoc(name: "toUnix", sig: "toUnix(dt: DateTime): int", category: "Date/Time", desc: "Whole seconds since 1970-01-01 UTC of the instant `dt` denotes."),
+  BuiltinDoc(name: "inZone", sig: "inZone(dt: DateTime, zone: Timezone): DateTime", category: "Date/Time", desc: "The same instant shown in another zone."),
+  BuiltinDoc(name: "toUtc", sig: "toUtc(dt: DateTime): DateTime", category: "Date/Time", desc: "The same instant in UTC."),
+  BuiltinDoc(name: "toLocal", sig: "toLocal(dt: DateTime): DateTime", category: "Date/Time", desc: "The same instant in the machine's local zone."),
+  BuiltinDoc(name: "isLeapYear", sig: "isLeapYear(year: int): bool", category: "Date/Time", desc: "True for a leap year of the proleptic Gregorian calendar."),
+  BuiltinDoc(name: "getDaysInMonth", sig: "getDaysInMonth(month: Month, year: int): int", category: "Date/Time", desc: "Number of days of a month."),
+  BuiltinDoc(name: "getDaysInYear", sig: "getDaysInYear(year: int): int", category: "Date/Time", desc: "365 or 366."),
+  BuiltinDoc(name: "getDayOfWeek", sig: "getDayOfWeek(monthday: int, month: Month, year: int): WeekDay", category: "Date/Time", desc: "The weekday of a date (dMon..dSun); ValueError for an impossible date."),
+  BuiltinDoc(name: "getDayOfYear", sig: "getDayOfYear(monthday: int, month: Month, year: int): int", category: "Date/Time", desc: "1-based day of the year of a date."),
+  BuiltinDoc(name: "isoWeek", sig: "isoWeek(dt: DateTime): tuple[year: int, week: int]", category: "Date/Time", desc: "ISO 8601 week-based year and week number (weeks start on Monday)."),
+  BuiltinDoc(name: "monthNumber", sig: "monthNumber(month: Month): int", category: "Date/Time", desc: "1 for mJan ... 12 for mDec (ord(month) is 0-based)."),
+  BuiltinDoc(name: "toMonth", sig: "toMonth(n: int): Month", category: "Date/Time", desc: "The Month for 1..12 (ValueError otherwise)."),
+  BuiltinDoc(name: "isNegative", sig: "isNegative(d: Duration): bool", category: "Date/Time", desc: "True when the duration is below zero."),
+  BuiltinDoc(name: "inWeeks", sig: "inWeeks(d: Duration): int", category: "Date/Time", desc: "Whole weeks (all in* procs truncate towards zero)."),
+  BuiltinDoc(name: "inDays", sig: "inDays(d: Duration): int", category: "Date/Time", desc: "Whole days."),
+  BuiltinDoc(name: "inHours", sig: "inHours(d: Duration): int", category: "Date/Time", desc: "Whole hours."),
+  BuiltinDoc(name: "inMinutes", sig: "inMinutes(d: Duration): int", category: "Date/Time", desc: "Whole minutes."),
+  BuiltinDoc(name: "inSeconds", sig: "inSeconds(d: Duration): int", category: "Date/Time", desc: "Whole seconds."),
+  BuiltinDoc(name: "inMilliseconds", sig: "inMilliseconds(d: Duration): int", category: "Date/Time", desc: "Whole milliseconds."),
+  BuiltinDoc(name: "inMicroseconds", sig: "inMicroseconds(d: Duration): int", category: "Date/Time", desc: "Whole microseconds."),
+  BuiltinDoc(name: "inNanoseconds", sig: "inNanoseconds(d: Duration): int", category: "Date/Time", desc: "Nanoseconds (an int holds about 292 years)."),
+  BuiltinDoc(name: "format", sig: "format(dt: DateTime, pattern: string): string", category: "Date/Time", desc: "Format with tokens yyyy yy y MMMM MMM MM M dddd ddd dd d HH H hh h mm m ss s tt t f..fffffffff zzz zz z; quote literal text with 'single quotes' ('' is a quote)."),
+  BuiltinDoc(name: "parse", sig: "parse(s: string, pattern: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse text with the same tokens as format; a zzz in the text overrides `zone`. Raises ValueError on mismatch or an impossible date."),
+  BuiltinDoc(name: "parseIso", sig: "parseIso(s: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse ISO 8601: 2024-03-05, 2024-03-05T14:30[:15[.fff]][Z|+07:00|+0700]; a space may replace the T.")
 ]
 
 # CONTRACT(16->17,19,22): the REPL reads builtin names/parameters from here instead of keeping its own lists.

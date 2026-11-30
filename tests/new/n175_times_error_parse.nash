@@ -1,0 +1,2 @@
+# expect-error: cannot parse '2024/03/05'
+parse("2024/03/05", "yyyy-MM-dd")

@@ -190,7 +190,9 @@ proc valToStr(v: Val, quoteStrings = false): string =
   of vkFloat: $v.vFloat
   of vkBool: $v.vBool
   of vkStr: (if quoteStrings: "\"" & v.vStr & "\"" else: v.vStr)
-  of vkEnum: v.vEnumType.enumMembers[v.vEnumOrd]
+  of vkEnum:
+    let ts = timeEnumToStr(v)
+    if ts.len > 0: ts else: v.vEnumType.enumMembers[v.vEnumOrd]
   of vkSeq:
     "@[" & v.vSeq.data.mapIt(valToStr(it, true)).join(", ") & "]"
   of vkTable:
@@ -209,6 +211,8 @@ proc valToStr(v: Val, quoteStrings = false): string =
       parts.add((if f.name.len > 0: f.name & ": " else: "") & valToStr(f.val, true))
     "(" & parts.join(", ") & ")"
   of vkObject:
+    let ts = timeObjToStr(v)
+    if ts.len > 0: return ts
     var parts: seq[string]
     for k, val in v.vObj.fields:
       parts.add(k & ": " & valToStr(val, true))

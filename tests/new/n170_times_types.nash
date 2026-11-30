@@ -1,0 +1,25 @@
+let d = initDateTime(5, mMar, 2024, 14, 30, 15, 123_000_000, fixedZone(7 * 3600))
+let u = initDateTime(1, mJan, 2000)
+echo d
+echo u
+echo d.year, " ", d.month, " ", d.monthday, " ", d.hour, " ", d.minute, " ", d.second, " ", d.nanosecond
+echo d.weekday, " ", d.yearday, " ", d.isDst, " ", d.utcOffset, " ", d.zone
+echo u.zone, " ", u.utcOffset, " ", utc().name, " ", fixedZone(-12600)
+echo d.month == mMar, " ", d.weekday == dTue, " ", monthNumber(d.month), " ", toMonth(12)
+echo mJan, " ", dSun
+echo toUnix(d), " ", toUnix(u)
+echo fromUnix(1709623815, fixedZone(25200))
+echo fromUnix(0), " ", fromUnix(-1)
+echo fromUnix(1700000000, zone = fixedZone(-5 * 3600))
+echo initDateTime(1, mJan, 1970).toUnix(), " ", initDateTime(31, mDec, 1969, 23, 59, 59).toUnix()
+echo initDateTime(monthday = 29, month = mFeb, year = 2024, hour = 23)
+echo isLeapYear(1900), " ", isLeapYear(2000), " ", isLeapYear(2024)
+echo getDaysInMonth(mFeb, 2024), " ", getDaysInMonth(mFeb, 2023), " ", getDaysInYear(2024), " ", getDaysInYear(2023)
+echo getDayOfWeek(5, mMar, 2024), " ", getDayOfYear(5, mMar, 2024), " ", getDayOfWeek(29, mFeb, 1600)
+echo initDateTime(1, mJan, 1).weekday, " ", initDateTime(31, mDec, 9999).weekday
+let w = isoWeek(initDateTime(3, mJan, 2021))
+echo w.year, " W", w.week
+let w2 = isoWeek(initDateTime(30, mDec, 2024))
+echo w2.year, " W", w2.week
+let e: DateTime = d
+echo e == d
