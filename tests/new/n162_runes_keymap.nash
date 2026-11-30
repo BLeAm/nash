@@ -1,0 +1,12 @@
+# Thai keyboard (Kedmanee) -> QWERTY: look every typed Rune up in a table of Runes
+let thlist = "ๆไำพะั".toRunes()
+let enlist = "qwerty"
+let typed = "ๆ ะไ"
+var res = ""
+for r in typed.runes:
+  let i = thlist.find(r)
+  if i < 0:
+    res = res & r
+  else:
+    res = res & enlist[i]
+echo res

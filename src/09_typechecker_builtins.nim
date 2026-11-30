@@ -251,6 +251,33 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     reqCount(1, 1)
     if not sameType(argT(0), tInt): cfail("TypeError", "'chr' requires int", line, tc.curFile)
     return (true, tStr)
+  # unicode (std/unicode): a Rune is a string that holds exactly one code point
+  of "toRunes", "runes":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "runeLen", "validateUtf8":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, tInt)
+  of "runeAt", "runeAtPos":
+    reqCount(2, 2)
+    if not sameType(argT(0), tStr) or not sameType(argT(1), tInt):
+      cfail("TypeError", "'" & name & "' requires (string, int)", line, tc.curFile)
+    return (true, tStr)
+  of "runeSubStr":
+    reqCount(2, 3)
+    if not sameType(argT(0), tStr) or not sameType(argT(1), tInt) or (args.len == 3 and not sameType(argT(2), tInt)):
+      cfail("TypeError", "'runeSubStr' requires (string, int, int)", line, tc.curFile)
+    return (true, tStr)
+  of "Rune":
+    reqCount(1, 1)
+    if not sameType(argT(0), tInt): cfail("TypeError", "'Rune' requires int (a code point)", line, tc.curFile)
+    return (true, tStr)
+  of "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace", "isCombining":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires a Rune or string", line, tc.curFile)
+    return (true, tBool)
   of "int", "parseInt":
     reqCount(1, 1)
     let t0 = argT(0)
@@ -382,6 +409,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
   of "deduplicate", "reversed":
     reqCount(1, 1)
     let t0 = argT(0)
+    if name == "reversed" and sameType(t0, tStr): return (true, tStr)     # rune-aware string reversal
     if t0.kind != tkSeq: cfail("TypeError", "'" & name & "' requires seq[T]", line, tc.curFile)
     return (true, t0)
   of "concat":

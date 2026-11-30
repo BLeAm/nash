@@ -29,7 +29,7 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
-    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set"
+    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune"
   ]
 
   NashBuiltinFuncs = [
@@ -57,7 +57,9 @@ const
     "isNil", "newRef", "deref",
     "initHashSet", "initOrderedSet", "toHashSet", "toOrderedSet", "toSeq", "incl", "excl", "containsOrIncl",
     "missingOrExcl", "card", "union", "intersection", "difference", "symmetricDifference", "disjoint",
-    "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues"
+    "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues",
+    "toRunes", "runes", "runeLen", "runeAt", "runeAtPos", "runeSubStr", "Rune", "isAlpha", "isUpper", "isLower",
+    "isTitle", "isWhiteSpace", "isCombining", "validateUtf8"
   ]
 
   NashColonCmds = [
@@ -180,12 +182,26 @@ const BuiltinDocs = [
   BuiltinDoc(name: "parseFloat", sig: "parseFloat(s: string): float", category: "Conversion", desc: "Parse a string as float (raises ValueError when it is not a number)."),
   BuiltinDoc(name: "parseBool", sig: "parseBool(s: string): bool", category: "Conversion", desc: "Parse \"true\"/\"false\"/\"yes\"/\"no\"/\"1\"/\"0\"... as bool (raises ValueError otherwise)."),
   BuiltinDoc(name: "chr", sig: "chr(code: int): string", category: "Conversion", desc: "The one-character string for a byte value 0..255."),
-  BuiltinDoc(name: "ord", sig: "ord(x: enum | int | bool | string): int", category: "Conversion", desc: "Ordinal value of an enum, bool, int, or the first byte of a non-empty string."),
+  BuiltinDoc(name: "ord", sig: "ord(x: enum | int | bool | string): int", category: "Conversion", desc: "Ordinal value of an enum, bool or int; of a non-empty string the first byte (ASCII) or, for a non-ASCII first character, its Unicode code point."),
+  BuiltinDoc(name: "toRunes", sig: "toRunes(s: string): seq[Rune]", category: "Unicode", desc: "Split `s` into its code points. A Rune is a string that holds exactly one code point (Nash has no char type)."),
+  BuiltinDoc(name: "runes", sig: "runes(s: string): seq[Rune]", category: "Unicode", desc: "Same as toRunes; written `for r in s.runes:` (Nim's iterator, here an ordinary seq)."),
+  BuiltinDoc(name: "runeLen", sig: "runeLen(s: string): int", category: "Unicode", desc: "Number of code points in `s` (len(s) is the number of bytes)."),
+  BuiltinDoc(name: "runeAt", sig: "runeAt(s: string, i: int): Rune", category: "Unicode", desc: "The Rune that starts at BYTE index `i` of `s` (IndexDefect when `i` is out of range)."),
+  BuiltinDoc(name: "runeAtPos", sig: "runeAtPos(s: string, pos: int): Rune", category: "Unicode", desc: "The Rune at code point position `pos` (IndexDefect when out of range)."),
+  BuiltinDoc(name: "runeSubStr", sig: "runeSubStr(s: string, pos: int, len: int = 9223372036854775807): string", category: "Unicode", desc: "`len` code points of `s` starting at code point position `pos` (default: up to the end; a negative `pos` counts from the end)."),
+  BuiltinDoc(name: "Rune", sig: "Rune(code: int): Rune", category: "Unicode", desc: "The Rune (a one-code-point string) for a Unicode code point 0..0x10FFFF; ord(r) gives the code point back."),
+  BuiltinDoc(name: "isAlpha", sig: "isAlpha(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is a letter (false for an empty string)."),
+  BuiltinDoc(name: "isUpper", sig: "isUpper(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is an upper-case letter (false for an empty string)."),
+  BuiltinDoc(name: "isLower", sig: "isLower(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is a lower-case letter (false for an empty string)."),
+  BuiltinDoc(name: "isTitle", sig: "isTitle(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is a title-case letter (false for an empty string)."),
+  BuiltinDoc(name: "isWhiteSpace", sig: "isWhiteSpace(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is Unicode white space (false for an empty string)."),
+  BuiltinDoc(name: "isCombining", sig: "isCombining(r: Rune | string): bool", category: "Unicode", desc: "True when every code point of `r` is a combining mark, e.g. a Thai vowel or tone mark (false for an empty string)."),
+  BuiltinDoc(name: "validateUtf8", sig: "validateUtf8(s: string): int", category: "Unicode", desc: "-1 when `s` is valid UTF-8, otherwise the byte position of the first invalid byte."),
   BuiltinDoc(name: "startsWith", sig: "startsWith(s: string, prefix: string | Regex): bool", category: "String", desc: "True when `s` begins with `prefix`."),
   BuiltinDoc(name: "endsWith", sig: "endsWith(s: string, suffix: string | Regex): bool", category: "String", desc: "True when `s` ends with `suffix`."),
-  BuiltinDoc(name: "toLower", sig: "toLower(s: string): string", category: "String", desc: "Lower-case copy of `s`."),
+  BuiltinDoc(name: "toLower", sig: "toLower(s: string): string", category: "String", desc: "Lower-case copy of `s` (Unicode aware; see toLowerAscii)."),
   BuiltinDoc(name: "toLowerAscii", sig: "toLowerAscii(s: string): string", category: "String", desc: "Lower-case copy of `s` (ASCII letters only)."),
-  BuiltinDoc(name: "toUpper", sig: "toUpper(s: string): string", category: "String", desc: "Upper-case copy of `s`."),
+  BuiltinDoc(name: "toUpper", sig: "toUpper(s: string): string", category: "String", desc: "Upper-case copy of `s` (Unicode aware; see toUpperAscii)."),
   BuiltinDoc(name: "toUpperAscii", sig: "toUpperAscii(s: string): string", category: "String", desc: "Upper-case copy of `s` (ASCII letters only)."),
   BuiltinDoc(name: "isEmptyOrWhitespace", sig: "isEmptyOrWhitespace(s: string): bool", category: "String", desc: "True when `s` is empty or contains only whitespace."),
   BuiltinDoc(name: "splitLines", sig: "splitLines(s: string): seq[string]", category: "String", desc: "Split `s` into lines."),
@@ -195,7 +211,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "contains", sig: "contains(x: string | seq[T], item: string | Regex | T): bool", category: "String/Seq", desc: "True when `item` occurs in `x`. A user-defined `contains` makes `item in x` work for your own types."),
   BuiltinDoc(name: "count", sig: "count(x: string | seq[T], item: string | Regex | T): int", category: "String/Seq", desc: "Number of occurrences of `item` in `x`."),
   BuiltinDoc(name: "concat", sig: "concat(a: seq[T], b: seq[T]): seq[T]", category: "Seq", desc: "A new seq with the elements of `a` followed by those of `b`."),
-  BuiltinDoc(name: "reversed", sig: "reversed(xs: seq[T]): seq[T]", category: "Seq", desc: "A reversed copy of `xs`."),
+  BuiltinDoc(name: "reversed", sig: "reversed(xs: seq[T] | string): seq[T] | string", category: "Seq", desc: "A reversed copy of `xs`; a string is reversed by code points (not bytes)."),
   BuiltinDoc(name: "deduplicate", sig: "deduplicate(xs: seq[T]): seq[T]", category: "Seq", desc: "A copy of `xs` without repeated elements."),
   BuiltinDoc(name: "delete", sig: "delete(s: var seq[T], i: int)", category: "Seq", desc: "Remove the element at index `i` (raises IndexDefect when out of range)."),
   BuiltinDoc(name: "insert", sig: "insert(s: var seq[T], item: T, i: int = 0)", category: "Seq", desc: "Insert `item` before index `i` of a mutable seq (or of a string variable, with a string `item`); default 0, `i == len(s)` appends, IndexDefect when out of range."),

@@ -1,0 +1,15 @@
+# Rune = a string that holds exactly one code point (std/unicode); len/indexing stay byte based
+let th = "ไทย"
+echo th.len
+echo th.runeLen
+echo th.toRunes().join("|")
+echo th.runeAt(3)
+echo th.runeAtPos(2)
+echo th.runeSubStr(1, 2)
+echo th.runeSubStr(1)
+echo ord("ท")
+echo Rune(0x0E17)
+echo ord(Rune(3607)) == 3607
+echo "é".len
+echo ord("é")
+echo ord("A")

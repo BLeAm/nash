@@ -1,0 +1,3 @@
+# expect-error: 'runeAtPos' position 5 is out of bounds
+let s = "ไทย"
+echo s.runeAtPos(5)

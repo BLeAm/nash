@@ -70,6 +70,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["JsonNode"] = tJson
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
+  result.types["Rune"] = tStr         # a Rune is a string holding exactly one code point (no char type in Nash)
 
 proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bool, int) =
   if tc.curProcId == 0:

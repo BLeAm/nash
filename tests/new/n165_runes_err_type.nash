@@ -1,0 +1,2 @@
+# expect-error: 'Rune' requires int
+echo Rune("a")

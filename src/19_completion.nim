@@ -6,7 +6,9 @@ const
                 "isEmptyOrWhitespace", "splitLines", "splitWhitespace", "split", "join",
                 "replace", "startsWith", "endsWith", "find", "repeat", "contains", "count",
                 "match", "search", "findAll", "findBounds", "escapeRe", "parseInt", "parseFloat",
-                "parseBool", "parseJson", "fromJson"]
+                "parseBool", "parseJson", "fromJson", "reversed", "toRunes", "runes", "runeLen", "runeAt",
+                "runeAtPos", "runeSubStr", "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace",
+                "isCombining", "validateUtf8"]
   SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]

@@ -9,6 +9,38 @@ proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: 
   if isReceiver and result.kind == vkVoid and name notin ["isNil", "toJson", "toJsonPretty", "toJsonNode"]:
     rfail("nil dereference: '" & name & "' was called on nil", line, "NilAccessDefect")
 
+# ---- unicode helpers (std/unicode is imported qualified: `from std/unicode import nil`) ----
+# A Nash `Rune` is a string that holds exactly ONE code point (there is no char type).
+proc runesAsVals(s: string): seq[Val] =
+  for r in unicode.runes(s):
+    result.add(Val(kind: vkStr, vStr: unicode.toUTF8(r)))
+
+# True when `s` is not empty and every code point satisfies the predicate called `predName`.
+proc uniAll(predName, s: string): bool =
+  if s.len == 0: return false
+  for r in unicode.runes(s):
+    let ok = case predName
+      of "isAlpha": unicode.isAlpha(r)
+      of "isUpper": unicode.isUpper(r)
+      of "isLower": unicode.isLower(r)
+      of "isTitle": unicode.isTitle(r)
+      of "isWhiteSpace": unicode.isWhiteSpace(r)
+      else: unicode.isCombining(r)
+    if not ok: return false
+  true
+
+# Unicode aware upper/lower case; a pure ASCII string takes the fast path.
+proc uniCase(s: string, upper: bool): string =
+  var ascii = true
+  for c in s:
+    if ord(c) >= 128:
+      ascii = false
+      break
+  if ascii:
+    return (if upper: s.toUpperAscii() else: s.toLowerAscii())
+  for r in unicode.runes(s):
+    result.add(unicode.toUTF8(if upper: unicode.toUpper(r) else: unicode.toLower(r)))
+
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
   template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
   try:
@@ -323,9 +355,42 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         of vkBool: ord(v.vBool)
         of vkStr:
           if v.vStr.len == 0: rfail("'ord' called on empty string", line, "ValueError")
-          ord(v.vStr[0])
+          if ord(v.vStr[0]) >= 0x80: int(unicode.runeAt(v.vStr, 0))     # a Rune: its code point
+          else: ord(v.vStr[0])
         else: 0
       return (true, Val(kind: vkInt, vInt: n))
+    # ---- unicode (std/unicode): a Rune is a string that holds exactly one code point ----
+    of "toRunes", "runes":
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: runesAsVals(av(0).vStr))))
+    of "runeLen":
+      return (true, Val(kind: vkInt, vInt: unicode.runeLen(av(0).vStr)))
+    of "runeAt":
+      let ras = av(0).vStr
+      let rai = av(1).vInt
+      if rai < 0 or rai >= ras.len:
+        rfail("'runeAt' index " & $rai & " is out of bounds for a string of " & $ras.len & " byte(s)", line, "IndexDefect")
+      return (true, Val(kind: vkStr, vStr: unicode.toUTF8(unicode.runeAt(ras, rai))))
+    of "runeAtPos":
+      let rps = av(0).vStr
+      let rpi = av(1).vInt
+      let rpn = unicode.runeLen(rps)
+      if rpi < 0 or rpi >= rpn:
+        rfail("'runeAtPos' position " & $rpi & " is out of bounds for a string of " & $rpn & " rune(s)", line, "IndexDefect")
+      return (true, Val(kind: vkStr, vStr: unicode.toUTF8(unicode.runeAtPos(rps, rpi))))
+    of "runeSubStr":
+      let rss = av(0).vStr
+      let rsp = av(1).vInt
+      let rsl = if args.len == 3: av(2).vInt else: high(int)
+      return (true, Val(kind: vkStr, vStr: unicode.runeSubStr(rss, rsp, rsl)))
+    of "Rune":
+      let rcode = av(0).vInt
+      if rcode < 0 or rcode > 0x10FFFF:
+        rfail("'Rune' code point " & $rcode & " is out of range 0..0x10FFFF", line, "RangeDefect")
+      return (true, Val(kind: vkStr, vStr: unicode.toUTF8(unicode.Rune(int32(rcode)))))
+    of "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace", "isCombining":
+      return (true, Val(kind: vkBool, vBool: uniAll(name, av(0).vStr)))
+    of "validateUtf8":
+      return (true, Val(kind: vkInt, vInt: unicode.validateUtf8(av(0).vStr)))
     of "chr":
       let code = av(0).vInt
       if code < 0 or code > 255: rfail("'chr' out of range 0..255", line, "RangeDefect")
@@ -360,8 +425,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       else: return (true, Val(kind: vkBool, vBool: false))
     # strutils
     of "strip": return (true, Val(kind: vkStr, vStr: av(0).vStr.strip()))
-    of "toLower", "toLowerAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toLowerAscii()))
-    of "toUpper", "toUpperAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toUpperAscii()))
+    of "toLowerAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toLowerAscii()))
+    of "toUpperAscii": return (true, Val(kind: vkStr, vStr: av(0).vStr.toUpperAscii()))
+    of "toLower": return (true, Val(kind: vkStr, vStr: uniCase(av(0).vStr, false)))
+    of "toUpper": return (true, Val(kind: vkStr, vStr: uniCase(av(0).vStr, true)))
     of "isEmptyOrWhitespace": return (true, Val(kind: vkBool, vBool: av(0).vStr.isEmptyOrWhitespace()))
     of "splitLines":
       let s = av(0).vStr
@@ -460,7 +527,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "deduplicate":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data.deduplicate()))))
     of "reversed":
-      var cp = av(0).vSeq.data
+      let rvSrc = av(0)
+      if rvSrc.kind == vkStr: return (true, Val(kind: vkStr, vStr: unicode.reversed(rvSrc.vStr)))
+      var cp = rvSrc.vSeq.data
       for i in 0 ..< cp.len div 2: swap(cp[i], cp[cp.len - 1 - i])
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(cp))))
     of "concat":

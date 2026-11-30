@@ -1,0 +1,11 @@
+proc firstRune(s: string): Rune =
+  s.runeAtPos(0)
+
+let rs: seq[Rune] = "ไทย".toRunes()
+echo rs.len
+echo firstRune("ไทย")
+echo rs[2]
+echo runeSubStr("ไทย", pos = 1)
+echo validateUtf8("ไทย")
+echo validateUtf8("a" & chr(255))
+echo "ไทย".runes.len

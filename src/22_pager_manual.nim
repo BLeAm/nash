@@ -117,6 +117,12 @@ re"^\d+$"                                     # Regex (flags: i m s x)
   backslashes (write "" for a quote). '...' is the same as "..." (also
   &'..', r'..', re'..'; in r'..' write '' for a quote): use it when the text
   contains a double quote. There is no char type: 'a' is the string "a".
+  Unicode: strings are UTF-8 bytes; len, indexing and slices count bytes. A
+  Rune is a string that holds ONE code point (type Rune = string). Use
+  toRunes / runes (for r in s.runes), runeLen, runeAt, runeAtPos, runeSubStr,
+  Rune(0x0E01), ord(r) (the code point), isAlpha isUpper isLower isTitle
+  isWhiteSpace isCombining, reversed(s), validateUtf8. toUpper / toLower are
+  Unicode aware; toUpperAscii / toLowerAscii change ASCII letters only.
   Integers: `div`/`mod` are integer
   division; `/` on numbers is float division and on two strings joins
   paths ("a" / "b" is "a/b"). int and float do not mix implicitly (use

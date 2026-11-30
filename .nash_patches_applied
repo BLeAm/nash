@@ -45,3 +45,4 @@ regex-bytecode-vm
 claude-literal-cmdcall-insert
 claude-float-div-string-insert
 claude-paren-block
+claude-unicode-runes
