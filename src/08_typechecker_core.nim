@@ -70,6 +70,12 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["JsonNode"] = tJson
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
+  # NOTE(design): the date/time types are always visible (no import); see 04b_times.nim
+  for tt in [tDateTime, tDuration, tTimeInterval, tTimezone, tMonth, tWeekDay]:
+    result.types[(if tt.kind == tkEnum: tt.enumName else: tt.objName)] = tt
+  for tt in [tMonth, tWeekDay]:
+    for idx, m in tt.enumMembers:
+      g.syms[m] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
   result.types["Rune"] = tStr         # a Rune is a string holding exactly one code point (no char type in Nash)
 
 proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bool, int) =

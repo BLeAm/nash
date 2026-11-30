@@ -1,0 +1,9 @@
+let t = now()
+let u = utcNow()
+echo t.year >= 2024, " ", t.zone.name, " ", u.zone.name
+echo (t - u).inSeconds() < 5 and (u - t).inSeconds() < 5
+echo toUnix(t) == toUnix(t.inZone(utc())), " ", inZone(t, local()) == t
+echo epochTime() > 1700000000.0
+echo toUnix(fromUnix(1700000000, local())), " ", fromUnix(1700000000, local()).zone.name
+echo toLocal(u) == u, " ", toLocal(u).zone.name
+echo initDateTime(1, mJan, 2024, 0, 0, 0, 0, local()).hour, " ", initDateTime(1, mJan, 2024, 12, 0, 0, 0, local()).hour

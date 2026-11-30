@@ -273,6 +273,14 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   filter, any, all, foldl, zip, join, len. Strings: strip split join replace
   startsWith endsWith find contains count repeat toLower toUpper insert ...
   (see section 10 for every signature).
+  Dates and times: DateTime, Duration, TimeInterval, Timezone and the enums
+  Month (mJan..mDec), WeekDay (dMon..dSun) are always available. now()
+  utcNow() initDateTime(5, mMar, 2024) fromUnix(t) format(dt, "yyyy-MM-dd")
+  parse(s, pattern) parseIso(s) inZone(dt, fixedZone(3600)) ... ; operators
+  + - * < <= == > >= != work on them: dt + initDuration(days = 1), dt +
+  initTimeInterval(months = 1), dt2 - dt1 is a Duration. Fields: dt.year
+  .month .monthday .hour .minute .second .nanosecond .weekday .yearday
+  .utcOffset (seconds WEST, as in Nim) .zone. echo dt prints ISO 8601.
 
 ## 8. ERRORS AND EXCEPTIONS
 ```
@@ -405,6 +413,9 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   `pop` removes the newest element; `-+-` has no operator form
   (use symmetricDifference). Default values of skipped named arguments are
   evaluated in the caller's frame, so keep them constants.
+  Date/time: zones are UTC, the machine's local zone (DST aware) and fixed
+  offsets only (no named zones); ord(mMar) is 2 (Nim: 3), use monthNumber;
+  assigning to a DateTime field does not update the derived fields.
   Untyped lambdas cannot be inferred inside seq/table literals, object
   construction, case/if branches or as the body of another lambda: annotate
   the parameters there. Command-call syntax is not allowed inside a larger

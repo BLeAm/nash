@@ -1,0 +1,2 @@
+# expect-error: invalid date: 2023-02-29
+initDateTime(29, mFeb, 2023)

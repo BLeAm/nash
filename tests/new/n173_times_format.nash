@@ -1,0 +1,53 @@
+let d = initDateTime(5, mMar, 2024, 14, 30, 15, 123_000_000, fixedZone(7 * 3600))
+echo d
+echo format(d, "yyyy-MM-dd HH:mm:ss")
+echo d.format("dddd, d MMMM yyyy")
+echo format(d, "ddd dd MMM yy")
+echo format(d, "h:mm tt | hh:mm t")
+echo format(d, "H:m:s M/d/y")
+echo format(d, "HH:mm:ss.fff / f / ffffff")
+echo format(d, "zzz | zz | z")
+echo format(d, "yyyy-MM-dd'T'HH:mm")
+echo format(d, "'it''s' d MMM")
+echo format(initDateTime(5, mMar, 2024, 0, 5), "h:mm tt"), " ", format(initDateTime(5, mMar, 2024, 12, 5), "h:mm tt")
+echo initDateTime(5, mMar, 2024, 1, 2, 3, 0, fixedZone(-(3 * 3600 + 30 * 60)))
+echo initDateTime(5, mMar, 2024, 1, 2, 3, 5)
+echo &"at {d}"
+echo parse("05/03/2024 2:30 PM", "dd/MM/yyyy h:mm tt")
+echo parse("12:00 AM", "hh:mm tt"), " ", parse("12:00 PM", "hh:mm tt")
+echo parse("Tue 5 March 2024", "ddd d MMMM yyyy")
+echo parse("5 mar 24", "d MMM yy"), " ", parse("5 Mar 99", "d MMM yy")
+echo parse("2024-03-05 14:30:15.5 +0700", "yyyy-MM-dd HH:mm:ss.f zzz")
+echo parse("2024-03-05", "yyyy-MM-dd", fixedZone(3600))
+echo parseIso("2024-03-05"), " ", parseIso("2024-03-05T14:30")
+echo parseIso("2024-03-05 14:30:15.25")
+echo parseIso("2024-03-05T14:30:15Z"), " ", parseIso("2024-03-05T14:30:15+07:00"), " ", parseIso("2024-03-05T14:30:15-0330")
+echo parseIso("2024-03-05T14:30:15.123456789+07:00") == parseIso("2024-03-05T07:30:15.123456789Z")
+echo parseIso("  2024-03-05T14:30:15  ")
+echo parseIso($d) == d
+echo parse(format(d, "yyyy MMMM dd HH:mm:ss.fff zzz"), "yyyy MMMM dd HH:mm:ss.fff zzz") == d
+try:
+  parseIso("2024-02-30")
+  #discard parseIso("2024-02-30")
+except ValueError as e:
+  echo e.msg
+try:
+  parseIso("2024-03-05T14:30:15 junk")
+except ValueError as e:
+  echo e.msg
+try:
+  parse("5 Foo 2024", "d MMM yyyy")
+except ValueError as e:
+  echo e.msg
+try:
+  format(d, "yyyy 'oops")
+except ValueError as e:
+  echo e.msg
+try:
+  fixedZone(86400)
+except ValueError as e:
+  echo e.msg
+try:
+  toMonth(13)
+except ValueError as e:
+  echo e.msg
