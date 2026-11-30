@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 26** (2026-11-29). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 27** (2026-11-30). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -23,7 +23,8 @@ rev 22 = docs only: verified state after rev 21 (107 tests);
 rev 23 = regex bytecode VM and pre-filters (2, 12, 17), tests n143-n144;
 rev 24 = int literal converts to float (8), command call on any method chain (8), `insert` for seq (11), tests n145-n150;
 rev 25 = `/` accepts any int/float mix (8), `insert` on a string variable (6.3, 13), tests n151-n152 (n146 now checks `+`);
-rev 26 = statement-list expressions `( stmt; stmt; value )` (6.2, 8, 10, 17), tests n153-n158. If you were given an older revision, ask the maintainer for the latest.
+rev 26 = statement-list expressions `( stmt; stmt; value )` (6.2, 8, 10, 17), tests n153-n158;
+rev 27 = Unicode runes: `Rune` (= string of one code point), `toRunes`/`runes`/`runeLen`/`runeAt`/`runeAtPos`/`runeSubStr`/`Rune(c)`/`isAlpha`…/`validateUtf8`, Unicode `toUpper`/`toLower`/`reversed`, `ord` of a non-ASCII character (9, 17), tests n160-n165. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -426,6 +427,15 @@ with a default that parses as a Nash expression, and keep the order the builtin'
 Shell forms: `$"cmd"` = `sh` (exit code), `$$"cmd"` = `shOut` (stdout), `$$?"cmd"` = `shExec`
 (tuple `(output, code)`). `$(expr)` is Nim's string conversion, **not** a shell call.
 
+**Unicode (13, `from std/unicode import nil` in `nash.nim`, always called as `unicode.xxx` to avoid clashes with Nash's own names):** strings are
+UTF-8 bytes; `len`, indexing, slicing and `find` on a string count BYTES like Nim. There is no char type, so a `Rune` is a **string that holds exactly
+one code point**: `Rune` is just another name of `tStr` (`tc.types["Rune"]`, set in 08; no new `TypeKind`/`ValKind`, R9), and `seq[Rune]` is `seq[string]`.
+`toRunes(s)` and `runes(s)` (an ordinary eager seq, not an iterator) split a string, so `for r in s.runes`, `xs.find(r)`, `==`, `&`, `join`, `echo` work
+unchanged. `runeAt` takes a BYTE index, `runeAtPos` a code point position (`runeSubStr` follows Nim, a negative `pos` counts from the end);
+`Rune(code)` builds one; `ord(r)` decodes the code point when the first byte is >= 0x80 (ASCII still gives the byte); `len(r)` is the byte size (Nim's `r.size`).
+`isAlpha`/`isUpper`/`isLower`/`isTitle`/`isWhiteSpace`/`isCombining` accept a Rune or a string (all code points must match; an empty string gives false).
+`toUpper`/`toLower` are Unicode aware (ASCII-only strings take a fast path), `toUpperAscii`/`toLowerAscii` are not; `reversed` also reverses a string by code points.
+
 ---
 
 ## 10. Invariants and gotchas (do not "fix" these)
@@ -502,7 +512,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -727,6 +737,9 @@ definition silently wins), `$("cmd")` as a shell call (intentionally not support
 
 Known looseness (accepted for now; revisit when convenient):
 
+* Unicode: `Rune` is an alias of `string`, so any string is accepted where a `Rune` is expected (no check that it holds one code point), `runes` builds
+  the whole seq at once, and there are no grapheme-cluster functions, `unicode.split`/`strip`/`align` variants or `lastRune`; `chr` still only covers 0..255 (use `Rune(code)`).
+
 * Sets: `keys`, `hasKey`, `values`, `pairs`, `getOrDefault` still typecheck on a set (it is a table underneath);
   `{}` is an empty Table, an empty set needs `initHashSet[T]()`; elements are int, string, bool, enum, float or
   tuple only (no objects/seqs); `fromJson` into a set is not supported; `pop` removes the newest element and
@@ -805,3 +818,4 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | `'...'` is an ordinary string literal (no char type); `&'..'`, `r'..'`, `re'..'` follow, `$'..'` does not | the maintainer will not add a char type, so `'` can spare escaping `"`; `$'a'` already means `$` applied to a string |
 | Regex AST compiles to a flat bytecode program (`RxProg` / `RxInst`) run by an explicit-stack VM with `firstBytes` bitmap, anchor (`^`/`\A`) and required-literal pre-filters | removes per-step `RxCont` heap closures and quantifier `positions` seq allocations while keeping the parser and external regex API unchanged |
 | A `(` that holds statements is lexed with soft line-break tokens that a post-pass keeps only for that paren (marker lexeme `(;`, flag `ekBlock.blkNoScope`); no new token or expression kind | Nim's `(var b = 1; b)` shares the enclosing scope; the post-pass leaves every other bracket's token stream unchanged, and a flag avoids new enum members (R9) |
+| `Rune` is an alias of `string` (a string of exactly one code point) and the `std/unicode` calls are qualified (`from std/unicode import nil`) | the maintainer will not add a char type; an alias needs no new `TypeKind`/`ValKind` (R9) and makes `seq[Rune]`, `find`, `==`, `&`, `join`, `echo` work with no other change; qualified calls cannot clash with Nash's own identifiers |

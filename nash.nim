@@ -1,5 +1,6 @@
 import std/[os, osproc, tables, hashes, strutils, sequtils, terminal, json, streams, algorithm, times, monotimes]
 from std/posix import nil
+from std/unicode import nil
 
 # ---- source parts (textual `include`, order matters) ----
 include "src/01_diagnostics.nim"
