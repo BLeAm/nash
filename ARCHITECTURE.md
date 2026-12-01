@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 35** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 36** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -32,7 +32,8 @@ rev 31 = HTML round 1: `HtmlNode` type, DOM + lenient parser (03b), accessors (2
 rev 32 = docs only: rounds `claude-native-times` and `html-1-dom` confirmed green by the maintainer (144 tests, check_sync in sync: 207 builtins typed, 213 documented rows);
 rev 33 = HTML round 2: CSS selector engine `src/03c_css_select.nim`, `select`/`selectFirst`/`matches`/`closest` on an `HtmlNode` (2, 9, 18), tests n190-n199b;
 rev 34 = docs only: round `html-2-select` confirmed green by the maintainer (155 tests, check_sync in sync: 211 builtins typed, 217 documented rows);
-rev 35 = HTML round 3: node lists (`select`/`selectFirst` accept a `seq[HtmlNode]`, `texts`, `attrValues`, `filterSel`, `notSel`), traversal helpers (`siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent`), jQuery positional pseudo-classes `:eq :first :last :gt :lt :even :odd` and `:header :input :checked :disabled` (2, 9, 12, 17, 18), tests n210-n218. If you were given an older revision, ask the maintainer for the latest.
+rev 35 = HTML round 3: node lists (`select`/`selectFirst` accept a `seq[HtmlNode]`, `texts`, `attrValues`, `filterSel`, `notSel`), traversal helpers (`siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent`), jQuery positional pseudo-classes `:eq :first :last :gt :lt :even :odd` and `:header :input :checked :disabled` (2, 9, 12, 17, 18), tests n210-n218;
+rev 36 = docs only: round `html-3-collections` confirmed green by the maintainer (164 tests, check_sync in sync: 222 builtins typed, 228 documented rows). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -40,7 +41,7 @@ rev 35 = HTML round 3: node lists (`select`/`selectFirst` accept a `seq[HtmlNode
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 155 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 164 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -736,7 +737,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 | Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
-| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-2 done (rev 34, 155 tests green), round 3 delivered (rev 35, awaiting a green run), rounds 4-5 planned (status: 18.6) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-3 done (rev 36, 164 tests green), rounds 4-5 planned (status: 18.6) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -977,7 +978,7 @@ Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<ra
 | plan | `docs-html-plan` | delivered (rev 30) | — | this section |
 | 1 | `html-1-dom` | done (rev 32, 144 tests green, check_sync in sync) | n180–n184 | next: round 2 (`html-2-select`, new `src/03c_css_select.nim`); regenerate `interfaces.txt` before starting it |
 | 2 | `html-2-select` | done (rev 34, 155 tests green, check_sync in sync) | n190–n199b | next: round 3 (`html-3-collections`); regenerate `interfaces.txt` first |
-| 3 | `html-3-collections` | delivered (rev 35), awaiting the maintainer's green run | n210–n218 | patch `tools/patch_html3_collections.py`; next: round 4 (`html-4-mutate`) after a green run; regenerate `interfaces.txt` first |
+| 3 | `html-3-collections` | done (rev 36, 164 tests green, check_sync in sync) | n210–n218 | next: round 4 (`html-4-mutate`); regenerate `interfaces.txt` first |
 | 4 | `html-4-mutate` | planned | n230– | |
 | 5 | `html-5-polish` | planned | n250– | |
 
