@@ -1,0 +1,15 @@
+<li class="a b" data-x="1">one</li>
+2
+<li class="a b">one</li>
+a b c
+b c
+c d
+false
+<li class="x">two</li>
+<li class="x">a &lt; b &amp; c</li>
+a < b & c
+<ul id="m"></ul>
+0
+true
+<ul id="m"><li>x</li><li class="y">y &amp; z</li></ul>
+x,y & z

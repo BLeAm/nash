@@ -2,6 +2,23 @@
 proc isHtmlList(t: NType): bool =
   (not t.isNil) and t.kind == tkSeq and (not t.seqElem.isNil) and t.seqElem.kind == tkHtml
 
+# NOTE(design): the receiver of an HTML mutator (setText, append, remove, ...) must be a `var` variable, or an element / field of one. A call result
+# or a property-style accessor (`n.parent`, `n.children[0]`) is NOT a variable: `isMutableLVal` would accept `n.parent` because an HtmlNode is a ref,
+# so the dot and index cases are walked here instead.
+proc htmlRecvMutable(tc: TypeChecker, e: Expr): bool =
+  case e.kind
+  of ekIdent: tc.isMutableLVal(e)
+  of ekIndex:
+    let idxT = tc.checkExpr(e.idxTarget)
+    if idxT.isRef and idxT.kind != tkHtml: true
+    else: htmlRecvMutable(tc, e.idxTarget)
+  of ekDot:
+    let dt = tc.checkExpr(e.dotTarget)
+    if dt.kind == tkHtml: false
+    elif dt.isRef: true
+    else: htmlRecvMutable(tc, e.dotTarget)
+  else: false
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -131,6 +148,49 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
     reqCount(1, 1)
     return (true, tInt)
+  # HTML mutation and building (round 4, section 18). A mutator needs a `var` receiver: `let doc = ...; doc.setText("x")` is a TypeError.
+  of "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove":
+    if args.len == 0: return (false, nil)
+    let mutT0 = argT(0)
+    if mutT0.kind != tkHtml and not isHtmlList(mutT0): return (false, nil)
+    case name
+    of "remove": reqCount(1, 1)
+    of "setAttr": reqCount(3, 3)
+    else: reqCount(2, 2)
+    for mi in 1 ..< args.len:
+      if not sameType(argT(mi), tStr):
+        cfail("TypeError", "'" & name & "' requires string arguments after the node", line, tc.curFile)
+    if not tc.htmlRecvMutable(args[0]):
+      cfail("TypeError", "Cannot call '" & name & "' on an immutable " & (if mutT0.kind == tkHtml: "HtmlNode" else: "node list") &
+            "; declare with 'var'", line, tc.curFile)
+    return (true, tVoid)
+  of "append", "prepend", "before", "after", "replaceWith":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(2, 2)
+    let insT1 = argT(1)
+    if insT1.kind != tkHtml and not isHtmlList(insT1):
+      cfail("TypeError", "'" & name & "' requires (node: HtmlNode, what: HtmlNode or seq[HtmlNode])", line, tc.curFile)
+    if not tc.htmlRecvMutable(args[0]):
+      cfail("TypeError", "Cannot call '" & name & "' on an immutable HtmlNode; declare with 'var'", line, tc.curFile)
+    return (true, tVoid)
+  of "newElement", "newText", "parseHtmlFragment":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr):
+      cfail("TypeError", "'" & name & "' requires a string", line, tc.curFile)
+    if name == "parseHtmlFragment": return (true, NType(kind: tkSeq, seqElem: tHtml))
+    return (true, tHtml)
+  of "cloneNode":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(1, 2)
+    if args.len == 2 and not sameType(argT(1), tBool):
+      cfail("TypeError", "'cloneNode' requires (node: HtmlNode, deep: bool = true)", line, tc.curFile)
+    return (true, tHtml)
+  of "prettyHtml":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(1, 2)
+    if args.len == 2 and not sameType(argT(1), tInt):
+      cfail("TypeError", "'prettyHtml' requires (node: HtmlNode, indent: int = 2)", line, tc.curFile)
+    return (true, tStr)
   # Reference types
   of "isNil":
     reqCount(1, 1)

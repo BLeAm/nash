@@ -419,3 +419,271 @@ proc htmlSummary(n: HtmlNode): string =
     "<HtmlNode text \"" & t & "\">"
   of hkComment: "<HtmlNode comment>"
   of hkDoctype: "<HtmlNode doctype>"
+
+# ---- mutation and building (round 4, section 18) ----
+# NOTE(design): every operation keeps the tree consistent: a node has at most one parent, `parent` and `kids` always agree, and an insert first
+# DETACHES the node from its old place (inserting an attached node MOVES it). A call that fails changes nothing: all checks run before the first
+# change. Failures are `HtmlError` (the VM turns them into a catchable ValueError); the DOM raises nothing else.
+type
+  HtmlError = object of CatchableError
+
+proc htmlFail(msg: string) {.noreturn.} =
+  raise newException(HtmlError, msg)
+
+proc htmlIndexOf(parent, child: HtmlNode): int =
+  for i in 0 ..< parent.kids.len:
+    if parent.kids[i] == child: return i
+  -1
+
+# Takes `n` out of its parent (no-op for a node without one).
+proc htmlDetach(n: HtmlNode) =
+  if n.parent.isNil: return
+  let i = htmlIndexOf(n.parent, n)
+  if i >= 0: n.parent.kids.delete(i)
+  n.parent = nil
+
+# True when `a` is `b` or lies somewhere inside `b`.
+proc htmlInside(a, b: HtmlNode): bool =
+  var x = a
+  while not x.isNil:
+    if x == b: return true
+    x = x.parent
+  false
+
+proc htmlCanHaveKids(n: HtmlNode): bool =
+  n.kind == hkDocument or (n.kind == hkElement and not htmlIsVoid(n.tag))
+
+proc htmlNeedElement(n: HtmlNode, what: string) =
+  if n.kind != hkElement:
+    htmlFail(what & ": the node is not an element (it is a " & htmlKindName(n) & " node)")
+
+# Inserts `nodes` (in order) into `parent.kids` from position `idx` on, after taking each of them out of its old place. `idx` counts the CURRENT
+# kids of `parent`; it is corrected for the nodes that leave `parent` in front of it.
+proc htmlInsertAt(parent: HtmlNode, idx: int, nodes: seq[HtmlNode], what: string) =
+  if not htmlCanHaveKids(parent):
+    if parent.kind == hkElement:
+      htmlFail(what & ": <" & parent.tag & "> is a void element and cannot have children")
+    htmlFail(what & ": a " & htmlKindName(parent) & " node cannot have children")
+  for x in nodes:
+    if x.kind == hkDocument:
+      htmlFail(what & ": a document node cannot be inserted into another node")
+    if htmlInside(parent, x):
+      htmlFail(what & ": a node cannot be inserted into itself or into one of its own descendants")
+  var at = idx
+  for x in nodes:
+    if x.parent == parent:
+      let old = htmlIndexOf(parent, x)
+      if old >= 0 and old < at: dec at
+    htmlDetach(x)
+    parent.kids.insert(x, at)
+    x.parent = parent
+    inc at
+
+# append (`front` = false) / prepend: the nodes become the last / first children of `parent`.
+proc htmlAppendNodes(parent: HtmlNode, nodes: seq[HtmlNode], front: bool, what: string) =
+  htmlInsertAt(parent, (if front: 0 else: parent.kids.len), nodes, what)
+
+# before / after: the nodes become siblings of `n`.
+proc htmlInsertNear(n: HtmlNode, nodes: seq[HtmlNode], after: bool, what: string) =
+  if n.parent.isNil: htmlFail(what & ": the node has no parent")
+  for x in nodes:
+    if x == n: htmlFail(what & ": a node cannot be inserted next to itself")
+  let p = n.parent
+  htmlInsertAt(p, htmlIndexOf(p, n) + (if after: 1 else: 0), nodes, what)
+
+# `n` leaves the tree, the nodes take its place.
+proc htmlReplaceWith(n: HtmlNode, nodes: seq[HtmlNode]) =
+  if n.parent.isNil: htmlFail("replaceWith: the node has no parent")
+  for x in nodes:
+    if x == n: htmlFail("replaceWith: a node cannot replace itself")
+  let p = n.parent
+  htmlInsertAt(p, htmlIndexOf(p, n), nodes, "replaceWith")
+  htmlDetach(n)
+
+proc htmlCheckAttrName(name: string) =
+  if name.len == 0: htmlFail("setAttr: the attribute name must not be empty")
+  for c in name:
+    if htmlIsSpace(c) or c in {'=', '<', '>', '/', '"', '\''}:
+      htmlFail("setAttr: invalid attribute name '" & name & "'")
+
+# An existing attribute keeps its place, a new one goes last; the name is lower-cased.
+proc htmlSetAttr(n: HtmlNode, name, value: string) =
+  let ln = name.toLowerAscii()
+  let i = htmlAttrIdx(n, ln)
+  if i >= 0: n.attrs[i].value = value
+  else: n.attrs.add((name: ln, value: value))
+
+proc htmlRemoveAttr(n: HtmlNode, name: string) =
+  let i = htmlAttrIdx(n, name)
+  if i >= 0: n.attrs.delete(i)
+
+proc htmlSeqIndex(xs: seq[string], s: string): int =
+  for i in 0 ..< xs.len:
+    if xs[i] == s: return i
+  -1
+
+# addClass / removeClass / toggleClass: `spec` holds one or more class names separated by white space. An untouched class attribute is not
+# rewritten; one that ends up empty is removed.
+proc htmlClassOp(n: HtmlNode, op, spec: string) =
+  var cur = htmlClasses(n)
+  var changed = false
+  for t in spec.splitWhitespace():
+    let at = htmlSeqIndex(cur, t)
+    case op
+    of "addClass":
+      if at < 0:
+        cur.add(t)
+        changed = true
+    of "removeClass":
+      var k = 0
+      while k < cur.len:
+        if cur[k] == t:
+          cur.delete(k)
+          changed = true
+        else:
+          inc k
+    else:
+      if at < 0: cur.add(t)
+      else: cur.delete(at)
+      changed = true
+  if changed:
+    if cur.len == 0: htmlRemoveAttr(n, "class")
+    else: htmlSetAttr(n, "class", cur.join(" "))
+
+proc htmlClearKids(n: HtmlNode) =
+  for k in n.kids: k.parent = nil
+  n.kids.setLen(0)
+
+# An element / document gets ONE text node (none for an empty string); a text, comment or doctype node gets a new payload.
+proc htmlSetText(n: HtmlNode, s: string) =
+  if n.kind in {hkText, hkComment, hkDoctype}:
+    n.text = s
+    return
+  htmlClearKids(n)
+  if s.len > 0: htmlAppend(n, newHtmlNode(hkText, "", s))
+
+# The content is parsed like the body of parseHtml; the raw text elements (script style textarea title) take the string as one text node.
+proc htmlSetHtml(n: HtmlNode, s: string) =
+  htmlClearKids(n)
+  if n.kind == hkElement and htmlIsRaw(n.tag):
+    if s.len > 0:
+      htmlAppend(n, newHtmlNode(hkText, "", (if n.tag == "script" or n.tag == "style": s else: htmlDecode(s))))
+    return
+  let tmp = parseHtmlDoc(s)
+  for k in tmp.kids:
+    k.parent = n
+    n.kids.add(k)
+
+# One of the list capable mutators (setAttr removeAttr addClass removeClass toggleClass setText setHtml remove) over `nodes`; `a` and `b` are
+# the string arguments. Every node is validated before the first one changes.
+proc htmlMutate(what: string, nodes: seq[HtmlNode], a, b: string) =
+  if what == "setAttr": htmlCheckAttrName(a)
+  for n in nodes:
+    case what
+    of "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass":
+      htmlNeedElement(n, what)
+    of "setText":
+      if n.kind in {hkElement, hkDocument} and not htmlCanHaveKids(n):
+        htmlFail("setText: <" & n.tag & "> is a void element and cannot have content")
+    of "setHtml":
+      if n.kind notin {hkElement, hkDocument}:
+        htmlFail("setHtml: the node is not an element or a document (it is a " & htmlKindName(n) & " node)")
+      if not htmlCanHaveKids(n):
+        htmlFail("setHtml: <" & n.tag & "> is a void element and cannot have content")
+    else: discard
+  for n in nodes:
+    case what
+    of "setAttr": htmlSetAttr(n, a, b)
+    of "removeAttr": htmlRemoveAttr(n, a)
+    of "addClass", "removeClass", "toggleClass": htmlClassOp(n, what, a)
+    of "setText": htmlSetText(n, a)
+    of "setHtml": htmlSetHtml(n, a)
+    else: htmlDetach(n)
+
+# A new detached element: letters, digits and `-`, starting with a letter (lower-cased).
+proc htmlNewElement(tag: string): HtmlNode =
+  let t = tag.toLowerAscii()
+  var ok = t.len > 0 and t[0] in {'a' .. 'z'}
+  for c in t:
+    if not (c in {'a' .. 'z', '0' .. '9', '-'}): ok = false
+  if not ok: htmlFail("newElement: invalid tag name '" & tag & "'")
+  newHtmlNode(hkElement, t)
+
+# A detached copy (parent nil); `deep` copies the whole subtree, otherwise the node keeps no children.
+proc htmlClone(n: HtmlNode, deep: bool): HtmlNode =
+  result = HtmlNode(kind: n.kind, tag: n.tag, text: n.text, attrs: n.attrs)
+  if deep:
+    for k in n.kids: htmlAppend(result, htmlClone(k, true))
+
+# The top-level nodes of `src` parsed like parseHtml, detached (parent nil) so that append and friends can take them.
+proc htmlParseFragment(src: string): seq[HtmlNode] =
+  let d = parseHtmlDoc(src)
+  for k in d.kids:
+    k.parent = nil
+    result.add(k)
+
+# ---- pretty printer ----
+proc htmlOpenTag(buf: var string, n: HtmlNode) =
+  buf.add('<')
+  buf.add(n.tag)
+  for a in n.attrs:
+    buf.add(' ')
+    buf.add(a.name)
+    buf.add('=')
+    buf.add('"')
+    htmlEscAttr(buf, a.value)
+    buf.add('"')
+  buf.add('>')
+
+# Trimmed, every run of white space reduced to one space.
+proc htmlCollapseWs(s: string): string =
+  result = ""
+  var pending = false
+  for c in s:
+    if htmlIsSpace(c):
+      pending = true
+    else:
+      if pending and result.len > 0: result.add(' ')
+      pending = false
+      result.add(c)
+
+# NOTE(design): one node per line, children indented by `step` spaces. Whitespace-only text nodes are dropped, other text is trimmed and its white
+# space collapsed (the output is for reading: it is NOT guaranteed to render like the input). An element whose only content is one text node stays
+# on one line; void elements and the elements whose white space matters (script style textarea title pre) are written unchanged.
+proc htmlPrettyLines(lines: var seq[string], n: HtmlNode, depth, step: int) =
+  let pad = repeat(' ', depth * step)
+  case n.kind
+  of hkDocument:
+    for k in n.kids: htmlPrettyLines(lines, k, depth, step)
+  of hkText:
+    var t = ""
+    htmlEscText(t, htmlCollapseWs(n.text))
+    if t.len > 0: lines.add(pad & t)
+  of hkComment: lines.add(pad & "<!--" & n.text & "-->")
+  of hkDoctype: lines.add(pad & "<!" & n.text & ">")
+  of hkElement:
+    if htmlIsVoid(n.tag) or htmlIsRaw(n.tag) or n.tag == "pre":
+      lines.add(pad & htmlOuter(n))
+      return
+    var openTag = ""
+    htmlOpenTag(openTag, n)
+    let closeTag = "</" & n.tag & ">"
+    var sig: seq[HtmlNode]
+    for k in n.kids:
+      if k.kind == hkText and htmlCollapseWs(k.text).len == 0: continue
+      sig.add(k)
+    if sig.len == 0:
+      lines.add(pad & openTag & closeTag)
+    elif sig.len == 1 and sig[0].kind == hkText:
+      var t = ""
+      htmlEscText(t, htmlCollapseWs(sig[0].text))
+      lines.add(pad & openTag & t & closeTag)
+    else:
+      lines.add(pad & openTag)
+      for k in sig: htmlPrettyLines(lines, k, depth + 1, step)
+      lines.add(pad & closeTag)
+
+proc htmlPretty(n: HtmlNode, step: int): string =
+  var lines: seq[string]
+  htmlPrettyLines(lines, n, 0, step)
+  lines.join("\n")

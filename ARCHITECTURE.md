@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 36** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 38** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -33,7 +33,9 @@ rev 32 = docs only: rounds `claude-native-times` and `html-1-dom` confirmed gree
 rev 33 = HTML round 2: CSS selector engine `src/03c_css_select.nim`, `select`/`selectFirst`/`matches`/`closest` on an `HtmlNode` (2, 9, 18), tests n190-n199b;
 rev 34 = docs only: round `html-2-select` confirmed green by the maintainer (155 tests, check_sync in sync: 211 builtins typed, 217 documented rows);
 rev 35 = HTML round 3: node lists (`select`/`selectFirst` accept a `seq[HtmlNode]`, `texts`, `attrValues`, `filterSel`, `notSel`), traversal helpers (`siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent`), jQuery positional pseudo-classes `:eq :first :last :gt :lt :even :odd` and `:header :input :checked :disabled` (2, 9, 12, 17, 18), tests n210-n218;
-rev 36 = docs only: round `html-3-collections` confirmed green by the maintainer (164 tests, check_sync in sync: 222 builtins typed, 228 documented rows). If you were given an older revision, ask the maintainer for the latest.
+rev 36 = docs only: round `html-3-collections` confirmed green by the maintainer (164 tests, check_sync in sync: 222 builtins typed, 228 documented rows);
+rev 37 = HTML round 4: DOM mutation and building: `setAttr`, `removeAttr`, `addClass`, `removeClass`, `toggleClass`, `setText`, `setHtml`, `remove` (a node or a `seq[HtmlNode]`), `append`, `prepend`, `before`, `after`, `replaceWith`, `newElement`, `newText`, `cloneNode`, `parseHtmlFragment`, `prettyHtml`; the mutators need a `var` receiver (18), tests n230-n239d;
+rev 38 = docs only: round `html-4-mutate` confirmed green by the maintainer (177 tests, check_sync in sync: 240 builtins typed, 246 documented rows). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -41,7 +43,7 @@ rev 36 = docs only: round `html-3-collections` confirmed green by the maintainer
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 164 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 177 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -534,7 +536,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error), n210–n218 node lists, traversal helpers, positional and form pseudo-classes (n214–n216 and n218 are error tests).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error), n210–n218 node lists, traversal helpers, positional and form pseudo-classes (n214–n216 and n218 are error tests), n230–n239d DOM mutation, building and prettyHtml (n237 catches the errors, n238–n239d are error tests).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -737,7 +739,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 | Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
-| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-3 done (rev 36, 164 tests green), rounds 4-5 planned (status: 18.6) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-4 done (rev 38, 177 tests green), round 5 planned (status: 18.6) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -850,6 +852,9 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | CSS selectors are compiled to a small structure and matched right-to-left by our own engine (03c), with `:has` relative selectors and jQuery `[a!=v]`; a bad selector is a catchable `ValueError` | no regex-based or string-splitting shortcuts (they break on combinators, quotes and `:not()`), pure Nim so it can be tested without Nash, the error message names the selector and position |
 | The round 3 HTML builtins take a node OR a `seq[HtmlNode]`; per-node results are merged in document order without repeats (`travDocOrder`, 03c); `parents` and `prevAll` return that set in REVERSE document order (nearest first for one node, like jQuery) | no new type (18.2), a plain seq keeps `map`/`filter`/`for` working; ancestors nearest-first is what jQuery users expect |
 | The jQuery positional pseudo-classes are a LIST filter on the last compound of a top-level selector (`CssCompound.posPseudos`, `cssPickFrom`/`cssApplyTail`), never a per-element test; they are errors inside `:not/:is/:has`, before the last compound, and before a `.class`/`#id`/`[attr]` of the same compound | they index a result list, which the right-to-left per-element matcher cannot express; the restriction leaves that matcher untouched, and chaining (`doc.select("ul").select("li:first")`) covers the rest |
+| The HTML mutators (`setAttr removeAttr addClass removeClass toggleClass setText setHtml remove append prepend before after replaceWith`) need a `var` receiver: a variable declared `var` or an element/field of one (`htmlRecvMutable`, 09); a `let`, a call result and a property-style accessor such as `n.parent` are a TypeError. The node that is INSERTED is not checked | the maintainer wants `let` to mean read-only; `isMutableLVal` alone accepts `n.parent` because an HtmlNode is a ref, so it would let `let n` mutate through an accessor; moving a node out of its old tree is an effect of the insert, not a second mutation to declare. Loop variables are not `var` (7.3): use `for x in mitems(xs)` over a `var` list |
+| A node has at most one parent: inserting an attached node MOVES it; inserting a node into itself or a descendant, a document node, or anything into a void/text/comment node is a ValueError (`HtmlError` in 03b), and a failing call changes nothing (all checks run before the first change) | keeps `parent` and `kids` consistent so the iterative engines (03c) never see a cycle; a half-applied multi-node insert would be impossible to reason about |
+| `setText` and `newText` store the string as ONE text node (escaped on output); only `setHtml` and `parseHtmlFragment` parse HTML | no injection surprises when a scraped string is written back; the two meanings stay explicit |
 
 ---
 
@@ -890,6 +895,10 @@ if title != nil: echo title.text
 6. Selectors follow CSS3 + the jQuery extensions listed in 18.4. Parsed selectors are cached (like `rxGet` for regexes).
 7. Serialisation: `outerHtml`/`innerHtml` re-escape text (`& < >`) and attribute values (`& "`); `script`/`style` text is written raw; void tags get no end tag.
 8. `echo node` prints the outer HTML; the REPL shows a short summary (`<HtmlNode a#id.cls (2 children)>`, `htmlSummary` in 03b).
+9. **Mutation (round 4): `var` receivers, one parent per node.** The mutators need a `var` receiver: `let doc = ...; doc.setText("x")` is a TypeError, so write
+   `var li = doc.selectFirst("li"); li.setText("x")` and loop with `for li in mitems(items)` (a plain loop variable is not a `var`, 7.3). `doc.selectFirst("li").setText("x")`
+   and `n.parent.setText("x")` are errors too (a call result and an accessor are not variables). Inserting an attached node MOVES it; a failing call changes nothing.
+   `select` results stay snapshots (plain seqs), so removing nodes while looping over one is safe.
 
 ### 18.3 API by round (builtin name — signature — round)
 
@@ -910,9 +919,14 @@ if title != nil: echo title.text
 | `filterSel`, `notSel` | `(xs: seq[HtmlNode], css: string): seq[HtmlNode]`, list order kept, jQuery `.filter` / `.not` (`notSel` keeps non-elements) | 3 |
 | `siblings`, `parents`, `nextAll`, `prevAll`, `descendants` | `(n: HtmlNode or seq[HtmlNode]): seq[HtmlNode]`, ELEMENTS only; document order except `parents`/`prevAll` (nearest first, i.e. reverse document order); a list is merged without repeats | 3 |
 | `rootNode`, `indexInParent` | `(n): HtmlNode` (the document node of a parsed page), `(n): int` (0-based among the element children of the parent, -1 for a non-element or a parentless node) | 3 |
-| `setAttr`, `removeAttr`, `addClass`, `removeClass`, `toggleClass`, `setText`, `setHtml` | mutation (return nothing) | 4 |
-| `newElement`, `newText`, `append`, `prepend`, `before`, `after`, `remove`, `replaceWith`, `cloneNode`, `parseHtmlFragment` | tree building | 4 |
-| `prettyHtml` | `(n, indent = 2): string` | 4 |
+| `setAttr`, `removeAttr` | `(n, name: string, value: string)`, `(n, name: string)` on a `var` node or `var seq[HtmlNode]`; the name is lower-cased and validated, a new attribute goes last | 4 |
+| `addClass`, `removeClass`, `toggleClass` | `(n, cls: string)`, `cls` may hold several names; an empty class attribute is removed | 4 |
+| `setText`, `setHtml` | `(n, text: string)` (ONE text node, no parsing), `(n, html: string)` (parsed like `parseHtml`); on a `var` node or `var seq[HtmlNode]` | 4 |
+| `remove` | `(n)`: detach a node or every node of a `var` list; a parentless node is left alone | 4 |
+| `append`, `prepend`, `before`, `after`, `replaceWith` | `(n: var HtmlNode, what: HtmlNode or seq[HtmlNode])`; an attached node is moved; ValueError for a cycle, a document node, a void/text/comment receiver, a parentless `before/after/replaceWith` | 4 |
+| `newElement`, `newText`, `parseHtmlFragment` | `(tag: string): HtmlNode`, `(text: string): HtmlNode`, `(html: string): seq[HtmlNode]`; the results are detached | 4 |
+| `cloneNode` | `(n, deep: bool = true): HtmlNode`, detached | 4 |
+| `prettyHtml` | `(n, indent: int = 2): string` | 4 |
 
 ### 18.4 Selector grammar (round 2 implemented it, round 3 added the jQuery positional pseudos and the form pseudos)
 
@@ -954,6 +968,18 @@ Round 3 implementation notes (`src/03c_css_select.nim`, `13`):
   Traversal helpers return ELEMENTS only; `descendants` does not include text nodes (use `childNodes`). Typing: `isHtmlList` (09) accepts exactly `seq[HtmlNode]`; any other receiver returns `(false, nil)` so user procs
   of the same name still work.
 
+Round 4 implementation notes (`src/03b_html_dom.nim`, `09`, `13`):
+
+* All tree surgery lives in 03b and is pure Nim: `htmlInsertAt` is the only place that inserts (it checks first, then detaches each node from its old place and fixes the index
+  for nodes that leave the same parent in front of it), `htmlDetach` is the only place that removes; failures are `HtmlError`, which 13 turns into a ValueError at the call's line.
+  `htmlMutate` runs the list-capable mutators: it validates EVERY node before the first one changes.
+* Typing (09): `htmlRecvMutable` walks the receiver expression: an identifier must be `var`, an index into a `var` list is fine, a dot on an HtmlNode (an accessor such as `n.parent`) and any
+  call are not variables. The node passed as `what` is not checked. The builtins fall through (`(false, nil)`) for any other receiver type so user procs named `remove`/`append`/... keep working.
+* `addClass`/`removeClass`/`toggleClass` rewrite the class attribute only when something changed (names joined by one space) and drop it when it ends up empty. `setAttr` keeps the position of an
+  existing attribute. `setText` on a text/comment/doctype node replaces its payload (a comment containing `-->` would serialise badly: not checked).
+* `prettyHtml` (`htmlPretty`) is for reading: whitespace-only text is dropped, other text trimmed and collapsed, void and raw-text elements and `pre` are written unchanged. It is not a round-trip format.
+* `cloneNode` and `htmlPrettyLines` recurse on tree depth like `htmlWrite`; only the selector engine (03c) is iterative.
+
 ### 18.5 Work plan: rounds (one patch + one fresh chat each)
 
 Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<range>_*` (R2) + hand-off note (14.5). Touch points of a new builtin: 09 (typing),
@@ -979,7 +1005,7 @@ Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<ra
 | 1 | `html-1-dom` | done (rev 32, 144 tests green, check_sync in sync) | n180–n184 | next: round 2 (`html-2-select`, new `src/03c_css_select.nim`); regenerate `interfaces.txt` before starting it |
 | 2 | `html-2-select` | done (rev 34, 155 tests green, check_sync in sync) | n190–n199b | next: round 3 (`html-3-collections`); regenerate `interfaces.txt` first |
 | 3 | `html-3-collections` | done (rev 36, 164 tests green, check_sync in sync) | n210–n218 | next: round 4 (`html-4-mutate`); regenerate `interfaces.txt` first |
-| 4 | `html-4-mutate` | planned | n230– | |
+| 4 | `html-4-mutate` | done (rev 38, 177 tests green, check_sync in sync) | n230–n239d | next: round 5 (`html-5-polish`); regenerate `interfaces.txt` first |
 | 5 | `html-5-polish` | planned | n250– | |
 
 ### 18.7 How to continue in a fresh chat

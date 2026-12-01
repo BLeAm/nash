@@ -1,0 +1,31 @@
+# append / prepend / before / after / replaceWith / remove with newElement and newText
+var doc = parseHtml('<ul><li>b</li></ul>')
+var ul = doc.selectFirst("ul")
+var lb = doc.selectFirst("li")
+var la = newElement("li")
+la.setText("a")
+ul.prepend(la)
+var lc = newElement("LI")
+lc.setText("c")
+ul.append(lc)
+echo doc
+var ld = newElement("li")
+ld.setText("d")
+lb.after(ld)
+echo doc
+var le = newElement("li")
+le.setText("e")
+lb.before(le)
+echo doc
+var lf = newElement("li")
+lf.setText("f")
+ld.replaceWith(lf)
+echo doc
+echo isNil(ld.parent)
+le.remove()
+le.remove()
+echo doc
+echo ul.children().len
+ul.append(newText("<!>"))
+echo doc
+echo ul.childNodes().len

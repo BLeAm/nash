@@ -1,0 +1,4 @@
+# expect-error: on an immutable HtmlNode
+var doc = parseHtml('<div><p>x</p></div>')
+var p = doc.selectFirst("p")
+p.parent.setText("y")

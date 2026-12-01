@@ -1,0 +1,10 @@
+# a loop variable is not a `var`: mutate through `mitems` of a `var` list; the list is a snapshot, removing from the tree does not shorten it
+var doc = parseHtml('<ul><li>a</li><li>b</li><li>c</li></ul>')
+var items = doc.select("li")
+for li in mitems(items):
+  li.addClass("seen")
+  if li.text == "b":
+    li.remove()
+echo doc
+echo items.len
+echo isNil(items[1].parent)

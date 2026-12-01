@@ -253,6 +253,55 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let iv = av(0)
       if iv.kind != vkHtml: return (false, Val(kind: vkVoid))
       return (true, Val(kind: vkInt, vInt: travIndexInParent(iv.vHtml)))
+    # ---- HTML mutation and building (round 4, section 18) ----
+    of "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove":
+      let mutRecv = av(0)
+      if mutRecv.kind != vkHtml and mutRecv.kind != vkSeq: return (false, Val(kind: vkVoid))
+      let mutA = (if args.len > 1: av(1).vStr else: "")
+      let mutB = (if args.len > 2: av(2).vStr else: "")
+      try:
+        htmlMutate(name, htmlNodesOf(mutRecv), mutA, mutB)
+      except HtmlError as he:
+        rfail(he.msg, line, "ValueError")
+      return (true, Val(kind: vkVoid))
+    of "append", "prepend", "before", "after", "replaceWith":
+      let insRecv = av(0)
+      if insRecv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let insWhat = av(1)
+      if insWhat.kind == vkVoid: rfail(name & ": the node to insert is nil", line, "ValueError")
+      try:
+        let insNodes = htmlNodesOf(insWhat)
+        case name
+        of "append": htmlAppendNodes(insRecv.vHtml, insNodes, false, name)
+        of "prepend": htmlAppendNodes(insRecv.vHtml, insNodes, true, name)
+        of "before": htmlInsertNear(insRecv.vHtml, insNodes, false, name)
+        of "after": htmlInsertNear(insRecv.vHtml, insNodes, true, name)
+        else: htmlReplaceWith(insRecv.vHtml, insNodes)
+      except HtmlError as he:
+        rfail(he.msg, line, "ValueError")
+      return (true, Val(kind: vkVoid))
+    of "newElement", "newText", "parseHtmlFragment":
+      let ctorArg = av(0).vStr
+      var ctorRes: Val
+      try:
+        case name
+        of "newElement": ctorRes = Val(kind: vkHtml, vHtml: htmlNewElement(ctorArg))
+        of "newText": ctorRes = Val(kind: vkHtml, vHtml: newHtmlNode(hkText, "", ctorArg))
+        else: ctorRes = htmlSeqVal(htmlParseFragment(ctorArg))
+      except HtmlError as he:
+        rfail(he.msg, line, "ValueError")
+      return (true, ctorRes)
+    of "cloneNode":
+      let cloneRecv = av(0)
+      if cloneRecv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let cloneDeepFlag = (if args.len == 2: av(1).vBool else: true)
+      return (true, Val(kind: vkHtml, vHtml: htmlClone(cloneRecv.vHtml, cloneDeepFlag)))
+    of "prettyHtml":
+      let prettyRecv = av(0)
+      if prettyRecv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let prettyStep = (if args.len == 2: av(1).vInt else: 2)
+      if prettyStep < 0: rfail("prettyHtml: indent must not be negative, got " & $prettyStep, line, "ValueError")
+      return (true, Val(kind: vkStr, vStr: htmlPretty(prettyRecv.vHtml, prettyStep)))
     # ---- Reference types ----
     of "isNil":
       return (true, Val(kind: vkBool, vBool: av(0).kind == vkVoid))

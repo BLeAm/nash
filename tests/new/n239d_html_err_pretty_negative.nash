@@ -1,0 +1,3 @@
+# expect-error: indent must not be negative
+var doc = parseHtml('<p>x</p>')
+echo prettyHtml(doc, -1)
