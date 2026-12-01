@@ -19,6 +19,9 @@ const
   JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
   ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",
                        "readStdoutAll", "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close"]
+  HtmlMethods = ["tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
+                 "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText",
+                 "select", "selectFirst", "matches", "closest"]
 
 proc methodsForType(t: NType): seq[string] =
   if t.isNil: return @[]
@@ -28,6 +31,7 @@ proc methodsForType(t: NType): seq[string] =
   of tkTable: result = (if t.tabIsSet: @SetMethods else: @TabMethods)
   of tkJson: result = @JsonMethods
   of tkProcess: result = @ProcHandleMethods
+  of tkHtml: result = @HtmlMethods
   of tkTuple:
     result.add("len")
     for f in t.tupFields:

@@ -59,6 +59,50 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     return (true, NType(kind: tkTuple, tupFields: @[
       ("opts", NType(kind: tkTable, tabKey: tStr, tabVal: tStr)),
       ("flags", strSeq), ("rest", strSeq)]))
+  # HTML DOM (HtmlNode, see 03b / ARCHITECTURE.md section 18)
+  of "parseHtml", "loadHtml":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires a string", line, tc.curFile)
+    return (true, tHtml)
+  of "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
+     "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    case name
+    of "attr":
+      reqCount(2, 3)
+      if not sameType(argT(1), tStr) or (args.len == 3 and not sameType(argT(2), tStr)):
+        cfail("TypeError", "'attr' requires (node: HtmlNode, name: string, fallback: string = \"\")", line, tc.curFile)
+      return (true, tStr)
+    of "hasAttr", "hasClass":
+      reqCount(2, 2)
+      if not sameType(argT(1), tStr): cfail("TypeError", "'" & name & "' requires a string", line, tc.curFile)
+      return (true, tBool)
+    of "attrs":
+      reqCount(1, 1)
+      return (true, NType(kind: tkTable, tabKey: tStr, tabVal: tStr))
+    of "classes":
+      reqCount(1, 1)
+      return (true, NType(kind: tkSeq, seqElem: tStr))
+    of "children", "childNodes":
+      reqCount(1, 1)
+      return (true, NType(kind: tkSeq, seqElem: tHtml))
+    of "parent", "nextSibling", "prevSibling":
+      reqCount(1, 1)
+      return (true, tHtml)
+    of "isElement", "isText":
+      reqCount(1, 1)
+      return (true, tBool)
+    else:
+      reqCount(1, 1)
+      return (true, tStr)
+  of "select", "selectFirst", "matches", "closest":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(2, 2)
+    if not sameType(argT(1), tStr):
+      cfail("TypeError", "'" & name & "' requires (node: HtmlNode, css: string)", line, tc.curFile)
+    if name == "select": return (true, NType(kind: tkSeq, seqElem: tHtml))
+    if name == "matches": return (true, tBool)
+    return (true, tHtml)
   # Reference types
   of "isNil":
     reqCount(1, 1)

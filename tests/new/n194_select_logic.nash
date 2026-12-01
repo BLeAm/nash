@@ -1,0 +1,28 @@
+# html-2-select: :not :is :has :contains
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><ul id=u1><li id=l1 class=a>x</li><li id=l2>y <b id=b1>bold</b></li><li id=l3 class=a>z</li></ul><div id=d1><p id=p1 class=a>one</p><p id=p2>two foo</p></div><div id=d2><span id=s1>nope</span></div></body></html>")
+echo "li:not(.a) => " & show(doc.select("li:not(.a)"))
+echo "li:not(.a):not(#l2) => " & show(doc.select("li:not(.a):not(#l2)"))
+echo "li:not(.a, #l2) => " & show(doc.select("li:not(.a, #l2)"))
+echo ":not(li):not(ul):not(div) => " & show(doc.select(":not(li):not(ul):not(div)"))
+echo "li:is(.a, #l2) => " & show(doc.select("li:is(.a, #l2)"))
+echo "div:has(p) => " & show(doc.select("div:has(p)"))
+echo "div:has(> span) => " & show(doc.select("div:has(> span)"))
+echo "li:has(b) => " & show(doc.select("li:has(b)"))
+echo "li:has(+ li) => " & show(doc.select("li:has(+ li)"))
+echo "li:has(~ li.a) => " & show(doc.select("li:has(~ li.a)"))
+echo "div:has(span, p.a) => " & show(doc.select("div:has(span, p.a)"))
+echo "p:contains(foo) => " & show(doc.select("p:contains(foo)"))
+echo "p:contains('two') => " & show(doc.select("p:contains('two')"))
+echo "p:contains(\"one\") => " & show(doc.select("p:contains(\"one\")"))
+echo "li:contains(bold) => " & show(doc.select("li:contains(bold)"))
+echo ":contains(nope) => " & show(doc.select(":contains(nope)"))
+echo "ul:has(li:not(.a)) => " & show(doc.select("ul:has(li:not(.a))"))
+echo "div:not(:has(p)) => " & show(doc.select("div:not(:has(p))"))

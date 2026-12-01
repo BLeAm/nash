@@ -1,0 +1,8 @@
+# html-2-select: a bad selector raises a catchable ValueError
+let doc = parseHtml("<p id=a>x</p>")
+try:
+  echo len(doc.select("p[["))
+except e:
+  echo "caught"
+  echo e.contains("invalid CSS selector")
+echo len(doc.select("p"))

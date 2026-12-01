@@ -29,7 +29,7 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
-    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune",
+    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune", "HtmlNode",
     "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"
   ]
 
@@ -61,6 +61,8 @@ const
     "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues",
     "toRunes", "runes", "runeLen", "runeAt", "runeAtPos", "runeSubStr", "Rune", "isAlpha", "isUpper", "isLower",
     "isTitle", "isWhiteSpace", "isCombining", "validateUtf8",
+    "parseHtml", "loadHtml", "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml", "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText",
+    "select", "selectFirst", "matches", "closest",
     "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso"
   ]
 
@@ -162,6 +164,29 @@ const BuiltinDocs = [
   BuiltinDoc(name: "fileMtime", sig: "fileMtime(path: string): int", category: "File I/O", desc: "Last modification time of a file as a Unix timestamp (seconds)."),
   BuiltinDoc(name: "walkDirRec", sig: "walkDirRec(dir: string, yieldDirs: bool = false): seq[string]", category: "File I/O", desc: "Recursively list files below `dir` (sorted); include directories when yieldDirs is true."),
   BuiltinDoc(name: "parseArgs", sig: "parseArgs(argv: seq[string] = args(), valueOpts: seq[string] = @[]): tuple[opts: Table[string, string], flags: seq[string], rest: seq[string]]", category: "OS/Env", desc: "Parse --key=value, --flag, -abc and positional arguments. Names listed in valueOpts take the next argument as value."),
+  BuiltinDoc(name: "parseHtml", sig: "parseHtml(s: string): HtmlNode", category: "HTML", desc: "Parse HTML text into a document node. Never fails: unclosed tags, stray end tags and bad attributes are tolerated."),
+  BuiltinDoc(name: "loadHtml", sig: "loadHtml(path: string): HtmlNode", category: "HTML", desc: "Read an HTML file and parse it (see parseHtml)."),
+  BuiltinDoc(name: "tag", sig: "tag(n: HtmlNode): string", category: "HTML", desc: "Lower-case element name; empty string for text, comment, doctype and document nodes."),
+  BuiltinDoc(name: "nodeKind", sig: "nodeKind(n: HtmlNode): string", category: "HTML", desc: "One of \"document\", \"element\", \"text\", \"comment\", \"doctype\"."),
+  BuiltinDoc(name: "attr", sig: "attr(n: HtmlNode, name: string, fallback: string = \"\"): string", category: "HTML", desc: "Attribute value (name is case-insensitive); `fallback` when the attribute is missing."),
+  BuiltinDoc(name: "hasAttr", sig: "hasAttr(n: HtmlNode, name: string): bool", category: "HTML", desc: "True when the element has the attribute (also for valueless attributes such as `hidden`)."),
+  BuiltinDoc(name: "attrs", sig: "attrs(n: HtmlNode): Table[string, string]", category: "HTML", desc: "Copy of all attributes in source order (names lower-case)."),
+  BuiltinDoc(name: "classes", sig: "classes(n: HtmlNode): seq[string]", category: "HTML", desc: "The whitespace-separated tokens of the class attribute."),
+  BuiltinDoc(name: "hasClass", sig: "hasClass(n: HtmlNode, cls: string): bool", category: "HTML", desc: "True when the class attribute contains the token `cls`."),
+  BuiltinDoc(name: "text", sig: "text(n: HtmlNode): string", category: "HTML", desc: "Text of all descendant text nodes (like jQuery .text()); a text or comment node gives its own content."),
+  BuiltinDoc(name: "innerHtml", sig: "innerHtml(n: HtmlNode): string", category: "HTML", desc: "HTML of the children of `n`."),
+  BuiltinDoc(name: "outerHtml", sig: "outerHtml(n: HtmlNode): string", category: "HTML", desc: "HTML of `n` itself (also what echo and $ print). Text and attribute values are re-escaped."),
+  BuiltinDoc(name: "children", sig: "children(n: HtmlNode): seq[HtmlNode]", category: "HTML", desc: "Child ELEMENTS of `n` in document order."),
+  BuiltinDoc(name: "childNodes", sig: "childNodes(n: HtmlNode): seq[HtmlNode]", category: "HTML", desc: "All child nodes of `n` (elements, text, comments)."),
+  BuiltinDoc(name: "parent", sig: "parent(n: HtmlNode): HtmlNode", category: "HTML", desc: "Parent node, nil for the document node or a detached node."),
+  BuiltinDoc(name: "nextSibling", sig: "nextSibling(n: HtmlNode): HtmlNode", category: "HTML", desc: "Next sibling ELEMENT, or nil."),
+  BuiltinDoc(name: "prevSibling", sig: "prevSibling(n: HtmlNode): HtmlNode", category: "HTML", desc: "Previous sibling ELEMENT, or nil."),
+  BuiltinDoc(name: "isElement", sig: "isElement(n: HtmlNode): bool", category: "HTML", desc: "True for element nodes."),
+  BuiltinDoc(name: "isText", sig: "isText(n: HtmlNode): bool", category: "HTML", desc: "True for text nodes."),
+  BuiltinDoc(name: "select", sig: "select(n: HtmlNode, css: string): seq[HtmlNode]", category: "HTML", desc: "All descendants of `n` that match the CSS selector, in document order (like querySelectorAll). Supports type, #id, .class, [attr] with = ~= |= ^= $= *= != and an i flag, combinators (space > + ~), groups (a, b), :first-child :last-child :only-child :nth-child() :nth-last-child() the -of-type forms :empty :root :not() :is() :has() :contains(). A bad selector raises ValueError."),
+  BuiltinDoc(name: "selectFirst", sig: "selectFirst(n: HtmlNode, css: string): HtmlNode", category: "HTML", desc: "The first descendant of `n` that matches the CSS selector, or nil (see select)."),
+  BuiltinDoc(name: "matches", sig: "matches(n: HtmlNode, css: string): bool", category: "HTML", desc: "True when the element `n` itself matches the CSS selector (false for text, comment and document nodes)."),
+  BuiltinDoc(name: "closest", sig: "closest(n: HtmlNode, css: string): HtmlNode", category: "HTML", desc: "The nearest element that matches the CSS selector, starting with `n` itself and walking up through its ancestors; nil when none does."),
   BuiltinDoc(name: "isNil", sig: "isNil(r: ref T): bool", category: "Ref", desc: "True when a `ref` value is nil."),
   BuiltinDoc(name: "newRef", sig: "newRef(x: T): ref T", category: "Ref", desc: "Wrap a seq, Table, tuple or object in a shared `ref` instance (reference semantics)."),
   BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to."),

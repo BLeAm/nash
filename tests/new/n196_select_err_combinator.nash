@@ -1,0 +1,3 @@
+# expect-error: expected a selector after '>'
+let doc = parseHtml("<p>x</p>")
+echo len(doc.select("div >"))

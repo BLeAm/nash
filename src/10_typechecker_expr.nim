@@ -24,7 +24,7 @@ const impureBuiltins = ["readLine", "readKey", "readPassword", "sh", "shOut", "s
   "walkFiles", "getEnv", "putEnv", "getCurrentDir", "setCurrentDir", "args", "quit", "findExe",
   "fileSize", "fileMtime", "walkDirRec", "parseArgs", "startProcess", "startShell", "running",
   "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll", "readStderrAll",
-  "writeStdin", "closeStdin", "kill", "terminate", "close"]
+  "writeStdin", "closeStdin", "kill", "terminate", "close", "loadHtml"]
 
 proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
   if tc.curIsFunc and name in impureBuiltins:

@@ -1,0 +1,18 @@
+[href] => a#a1,a#a2,a#a3
+a[href^='http'] => a#a1,a#a2
+a[href^="https"] => a#a2
+a[href^=https] => a#a2
+[href$='.pdf'] => a#a2
+[href$='.pdf' i] => a#a2,a#a3
+[href*=local] => a#a3
+[lang|=en] => a#a3,a#a4
+[data-t~=two] => a#a5
+[data-t~='tw'] => -
+a[href!='http://x.com/a'] => a#a2,a#a3,a#a4,a#a5
+[disabled] => input#i1
+[type=text] => input#i2
+[value=''] => input#i2
+[href^=''] => -
+[ HREF = '/local/c.PDF' ] => a#a3
+[data-t='one two three'] => a#a5
+a[class] => a#a1

@@ -4,7 +4,7 @@
 type
   TypeKind = enum
     tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr,
-    tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil
+    tkSeq, tkTable, tkTuple, tkEnum, tkObject, tkJson, tkProc, tkRegex, tkProcess, tkNil, tkHtml
 
   VarAccessKind = enum
     vaUnresolved, vaGlobal, vaLocal, vaOuterLocal, vaEnumConst
@@ -35,7 +35,7 @@ type
   NType = ref object
     isRef: bool
     case kind: TypeKind
-    of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil:
+    of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil, tkHtml:
       discard
     of tkSeq:
       seqElem: NType
@@ -307,7 +307,7 @@ type
   # Unboxed stack/register value representation
   ValKind = enum
     vkVoid, vkInt, vkFloat, vkBool, vkEnum,
-    vkStr, vkSeq, vkTable, vkTuple, vkObject, vkJson, vkProc, vkRegex, vkProcess
+    vkStr, vkSeq, vkTable, vkTuple, vkObject, vkJson, vkProc, vkRegex, vkProcess, vkHtml
 
   SeqRef = ref object
     data: seq[Val]
@@ -363,6 +363,7 @@ type
     of vkProc: vProc: ProcRef
     of vkRegex: vRegex: RegexObj
     of vkProcess: vHandle: ProcHandle
+    of vkHtml: vHtml: HtmlNode
 
 let
   tAny   = NType(kind: tkAny)
@@ -374,6 +375,7 @@ let
   tJson  = NType(kind: tkJson)
   tRegex = NType(kind: tkRegex)
   tProcess = NType(kind: tkProcess)
+  tHtml = NType(kind: tkHtml, isRef: true)   # a reference: `n == nil`, `isNil(n)` work; nil is Val(vkVoid)
   tNil = NType(kind: tkNil)
 
 # ---- FieldMap: insertion-ordered (name -> Val) list with the table-like API the code base uses ----
@@ -454,6 +456,7 @@ proc `$`(t: NType): string =
   of tkJson: result = "JsonNode"
   of tkRegex: result = "Regex"
   of tkProcess: result = "Process"
+  of tkHtml: result = "HtmlNode"
   of tkNil: result = "nil"
   of tkSeq: result = "seq[" & $t.seqElem & "]"
   of tkTable:
@@ -471,5 +474,5 @@ proc `$`(t: NType): string =
     for p in t.procParams:
       ps.add((if p.isVar: "var " else: "") & $p.typ)
     result = "proc(" & ps.join(", ") & "): " & $t.procRet
-  if t.isRef: result = "ref " & result
+  if t.isRef and t.kind != tkHtml: result = "ref " & result
 

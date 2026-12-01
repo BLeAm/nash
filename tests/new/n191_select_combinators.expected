@@ -1,0 +1,15 @@
+div p => p#p1,p#p2,p#p3,p#p4
+div > p => p#p3,p#p4
+div > section > p => p#p1,p#p2
+p + p => p#p2
+p + span => span#sp1
+p ~ span => span#sp1
+p ~ p => p#p2
+section + p => p#p3
+div p + p => p#p2
+body > div p ~ span => span#sp1
+div   >   p => p#p3,p#p4
+div>p => p#p3,p#p4
+section ~ div => -
+p+p~span => span#sp1
+body div section p => p#p1,p#p2

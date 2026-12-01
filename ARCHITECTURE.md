@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 29** (2026-11-30). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 34** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -26,7 +26,12 @@ rev 25 = `/` accepts any int/float mix (8), `insert` on a string variable (6.3, 
 rev 26 = statement-list expressions `( stmt; stmt; value )` (6.2, 8, 10, 17), tests n153-n158;
 rev 27 = Unicode runes: `Rune` (= string of one code point), `toRunes`/`runes`/`runeLen`/`runeAt`/`runeAtPos`/`runeSubStr`/`Rune(c)`/`isAlpha`…/`validateUtf8`, Unicode `toUpper`/`toLower`/`reversed`, `ord` of a non-ASCII character (9, 17), tests n160-n165;
 rev 28 = direct single-buffer JSON encoder (`valToJsonStr`) and single-pass cursor decoder (`parseJsonFast`, `fromJsonFast` in 05/13/14), tests n166-n168;
-rev 29 = native date/time: `src/04b_times.nim`, DateTime/Duration/TimeInterval/Timezone/Month/WeekDay + 34 builtins (3, 8, 15, 17), tests n170-n176. If you were given an older revision, ask the maintainer for the latest.
+rev 29 = native date/time: `src/04b_times.nim`, DateTime/Duration/TimeInterval/Timezone/Month/WeekDay + 34 builtins (3, 8, 15, 17), tests n170-n176;
+rev 30 = docs only: roadmap of the HTML parser / `HtmlNode` / CSS selector work (18);
+rev 31 = HTML round 1: `HtmlNode` type, DOM + lenient parser (03b), accessors (2, 9, 18), tests n180-n184;
+rev 32 = docs only: rounds `claude-native-times` and `html-1-dom` confirmed green by the maintainer (144 tests, check_sync in sync: 207 builtins typed, 213 documented rows);
+rev 33 = HTML round 2: CSS selector engine `src/03c_css_select.nim`, `select`/`selectFirst`/`matches`/`closest` on an `HtmlNode` (2, 9, 18), tests n190-n199b;
+rev 34 = docs only: round `html-2-select` confirmed green by the maintainer (155 tests, check_sync in sync: 211 builtins typed, 217 documented rows). If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -34,7 +39,7 @@ rev 29 = native date/time: `src/04b_times.nim`, DateTime/Duration/TimeInterval/T
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state: all 132 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
+Last verified state: all 155 tests in `tests/` pass (`python3 run_tests.py --nash <binary>`).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
@@ -119,6 +124,8 @@ nash.nim                      # only `include`s the files below, in order
 src/01_diagnostics.nim        # NashCompileError / NashRuntimeError, cfail / rfail
 src/02_regex_engine.nim       # PCRE-flavoured regex engine (AST -> flat bytecode VM + pre-filters)
 src/03_process_handles.nim    # background processes / pipes           (not reviewed in detail)
+src/03b_html_dom.nim          # HtmlNode DOM + lenient HTML parser + serialiser (pure Nim, section 18)
+src/03c_css_select.nim        # CSS selector compiler + matcher for HtmlNode (pure Nim, section 18)
 src/04_types_ast.nim          # NType, TypeNode, Expr, Stmt, Val        — the shared vocabulary
 src/04b_times.nim             # native date/time: types, calendar algorithms, builtin runtime (DateTime, Duration, ...)
 src/05_values_json.nim        # value helpers, valToStr, cloning, JSON
@@ -525,7 +532,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -727,7 +734,8 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Command-call syntax (patch `claude-command-call`, requires both rows above) | Claude | master | 06, 07 | done (rev 14, 97 tests green) |
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
-| Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | delivered, not compiled yet |
+| Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-2 done (rev 34, 155 tests green), rounds 3-5 planned (status: 18.6) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -836,3 +844,123 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | `Rune` is an alias of `string` (a string of exactly one code point) and the `std/unicode` calls are qualified (`from std/unicode import nil`) | the maintainer will not add a char type; an alias needs no new `TypeKind`/`ValKind` (R9) and makes `seq[Rune]`, `find`, `==`, `&`, `join`, `echo` work with no other change; qualified calls cannot clash with Nash's own identifiers |
 | `toJson`/`toJsonPretty` serialize `Val` directly into a single string buffer (`valToJsonStr`) and `fromJson`/`parseJson` use a single-pass cursor parser (`fromJsonFast`/`parseJsonFast`) with zero-allocation skipping of unknown fields | avoids allocating and destroying an intermediate `JsonNode` tree on every `toJson` and `fromJson` call and avoids `std/streams` lexer overhead |
 | Date/time are native object/enum values with a fixed field layout, operators lowered to internal builtins | no new TypeKind/ValKind (R9); Nim's std/times only for the clock and the local UTC offset, so DST is right and the calendar math is ours (checked against Python); an embedded or `.nash` library was rejected: the import/search path is not settled and a prelude would cost startup time |
+| HTML support is ONE opaque reference type `HtmlNode` (`tkHtml`/`vkHtml`, `isRef`, nil = `vkVoid`) whose engine is pure Nim in `03b`/`03c`; a query result is a plain `seq[HtmlNode]` | follows the `Process`/`Regex` handle pattern, reuses every seq builtin, keeps the engine testable without Nash; no new syntax and no per-kind node types (R9) |
+| CSS selectors are compiled to a small structure and matched right-to-left by our own engine (03c), with `:has` relative selectors and jQuery `[a!=v]`; a bad selector is a catchable `ValueError` | no regex-based or string-splitting shortcuts (they break on combinators, quotes and `:not()`), pure Nim so it can be tested without Nash, the error message names the selector and position |
+
+---
+
+## 18. HTML parser + jQuery-like queries (`HtmlNode`) — roadmap and status
+
+**Read this section first when you continue the HTML work in a fresh chat.** It is the shared memory of the whole workstream
+(rule R8: every round's patch updates the status board in 18.6 and anything else that changed here).
+
+### 18.1 Goal
+
+Builtin, dependency-free HTML parsing and CSS-selector queries in the spirit of jQuery / BeautifulSoup:
+
+```nim
+let doc = parseHtml(readFile("page.html"))          # or loadHtml("page.html")
+for a in doc.select("ul.menu > li a[href^='http']"):   # CSS selector -> seq[HtmlNode]  (round 2)
+  echo a.text.strip(), " -> ", a.attr("href")
+let title = doc.selectFirst("h1")                    # nil when nothing matches
+if title != nil: echo title.text
+```
+
+### 18.2 Design decisions (do not "fix" these, section 10 style)
+
+1. **One new opaque type `HtmlNode`** (`tkHtml` / `vkHtml`, handle-style like `Process`/`Regex`, appended LAST in the enums). It is a **reference**
+   (`tHtml.isRef = true`), so `n == nil`, `isNil(n)`, `var n: HtmlNode = nil` work and the nil node is `Val(kind: vkVoid)` like every `ref`.
+   A node of ANY kind (document, element, text, comment, doctype) is an `HtmlNode`; `nodeKind(n)` tells them apart. The type is called
+   `HtmlNode` (not `Node`) so user programs may still declare their own `Node`. DOM nodes are shared, never copied by assignment (like Nim's `XmlNode`).
+2. **A query result is a plain `seq[HtmlNode]`**, not a special "selection" type: everything Nash already does on seqs (`map`, `filter`, `for`,
+   `len`, indexing, `[0]`, `[^1]`) works on it. jQuery-style chaining is provided by builtins that ACCEPT either one node or a `seq[HtmlNode]`
+   (round 3), e.g. `doc.select("ul").select("li")`.
+3. **Pure Nim engine, no dependency on Nash types**: `src/03b_html_dom.nim` (DOM + lenient parser + serialiser, included before 04 so `Val` can hold
+   it) and `src/03c_css_select.nim` (selector parser + matcher, round 2). Both can be compiled and tested standalone.
+4. **The parser never fails** (browser-like leniency) but is not a full HTML5 tree builder: no synthesised `<html>/<head>/<body>/<tbody>`, no
+   re-parenting of misnested formatting tags. Implemented: void tags, raw-text tags (`script style textarea title`), comments, doctype, implied
+   end tags (`li dt dd tr td th thead tbody tfoot option optgroup p`), stray end tags ignored, `<x/>` honoured as self-closing for any element,
+   attribute names lower-cased, entities (small named table + numeric).
+5. **Builtins are named for Nash, not for jQuery** (`$` is Nim's stringify and `.find` is taken): `select`, `selectFirst`, `attr`, `text`,
+   `innerHtml`, `outerHtml`, `children`, `parent` ... All are UFCS-able and also work without parentheses (`n.text`).
+6. Selectors follow CSS3 + the jQuery extensions listed in 18.4. Parsed selectors are cached (like `rxGet` for regexes).
+7. Serialisation: `outerHtml`/`innerHtml` re-escape text (`& < >`) and attribute values (`& "`); `script`/`style` text is written raw; void tags get no end tag.
+8. `echo node` prints the outer HTML; the REPL shows a short summary (`<HtmlNode a#id.cls (2 children)>`, `htmlSummary` in 03b).
+
+### 18.3 API by round (builtin name — signature — round)
+
+| Name | Signature | Round |
+|---|---|---|
+| `parseHtml` | `(s: string): HtmlNode` (a `document` node) | 1 |
+| `loadHtml` | `(path: string): HtmlNode` (impure: reads a file) | 1 |
+| `tag` / `nodeKind` | `(n): string` (`""` for non-elements / `document element text comment doctype`) | 1 |
+| `attr` / `hasAttr` / `attrs` | `attr(n, name, fallback = ""): string`, `hasAttr(n, name): bool`, `attrs(n): Table[string, string]` | 1 |
+| `classes` / `hasClass` | `(n): seq[string]`, `(n, cls): bool` | 1 |
+| `text` / `innerHtml` / `outerHtml` | `(n): string` (`text` = jQuery `.text()`, includes script/style text) | 1 |
+| `children` / `childNodes` | `(n): seq[HtmlNode]` (elements only / all nodes) | 1 |
+| `parent` / `nextSibling` / `prevSibling` | `(n): HtmlNode` (nil at the ends; siblings are ELEMENT siblings) | 1 |
+| `isElement` / `isText` | `(n): bool` | 1 |
+| `select` / `selectFirst` | `(n, css: string): seq[HtmlNode]` / `HtmlNode` (nil if none) | 2 |
+| `matches` / `closest` | `(n, css): bool` / `(n, css): HtmlNode` | 2 |
+| `select`, `selectFirst`, `texts`, `attrValues`, `filterSel`, `notSel` on `seq[HtmlNode]` | chaining over a node list, results in document order, no duplicates | 3 |
+| `siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent` | traversal helpers | 3 |
+| `setAttr`, `removeAttr`, `addClass`, `removeClass`, `toggleClass`, `setText`, `setHtml` | mutation (return nothing) | 4 |
+| `newElement`, `newText`, `append`, `prepend`, `before`, `after`, `remove`, `replaceWith`, `cloneNode`, `parseHtmlFragment` | tree building | 4 |
+| `prettyHtml` | `(n, indent = 2): string` | 4 |
+
+### 18.4 Selector grammar (round 2 implements it, round 3 adds the jQuery positional pseudos)
+
+Type / `*` / `#id` / `.class` / `[attr]`, `[a=v]`, `[a~=v]`, `[a|=v]`, `[a^=v]`, `[a$=v]`, `[a*=v]`, `[a!=v]` (jQuery), optional ` i` flag;
+combinators descendant, `>`, `+`, `~`; groups `a, b`; pseudo-classes `:first-child :last-child :only-child :nth-child(an+b|odd|even)
+:nth-last-child :first-of-type :last-of-type :only-of-type :nth-of-type :empty :root :not(sel) :is(sel) :has(sel) :contains(text)`;
+round 3: `:eq(n) :first :last :gt(n) :lt(n) :even :odd :header :input :checked :disabled`. Unsupported selectors raise a catchable `ValueError`
+that quotes the selector and the offending position. Matching is right-to-left; the result order is document order.
+
+Round 2 implementation notes (`src/03c_css_select.nim`):
+
+* A selector is compiled once (`cssCompile`, cache of 512 entries, cleared when full) into `CssSel`: comma groups of `CssComplex` (compounds + combinators). `select`/`selectFirst` walk the
+  descendants of the receiver iteratively (no recursion on DOM depth) and test each element right-to-left with backtracking (`cssMatchAt`).
+* Scope: like DOM `querySelectorAll`, a query returns only DESCENDANTS of the receiver, but ancestors/siblings that a combinator inspects may lie outside it (`ul.select("body li")` works).
+  `matches` is false for non-elements; `closest` starts at the node itself.
+* `:has()` takes relative selectors (`:has(> a)`, `:has(+ b)`, `:has(~ c)`, `:has(a b)`): `cssHas` searches the subtree (or the later siblings and their subtrees) and anchors the leftmost compound to the tested element.
+* `[a!=v]` is jQuery's: it also matches elements WITHOUT the attribute (same as `:not([a=v])`). `[a^=""]`, `[a$=""]`, `[a*=""]` and `[a~=""]` match nothing (CSS spec). Attribute names are case-insensitive, values are
+  case-sensitive unless the ` i` flag is given. `:contains(text)` is case-sensitive and looks at the text of the whole subtree. `:root` is an element whose parent is the document (or nil).
+  `:is()` has the aliases `:where()`/`:matches()`. `#1st` and `.3col` are accepted although CSS forbids a leading digit.
+* Errors (`CssError` -> ValueError in 13): message `invalid CSS selector "<sel>": <what> at position <n>` (n = 0-based offset). `:hover`, `::before`, namespaces and the jQuery positional pseudos (round 3) are "unsupported pseudo-class" errors.
+* Known cost: `:nth-*`, `+` and `~` find the element's index by scanning its siblings (O(n) each), so a selector with them over one parent with many thousand children is quadratic. Round 5 may add an index cache.
+* Verified outside Nash: a faithful Python port of the matcher agreed with soupsieve on 60,000 random selector/document pairs (types, classes, ids, all attribute operators, combinators, all structural pseudos, `:not/:is/:has/:contains`).
+
+### 18.5 Work plan: rounds (one patch + one fresh chat each)
+
+Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<range>_*` (R2) + hand-off note (14.5). Touch points of a new builtin: 09 (typing),
+13 (runtime), `BuiltinDocs` + `NashBuiltinFuncs` (16), `HtmlMethods` (19), impure list (10) if it does I/O, `tools/check_sync.py`, `interfaces.txt`.
+
+* **Round 1 — `html-1-dom`: type + DOM + parser + accessors.** New `src/03b_html_dom.nim`; `tkHtml`/`vkHtml` wired through 04, 05, 08, 17, 19; builtins of
+  18.3 marked round 1; tests n180–n184. Risk: first user of a new `TypeKind`/`ValKind` since `Process` (compile errors in exhaustive `case`).
+* **Round 2 — `html-2-select`: CSS selector engine.** New `src/03c_css_select.nim` (compile selector -> `CssSel` structure, cache, right-to-left matcher, document-order
+  collection); `select`, `selectFirst`, `matches`, `closest` on a node; tests n190–n19x (each selector feature, errors for bad selectors, order, `:not/:has/:nth-*`).
+* **Round 3 — `html-3-collections`: jQuery-style chaining.** Builtins accept `seq[HtmlNode]` as well (typing in 09: `argT(0)` is `HtmlNode` or `seq[HtmlNode]`);
+  `texts`, `attrValues`, `filterSel`, `notSel`, traversal helpers, the jQuery positional pseudos (`:eq :first :last :gt :lt :even :odd`), `:header :input :checked :disabled`; tests n210–n21x.
+* **Round 4 — `html-4-mutate`: DOM mutation and building.** `setAttr` ... `parseHtmlFragment`, `prettyHtml`, reparenting rules (a node has one parent; `append` of an attached node moves it), `cloneNode`;
+  tests n230–n23x.
+* **Round 5 — `html-5-polish`: docs, speed, completeness.** `:full_help` section in 22 (rule of section 13), `HtmlMethods` completion check, selector fast paths (id/class/tag pre-filter
+  like the regex pre-filters), complete named-entity table, optional `for n in doc.descendants`, `toJson`-style export of a node tree, decision-log entries, final test index and revision; tests n250–n25x.
+  Candidates only if the maintainer wants them: `loadHtml` from a URL (via `curl` with `shOut`, no HTTP stack in Nash), `fromHtmlTable` helper that turns a `<table>` into `seq[seq[string]]`.
+
+### 18.6 Status board (update it in the patch of every round)
+
+| Round | Patch id | State | Tests | Notes |
+|---|---|---|---|---|
+| plan | `docs-html-plan` | delivered (rev 30) | — | this section |
+| 1 | `html-1-dom` | done (rev 32, 144 tests green, check_sync in sync) | n180–n184 | next: round 2 (`html-2-select`, new `src/03c_css_select.nim`); regenerate `interfaces.txt` before starting it |
+| 2 | `html-2-select` | done (rev 34, 155 tests green, check_sync in sync) | n190–n199b | next: round 3 (`html-3-collections`); regenerate `interfaces.txt` first |
+| 3 | `html-3-collections` | planned | n210– | |
+| 4 | `html-4-mutate` | planned | n230– | |
+| 5 | `html-5-polish` | planned | n250– | |
+
+### 18.7 How to continue in a fresh chat
+
+Give the new chat: this file, the files the round touches (`tools/pack.py` output or the listed `src/*.nim`), `interfaces.txt`, `tools/patch_engine.py`,
+`tools/patch_template.py`, and the one-line task "continue the HTML work: do round N of section 18". The chat must (1) read sections 0, 14 and 18, (2) ask for any file it
+needs that is missing (R7/R10), (3) deliver the round's patch (+ the update of 18.6 inside the same patch), (4) end with a hand-off note whose "Next session" line names round N+1.
+If the status board says a round is `delivered` but the maintainer has not reported a green run, ask for the test output before starting the next one.

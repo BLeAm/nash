@@ -82,7 +82,7 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
         printWhosTable(tc, vm)
       of ":types":
         for name, t in tc.types:
-          if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "Rune", "DateTime", "Duration",
+          if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "HtmlNode", "Rune", "DateTime", "Duration",
                          "TimeInterval", "Timezone", "Month", "WeekDay"]:
             echo "  type ", CCyan & name & CReset, " = ", $t
       of ":procs":

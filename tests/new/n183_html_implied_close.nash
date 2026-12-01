@@ -1,0 +1,9 @@
+let d = parseHtml('<ul><li>a<li>b<ul><li>c</ul><li>d</ul><table><tr><td>1<td>2<tr><td>3</table>')
+let ul = d.children[0]
+echo ul.children.len
+echo ul.children[1].children.len
+echo ul.children[1].text
+let t = d.children[1]
+echo t.children.len
+echo t.children[0].children.len
+echo t.children[1].text

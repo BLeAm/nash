@@ -33,7 +33,7 @@ proc nashWordOperators(): seq[string] = @nashWordOperatorList
 proc nashContextualWords(): seq[string] = @["as", "ref"]
 # Built-in type names (user types, exception types and generic instances live in `tc.types`).
 proc nashTypeNames(): seq[string] =
-  @["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "seq", "Table", "ref",
+  @["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "HtmlNode", "seq", "Table", "ref",
     "HashSet", "OrderedSet", "set", "Rune"]
 
 # A run of operator characters that forms ONE user-definable operator (`**`, `|>`, `<->` ...).

@@ -9,6 +9,10 @@ proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: 
   if isReceiver and result.kind == vkVoid and name notin ["isNil", "toJson", "toJsonPretty", "toJsonNode"]:
     rfail("nil dereference: '" & name & "' was called on nil", line, "NilAccessDefect")
 
+# The nil node is Val(vkVoid), like every other nil `ref`.
+proc htmlVal(n: HtmlNode): Val {.inline.} =
+  if n.isNil: Val(kind: vkVoid) else: Val(kind: vkHtml, vHtml: n)
+
 # ---- unicode helpers (std/unicode is imported qualified: `from std/unicode import nil`) ----
 # A Nash `Rune` is a string that holds exactly ONE code point (there is no char type).
 proc runesAsVals(s: string): seq[Val] =
@@ -133,6 +137,68 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         ("opts", Val(kind: vkTable, vTab: TabRef(data: optTab))),
         ("flags", Val(kind: vkSeq, vSeq: SeqRef(data: flagVals))),
         ("rest", Val(kind: vkSeq, vSeq: SeqRef(data: restVals)))])))
+    # ---- HTML DOM (HtmlNode, 03b) ----
+    of "parseHtml":
+      return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(av(0).vStr)))
+    of "loadHtml":
+      return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(readFile(av(0).vStr))))
+    of "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
+       "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText":
+      let hv = av(0)
+      if hv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let hn = hv.vHtml
+      case name
+      of "tag": return (true, Val(kind: vkStr, vStr: hn.tag))
+      of "nodeKind": return (true, Val(kind: vkStr, vStr: htmlKindName(hn)))
+      of "attr":
+        let ai = htmlAttrIdx(hn, av(1).vStr)
+        if ai >= 0: return (true, Val(kind: vkStr, vStr: hn.attrs[ai].value))
+        return (true, Val(kind: vkStr, vStr: (if args.len == 3: av(2).vStr else: "")))
+      of "hasAttr": return (true, Val(kind: vkBool, vBool: htmlAttrIdx(hn, av(1).vStr) >= 0))
+      of "attrs":
+        var atab = initOrderedTable[Val, Val]()
+        for a in hn.attrs:
+          atab[Val(kind: vkStr, vStr: a.name)] = Val(kind: vkStr, vStr: a.value)
+        return (true, Val(kind: vkTable, vTab: TabRef(data: atab)))
+      of "classes":
+        var cl: seq[Val]
+        for c in htmlClasses(hn): cl.add(Val(kind: vkStr, vStr: c))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cl)))
+      of "hasClass": return (true, Val(kind: vkBool, vBool: htmlHasClass(hn, av(1).vStr)))
+      of "text": return (true, Val(kind: vkStr, vStr: htmlTextOf(hn)))
+      of "innerHtml": return (true, Val(kind: vkStr, vStr: htmlInner(hn)))
+      of "outerHtml": return (true, Val(kind: vkStr, vStr: htmlOuter(hn)))
+      of "children", "childNodes":
+        var kidVals: seq[Val]
+        for k in hn.kids:
+          if name == "childNodes" or k.kind == hkElement: kidVals.add(Val(kind: vkHtml, vHtml: k))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: kidVals)))
+      of "parent": return (true, htmlVal(hn.parent))
+      of "nextSibling": return (true, htmlVal(htmlSibling(hn, 1)))
+      of "prevSibling": return (true, htmlVal(htmlSibling(hn, -1)))
+      of "isElement": return (true, Val(kind: vkBool, vBool: hn.kind == hkElement))
+      of "isText": return (true, Val(kind: vkBool, vBool: hn.kind == hkText))
+      else: return (false, Val(kind: vkVoid))
+    # ---- CSS selectors on HtmlNode (03c) ----
+    of "select", "selectFirst", "matches", "closest":
+      let sv0 = av(0)
+      if sv0.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let sNode = sv0.vHtml
+      var sSel: CssSel
+      try:
+        sSel = cssCompile(av(1).vStr)
+      except CssError as ce:
+        rfail(ce.msg, line, "ValueError")
+      case name
+      of "select":
+        var found: seq[Val]
+        for x in cssSelectAll(sNode, sSel, false): found.add(Val(kind: vkHtml, vHtml: x))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found)))
+      of "selectFirst":
+        let firstHit = cssSelectAll(sNode, sSel, true)
+        return (true, (if firstHit.len > 0: htmlVal(firstHit[0]) else: Val(kind: vkVoid)))
+      of "matches": return (true, Val(kind: vkBool, vBool: cssMatches(sNode, sSel)))
+      else: return (true, htmlVal(cssClosest(sNode, sSel)))
     # ---- Reference types ----
     of "isNil":
       return (true, Val(kind: vkBool, vBool: av(0).kind == vkVoid))

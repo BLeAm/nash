@@ -1,0 +1,57 @@
+#!/usr/bin/env nash
+type
+  Config = object
+    prelude: string
+    include: seq[string]
+    exclude: seq[string]
+    output: string
+
+let
+  argv = parseArgs()
+  config_name = try: argv.opts["config"] except: "mbconfig.json"
+  config = fromJson(readFile(config_name), Config)
+  rfile = try:
+    argv.opts["o"]
+  except:
+    if config.output.len > 0:
+      config.output
+    else:
+      "result.txt"
+  files = block:
+    if argv.rest.len > 0:
+      argv.rest
+    else:
+      if config.include.len > 0:
+        config.include
+      else:
+        walkDirRec(".").filter((e:string) => not(
+          e in config.exclude 
+            or 
+          e.endsWith(".bak")
+            or
+          e.startsWith("./.")
+            or
+          e.startsWith("./tests/")
+            or
+          e.endsWith(".py")
+            or
+          not($$"file {e}".contains("text")) #is text file
+        ))
+
+if "check" in argv.flags:
+  echo files.join("\n - ")
+  echo &"\n Including {files.len} file(s) and will write to: {rfile}"
+  quit(0)
+
+writeFile(rfile,config.prelude &
+  "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n\n"
+)
+
+for f in files:
+  let
+    header = &"\n#========== begin - {f} ============\n"
+    footer = &"\n#========== end - {f} ============\n"
+    data = readFile(f)
+  appendFile(rfile,&"{header}{data}{footer}")
+
+echo &"Wrote: {rfile}"
