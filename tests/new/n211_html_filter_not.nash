@@ -1,0 +1,13 @@
+# filterSel / notSel keep the order of the list
+let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
+let lis = doc.select("li")
+echo texts(filterSel(lis, ".x")).join(",")
+echo texts(notSel(lis, ".x")).join(",")
+echo lis.filterSel("ul.n > li").len
+echo lis.notSel("li").len
+echo lis.filterSel("p").len
+echo texts(filterSel(lis, "ul.m li, ul.n li:last-child")).join(",")
+echo texts(filterSel(lis, ":nth-child(2n)")).join(",")
+let kids = childNodes(doc.selectFirst("li"))
+echo notSel(kids, "li").len
+echo filterSel(kids, "li").len

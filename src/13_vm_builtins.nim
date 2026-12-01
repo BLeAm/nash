@@ -13,6 +13,19 @@ proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: 
 proc htmlVal(n: HtmlNode): Val {.inline.} =
   if n.isNil: Val(kind: vkVoid) else: Val(kind: vkHtml, vHtml: n)
 
+# A `seq[HtmlNode]` value.
+proc htmlSeqVal(nodes: seq[HtmlNode]): Val =
+  var vals: seq[Val]
+  for x in nodes: vals.add(Val(kind: vkHtml, vHtml: x))
+  Val(kind: vkSeq, vSeq: SeqRef(data: vals))
+
+# The nodes of a node value or of a `seq[HtmlNode]` value; a nil entry is skipped (like jQuery skips null).
+proc htmlNodesOf(v: Val): seq[HtmlNode] =
+  if v.kind == vkHtml: return @[v.vHtml]
+  if v.kind == vkSeq:
+    for x in v.vSeq.data:
+      if x.kind == vkHtml: result.add(x.vHtml)
+
 # ---- unicode helpers (std/unicode is imported qualified: `from std/unicode import nil`) ----
 # A Nash `Rune` is a string that holds exactly ONE code point (there is no char type).
 proc runesAsVals(s: string): seq[Val] =
@@ -182,13 +195,18 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     # ---- CSS selectors on HtmlNode (03c) ----
     of "select", "selectFirst", "matches", "closest":
       let sv0 = av(0)
-      if sv0.kind != vkHtml: return (false, Val(kind: vkVoid))
-      let sNode = sv0.vHtml
+      let sIsList = sv0.kind == vkSeq and (name == "select" or name == "selectFirst")
+      if sv0.kind != vkHtml and not sIsList: return (false, Val(kind: vkVoid))
       var sSel: CssSel
       try:
         sSel = cssCompile(av(1).vStr)
       except CssError as ce:
         rfail(ce.msg, line, "ValueError")
+      if sIsList:
+        let lHits = cssSelectMany(htmlNodesOf(sv0), sSel, name == "selectFirst")
+        if name == "select": return (true, htmlSeqVal(lHits))
+        return (true, (if lHits.len > 0: htmlVal(lHits[0]) else: Val(kind: vkVoid)))
+      let sNode = sv0.vHtml
       case name
       of "select":
         var found: seq[Val]
@@ -199,6 +217,42 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         return (true, (if firstHit.len > 0: htmlVal(firstHit[0]) else: Val(kind: vkVoid)))
       of "matches": return (true, Val(kind: vkBool, vBool: cssMatches(sNode, sSel)))
       else: return (true, htmlVal(cssClosest(sNode, sSel)))
+    # ---- HTML node lists and traversal (round 3, section 18) ----
+    of "texts", "attrValues", "filterSel", "notSel":
+      let lv = av(0)
+      if lv.kind != vkSeq: return (false, Val(kind: vkVoid))
+      let lNodes = htmlNodesOf(lv)
+      case name
+      of "texts":
+        var tvals: seq[Val]
+        for x in lNodes: tvals.add(Val(kind: vkStr, vStr: htmlTextOf(x)))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tvals)))
+      of "attrValues":
+        let wantAttr = av(1).vStr
+        var avals: seq[Val]
+        for x in lNodes:
+          let ai = htmlAttrIdx(x, wantAttr)
+          if ai >= 0: avals.add(Val(kind: vkStr, vStr: x.attrs[ai].value))
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: avals)))
+      else:
+        var fSel: CssSel
+        try:
+          fSel = cssCompile(av(1).vStr)
+        except CssError as ce:
+          rfail(ce.msg, line, "ValueError")
+        return (true, htmlSeqVal(cssFilterNodes(lNodes, fSel, name == "filterSel")))
+    of "siblings", "parents", "nextAll", "prevAll", "descendants":
+      let tv0 = av(0)
+      if tv0.kind != vkHtml and tv0.kind != vkSeq: return (false, Val(kind: vkVoid))
+      return (true, htmlSeqVal(travApply(name, htmlNodesOf(tv0))))
+    of "rootNode":
+      let rv = av(0)
+      if rv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      return (true, htmlVal(travRoot(rv.vHtml)))
+    of "indexInParent":
+      let iv = av(0)
+      if iv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      return (true, Val(kind: vkInt, vInt: travIndexInParent(iv.vHtml)))
     # ---- Reference types ----
     of "isNil":
       return (true, Val(kind: vkBool, vBool: av(0).kind == vkVoid))

@@ -1,0 +1,20 @@
+# select / selectFirst over a node list: merged in document order, no repeats
+let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
+let uls = doc.select("ul")
+echo uls.len
+let lis = uls.select("li")
+echo lis.len
+echo texts(lis).join(",")
+let swapped = @[uls[1], uls[0]]
+echo texts(swapped.select("li")).join(",")
+let nested = @[doc.selectFirst("div"), doc.selectFirst("ul")]
+echo nested.select("li").len
+echo uls.selectFirst("li.x").text
+echo swapped.selectFirst("li.x").text
+let nothing = doc.select("table")
+echo nothing.select("li").len
+echo isNil(nothing.selectFirst("li"))
+let links = parseHtml('<a href="/x">X</a><a>none</a><a href="/y">Y</a>').select("a")
+echo texts(links).join("|")
+echo attrValues(links, "href").join("|")
+echo attrValues(links, "title").len

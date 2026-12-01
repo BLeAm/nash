@@ -6,8 +6,9 @@
 # looks at may lie above the receiver. Results are in document order without duplicates.
 # NOTE(contract): a bad selector raises `CssError` (a ValueError) whose message quotes the selector and the offending position;
 # 13 turns it into a catchable Nash `ValueError`.
-# NOTE(design): unsupported on purpose: namespaces (`a|b`), pseudo-elements, `:hover`-style state classes, `:nth-child(.. of S)`,
-# and the jQuery positional pseudos (`:eq :first :last ...`, planned for round 3).
+# NOTE(design): unsupported on purpose: namespaces (`a|b`), pseudo-elements, `:hover`-style state classes, `:nth-child(.. of S)`.
+# NOTE(design): the jQuery positional pseudos (`:eq :first :last :gt :lt :even :odd`) index a LIST, not an element: they are kept apart in
+# `CssCompound.posPseudos` and applied by `cssPickFrom` / `cssApplyTail`; the right-to-left matcher never sees them (section 18.4).
 
 type
   CssError = object of ValueError
@@ -24,7 +25,9 @@ type
   CssPseudoKind = enum
     cpFirstChild, cpLastChild, cpOnlyChild, cpNthChild, cpNthLastChild,
     cpFirstOfType, cpLastOfType, cpOnlyOfType, cpNthOfType, cpNthLastOfType,
-    cpEmpty, cpRoot, cpNot, cpIs, cpHas, cpContains
+    cpEmpty, cpRoot, cpNot, cpIs, cpHas, cpContains,
+    cpEq, cpFirst, cpLast, cpGt, cpLt, cpEven, cpOdd,        # positional (jQuery): only in CssCompound.posPseudos
+    cpHeader, cpInput, cpChecked, cpDisabled
 
   CssComb = enum
     ccDesc, ccChild, ccAdj, ccSib
@@ -41,6 +44,8 @@ type
     classes: seq[string]
     attrs: seq[CssAttrSel]
     pseudos: seq[CssPseudo]
+    posPseudos: seq[CssPseudo]    # positional tail: the first :eq/:first/... and every pseudo written after it (last compound only)
+    posAt: int                    # source offset of the first positional pseudo (error messages)
 
   CssComplex = object             # compounds joined by combinators, left to right
     compounds: seq[CssCompound]
@@ -49,11 +54,13 @@ type
 
   CssSelObj = object
     groups: seq[CssComplex]       # the comma separated alternatives
+    hasPos: bool                  # some group ends in a compound with a positional tail
   CssSel = ref CssSelObj
 
   CssParser = object
     src: string
     pos: int
+    noPos: int                    # > 0 while parsing the argument of :not / :is / :has (no positional pseudos there)
 
 var cssCache = initTable[string, CssSel]()
 
@@ -70,6 +77,9 @@ proc cssIsIdentChar(c: char): bool {.inline.} =
 
 proc cssStartsCompound(c: char): bool {.inline.} =
   c == '*' or c == '#' or c == '.' or c == '[' or c == ':' or cssIsIdentStart(c)
+
+proc cssIsPositional(k: CssPseudoKind): bool {.inline.} =
+  k in {cpEq, cpFirst, cpLast, cpGt, cpLt, cpEven, cpOdd}
 
 proc cssHexVal(c: char): int =
   if c >= '0' and c <= '9': return ord(c) - ord('0')
@@ -264,6 +274,23 @@ proc cssParsePseudo(p: var CssParser): CssPseudo =
   of "only-of-type": result.kind = cpOnlyOfType
   of "empty": result.kind = cpEmpty
   of "root": result.kind = cpRoot
+  of "first": result.kind = cpFirst
+  of "last": result.kind = cpLast
+  of "even": result.kind = cpEven
+  of "odd": result.kind = cpOdd
+  of "header": result.kind = cpHeader
+  of "input": result.kind = cpInput
+  of "checked": result.kind = cpChecked
+  of "disabled": result.kind = cpDisabled
+  of "eq", "gt", "lt":
+    noArg = false
+    if not hasArg: p.cssFail("':" & name & "' needs an integer argument such as (2)", startAt)
+    var argAt = 0
+    let arg = p.cssReadArg(argAt)
+    var ok = false
+    result.a = cssSignedInt(arg, ok)
+    if not ok: p.cssFail("':" & name & "' needs an integer argument, got '" & arg & "'", argAt)
+    result.kind = (if name == "eq": cpEq elif name == "gt": cpGt else: cpLt)
   of "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
     noArg = false
     if not hasArg: p.cssFail("':" & name & "' needs an argument such as (2n+1)", startAt)
@@ -287,7 +314,9 @@ proc cssParsePseudo(p: var CssParser): CssPseudo =
     if not hasArg: p.cssFail("':" & name & "' needs a selector in parentheses", startAt)
     inc p.pos
     result.kind = (if name == "not": cpNot else: cpIs)
+    inc p.noPos
     result.sub = p.cssParseGroup(true, false)
+    dec p.noPos
     if p.pos >= p.src.len or p.src[p.pos] != ')': p.cssFail("expected ')'")
     inc p.pos
   of "has":
@@ -295,7 +324,9 @@ proc cssParsePseudo(p: var CssParser): CssPseudo =
     if not hasArg: p.cssFail("':has' needs a selector in parentheses", startAt)
     inc p.pos
     result.kind = cpHas
+    inc p.noPos
     result.sub = p.cssParseGroup(true, true)
+    dec p.noPos
     if p.pos >= p.src.len or p.src[p.pos] != ')': p.cssFail("expected ')'")
     inc p.pos
   else:
@@ -314,6 +345,8 @@ proc cssParseCompound(p: var CssParser): CssCompound =
       seen = true
   while p.pos < p.src.len:
     let c = p.src[p.pos]
+    if result.posPseudos.len > 0 and (c == '#' or c == '.' or c == '['):
+      p.cssFail("a positional pseudo-class must be the last part of its compound selector (write li.x:first, not li:first.x)")
     if c == '#':
       inc p.pos
       result.ids.add(p.cssReadIdent("an id after '#'", true))
@@ -326,7 +359,15 @@ proc cssParseCompound(p: var CssParser): CssCompound =
       result.attrs.add(p.cssParseAttr())
       seen = true
     elif c == ':':
-      result.pseudos.add(p.cssParsePseudo())
+      let psAt = p.pos
+      let ps = p.cssParsePseudo()
+      if result.posPseudos.len == 0 and not cssIsPositional(ps.kind):
+        result.pseudos.add(ps)
+      else:
+        if p.noPos > 0:
+          p.cssFail("positional pseudo-classes (:eq :first :last :gt :lt :even :odd) are not supported inside :not(), :is() or :has()", psAt)
+        if result.posPseudos.len == 0: result.posAt = psAt
+        result.posPseudos.add(ps)
       seen = true
     else:
       break
@@ -365,6 +406,10 @@ proc cssParseComplex(p: var CssParser, relative: bool): CssComplex =
       break
     result.compounds.add(p.cssParseCompound())
     result.combs.add(comb)
+  for ci in 0 ..< result.compounds.high:
+    if result.compounds[ci].posPseudos.len > 0:
+      p.cssFail("a positional pseudo-class is only supported in the last part of a selector (chain instead: a.select('ul').select('li:first'))",
+                result.compounds[ci].posAt)
 
 # Comma separated complex selectors. Inside parentheses it stops in front of the closing ')' (the caller consumes it).
 proc cssParseGroup(p: var CssParser, inParen, relative: bool): seq[CssComplex] =
@@ -386,6 +431,8 @@ proc cssCompile(sel: string): CssSel =
   var p = CssParser(src: sel, pos: 0)
   let groups = p.cssParseGroup(false, false)
   result = CssSel(groups: groups)
+  for g in groups:
+    if g.compounds[g.compounds.high].posPseudos.len > 0: result.hasPos = true
   if cssCache.len >= 512: cssCache.clear()
   cssCache[sel] = result
 
@@ -483,6 +530,18 @@ proc cssPseudoMatches(ps: CssPseudo, el: HtmlNode): bool =
   of cpIs: return cssMatchesAny(ps.sub, el)
   of cpHas: return cssHas(ps.sub, el)
   of cpContains: return ps.text.len == 0 or htmlTextOf(el).contains(ps.text)
+  of cpHeader: return el.tag.len == 2 and el.tag[0] == 'h' and el.tag[1] >= '1' and el.tag[1] <= '6'
+  of cpInput: return el.tag in ["input", "select", "textarea", "button"]
+  of cpChecked:
+    if el.tag == "option": return htmlAttrIdx(el, "selected") >= 0
+    if el.tag != "input" or htmlAttrIdx(el, "checked") < 0: return false
+    let ti = htmlAttrIdx(el, "type")
+    if ti < 0: return false
+    let ty = el.attrs[ti].value.toLowerAscii()
+    return ty == "checkbox" or ty == "radio"
+  of cpDisabled:
+    return htmlAttrIdx(el, "disabled") >= 0 and el.tag in ["button", "fieldset", "input", "optgroup", "option", "select", "textarea"]
+  of cpEq, cpFirst, cpLast, cpGt, cpLt, cpEven, cpOdd: return false   # applied to a list by cssApplyTail, never to one element
 
 proc cssMatchCompound(c: CssCompound, el: HtmlNode): bool =
   if el.kind != hkElement: return false
@@ -566,9 +625,84 @@ proc cssHas(sub: seq[CssComplex], el: HtmlNode): bool =
       for k in x.kids: stack.add(k)
   false
 
+# ---- positional pseudo-classes (jQuery :eq :first :last :gt :lt :even :odd) ----
+# NOTE(design): they pick by index in a LIST of candidates (document order), so `li:first` is the first `li` of the whole result and not of
+# each parent. Only the last compound of a top-level selector may hold them. `cssPickFrom` keeps the candidates that match the rest of a group,
+# then `cssApplyTail` runs the tail in textual order: a positional pseudo selects from the current list, any other pseudo filters it.
+proc cssKey(n: HtmlNode): int {.inline.} = cast[int](n)
+
+proc cssApplyTail(tail: seq[CssPseudo], xs: seq[HtmlNode]): seq[HtmlNode] =
+  result = xs
+  for ti in 0 ..< tail.len:
+    let ps = tail[ti]
+    let n = result.len
+    var lim = ps.a                      # :eq/:gt/:lt: a negative index counts from the end
+    if lim < 0: lim += n
+    var next: seq[HtmlNode]
+    for i in 0 ..< n:
+      let keep = case ps.kind
+        of cpFirst: i == 0
+        of cpLast: i == n - 1
+        of cpEq: i == lim
+        of cpGt: i > lim
+        of cpLt: i < lim
+        of cpEven: i mod 2 == 0
+        of cpOdd: i mod 2 == 1
+        else: cssPseudoMatches(ps, result[i])
+      if keep: next.add(result[i])
+    result = next
+
+# The members of `cands` (elements only, their order kept, no repeats) that `sel` selects.
+proc cssPickFrom(cands: seq[HtmlNode], sel: CssSel): seq[HtmlNode] =
+  var chosen = initTable[int, bool]()
+  for gi in 0 ..< sel.groups.len:
+    let g = sel.groups[gi]
+    let last = g.compounds.high
+    var hits: seq[HtmlNode]
+    for x in cands:
+      if x.kind == hkElement and cssMatchAt(g, last, x, nil): hits.add(x)
+    if g.compounds[last].posPseudos.len > 0:
+      hits = cssApplyTail(g.compounds[last].posPseudos, hits)
+    for x in hits: chosen[cssKey(x)] = true
+  for x in cands:
+    if chosen.getOrDefault(cssKey(x), false):
+      result.add(x)
+      chosen[cssKey(x)] = false
+
+# filterSel (`keepMatches`) / notSel: the nodes of `xs`, in list order, that `sel` selects / does not select. Only elements can match, so
+# notSel keeps the other nodes.
+proc cssFilterNodes(xs: seq[HtmlNode], sel: CssSel, keepMatches: bool): seq[HtmlNode] =
+  let picked = cssPickFrom(xs, sel)
+  if keepMatches: return picked
+  var inPicked = initTable[int, bool]()
+  for x in picked: inPicked[cssKey(x)] = true
+  var emitted = initTable[int, bool]()
+  for x in xs:
+    let k = cssKey(x)
+    if not inPicked.hasKey(k) and not emitted.hasKey(k):
+      emitted[k] = true
+      result.add(x)
+
 # ---- queries ----
 # The descendants of `root` (not `root` itself) that match, in document order; only the first one when `firstOnly`.
 proc cssSelectAll(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
+  if sel.hasPos:
+    var cands: seq[HtmlNode]
+    var pst: seq[HtmlNode]
+    var pj = root.kids.high
+    while pj >= 0:
+      pst.add(root.kids[pj])
+      dec pj
+    while pst.len > 0:
+      let px = pst.pop()
+      if px.kind == hkElement: cands.add(px)
+      var pq = px.kids.high
+      while pq >= 0:
+        pst.add(px.kids[pq])
+        dec pq
+    result = cssPickFrom(cands, sel)
+    if firstOnly and result.len > 1: result.setLen(1)
+    return
   var stack: seq[HtmlNode]
   var j = root.kids.high
   while j >= 0:
@@ -585,13 +719,124 @@ proc cssSelectAll(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
         stack.add(x.kids[q])
         dec q
 
+# NOTE(design): with a positional pseudo the "list" is the node alone: `:first`, `:last`, `:eq(0)` and `:even` hold, the others do not.
 proc cssMatches(el: HtmlNode, sel: CssSel): bool =
-  el.kind == hkElement and cssMatchesAny(sel.groups, el)
+  if el.kind != hkElement: return false
+  if sel.hasPos: return cssPickFrom(@[el], sel).len > 0
+  cssMatchesAny(sel.groups, el)
 
 # `el` itself or its nearest ancestor that matches, or nil.
 proc cssClosest(el: HtmlNode, sel: CssSel): HtmlNode =
   var x = el
   while not x.isNil:
-    if x.kind == hkElement and cssMatchesAny(sel.groups, x): return x
+    if cssMatches(x, sel): return x
     x = x.parent
   nil
+
+# ---- node lists and traversal (round 3, section 18) ----
+# `nodes` without repeats, in document order (nodes of different trees: the trees keep the order of their first appearance).
+proc travDocOrder(nodes: seq[HtmlNode]): seq[HtmlNode] =
+  if nodes.len < 2: return nodes
+  var want = initTable[int, bool]()
+  for n in nodes: want[cssKey(n)] = true
+  var roots: seq[HtmlNode]
+  var rootSeen = initTable[int, bool]()
+  for n in nodes:
+    var r = n
+    while not r.parent.isNil: r = r.parent
+    if not rootSeen.hasKey(cssKey(r)):
+      rootSeen[cssKey(r)] = true
+      roots.add(r)
+  var left = want.len
+  for r in roots:
+    var stack: seq[HtmlNode] = @[r]
+    while stack.len > 0 and left > 0:
+      let x = stack.pop()
+      if want.getOrDefault(cssKey(x), false):
+        result.add(x)
+        want[cssKey(x)] = false
+        dec left
+      var q = x.kids.high
+      while q >= 0:
+        stack.add(x.kids[q])
+        dec q
+    if left == 0: break
+
+# select / selectFirst over a node list: what `cssSelectAll` finds under each node, merged in document order without repeats
+# (jQuery `.find`). A positional pseudo counts per receiver: `uls.select("li:first")` is the first `li` of EACH `ul`.
+proc cssSelectMany(roots: seq[HtmlNode], sel: CssSel, firstOnly: bool): seq[HtmlNode] =
+  if roots.len == 1: return cssSelectAll(roots[0], sel, firstOnly)
+  var acc: seq[HtmlNode]
+  for r in roots:
+    for x in cssSelectAll(r, sel, false): acc.add(x)
+  result = travDocOrder(acc)
+  if firstOnly and result.len > 1: result.setLen(1)
+
+proc travRoot(n: HtmlNode): HtmlNode =
+  result = n
+  while not result.parent.isNil: result = result.parent
+
+# 0-based position among the ELEMENT children of the parent; -1 for a node that is no element or has no parent.
+proc travIndexInParent(n: HtmlNode): int =
+  if n.kind != hkElement or n.parent.isNil: return -1
+  var idx = 0
+  for k in n.parent.kids:
+    if k == n: return idx
+    if k.kind == hkElement: inc idx
+  -1
+
+# One node's result for siblings / parents / nextAll / prevAll / descendants. `parents` and `prevAll` come nearest first; the others in
+# document order. Elements only (the document node is never an ancestor in the result).
+proc travOne(what: string, n: HtmlNode): seq[HtmlNode] =
+  case what
+  of "siblings":
+    if n.parent.isNil: return
+    for k in n.parent.kids:
+      if k.kind == hkElement and k != n: result.add(k)
+  of "nextAll":
+    if n.parent.isNil: return
+    var i = cssIndexIn(n) + 1
+    while i < n.parent.kids.len:
+      if n.parent.kids[i].kind == hkElement: result.add(n.parent.kids[i])
+      inc i
+  of "prevAll":
+    if n.parent.isNil: return
+    var i = cssIndexIn(n) - 1
+    while i >= 0:
+      if n.parent.kids[i].kind == hkElement: result.add(n.parent.kids[i])
+      dec i
+  of "parents":
+    var a = n.parent
+    while not a.isNil:
+      if a.kind == hkElement: result.add(a)
+      a = a.parent
+  else:
+    var stack: seq[HtmlNode]
+    var j = n.kids.high
+    while j >= 0:
+      stack.add(n.kids[j])
+      dec j
+    while stack.len > 0:
+      let x = stack.pop()
+      if x.kind == hkElement:
+        result.add(x)
+        var q = x.kids.high
+        while q >= 0:
+          stack.add(x.kids[q])
+          dec q
+
+# NOTE(design): over a node list the per-node results are merged without repeats in document order, and for `parents` and `prevAll` the merged
+# set is then reversed (nearest first for one node, like jQuery); a single node skips the merge.
+proc travApply(what: string, nodes: seq[HtmlNode]): seq[HtmlNode] =
+  if nodes.len == 1: return travOne(what, nodes[0])
+  var acc: seq[HtmlNode]
+  for n in nodes:
+    for x in travOne(what, n): acc.add(x)
+  result = travDocOrder(acc)
+  if what == "parents" or what == "prevAll":
+    var rev: seq[HtmlNode]
+    var ri = result.high
+    while ri >= 0:
+      rev.add(result[ri])
+      dec ri
+    result = rev

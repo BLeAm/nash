@@ -1,3 +1,7 @@
+# True for `seq[HtmlNode]`: the HTML builtins of round 3 accept a node list (jQuery-style chaining, section 18).
+proc isHtmlList(t: NType): bool =
+  (not t.isNil) and t.kind == tkSeq and (not t.seqElem.isNil) and t.seqElem.kind == tkHtml
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -96,13 +100,37 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
       reqCount(1, 1)
       return (true, tStr)
   of "select", "selectFirst", "matches", "closest":
-    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    if args.len == 0: return (false, nil)
+    let selT0 = argT(0)
+    if selT0.kind != tkHtml and not (isHtmlList(selT0) and name in ["select", "selectFirst"]): return (false, nil)
     reqCount(2, 2)
     if not sameType(argT(1), tStr):
       cfail("TypeError", "'" & name & "' requires (node: HtmlNode, css: string)", line, tc.curFile)
     if name == "select": return (true, NType(kind: tkSeq, seqElem: tHtml))
     if name == "matches": return (true, tBool)
     return (true, tHtml)
+  # HTML node lists and traversal (round 3, section 18)
+  of "texts", "attrValues", "filterSel", "notSel":
+    if args.len == 0 or not isHtmlList(argT(0)): return (false, nil)
+    reqCount((if name == "texts": 1 else: 2), (if name == "texts": 1 else: 2))
+    if name != "texts" and not sameType(argT(1), tStr):
+      cfail("TypeError", "'" & name & "' requires (nodes: seq[HtmlNode], " & (if name == "attrValues": "name" else: "css") & ": string)", line, tc.curFile)
+    if name == "texts" or name == "attrValues": return (true, NType(kind: tkSeq, seqElem: tStr))
+    return (true, NType(kind: tkSeq, seqElem: tHtml))
+  of "siblings", "parents", "nextAll", "prevAll", "descendants":
+    if args.len == 0: return (false, nil)
+    let travT0 = argT(0)
+    if travT0.kind != tkHtml and not isHtmlList(travT0): return (false, nil)
+    reqCount(1, 1)
+    return (true, NType(kind: tkSeq, seqElem: tHtml))
+  of "rootNode":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(1, 1)
+    return (true, tHtml)
+  of "indexInParent":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(1, 1)
+    return (true, tInt)
   # Reference types
   of "isNil":
     reqCount(1, 1)

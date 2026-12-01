@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 34** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 35** (2026-12-01). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -31,7 +31,8 @@ rev 30 = docs only: roadmap of the HTML parser / `HtmlNode` / CSS selector work 
 rev 31 = HTML round 1: `HtmlNode` type, DOM + lenient parser (03b), accessors (2, 9, 18), tests n180-n184;
 rev 32 = docs only: rounds `claude-native-times` and `html-1-dom` confirmed green by the maintainer (144 tests, check_sync in sync: 207 builtins typed, 213 documented rows);
 rev 33 = HTML round 2: CSS selector engine `src/03c_css_select.nim`, `select`/`selectFirst`/`matches`/`closest` on an `HtmlNode` (2, 9, 18), tests n190-n199b;
-rev 34 = docs only: round `html-2-select` confirmed green by the maintainer (155 tests, check_sync in sync: 211 builtins typed, 217 documented rows). If you were given an older revision, ask the maintainer for the latest.
+rev 34 = docs only: round `html-2-select` confirmed green by the maintainer (155 tests, check_sync in sync: 211 builtins typed, 217 documented rows);
+rev 35 = HTML round 3: node lists (`select`/`selectFirst` accept a `seq[HtmlNode]`, `texts`, `attrValues`, `filterSel`, `notSel`), traversal helpers (`siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent`), jQuery positional pseudo-classes `:eq :first :last :gt :lt :even :odd` and `:header :input :checked :disabled` (2, 9, 12, 17, 18), tests n210-n218. If you were given an older revision, ask the maintainer for the latest.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -532,7 +533,7 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error), n210–n218 node lists, traversal helpers, positional and form pseudo-classes (n214–n216 and n218 are error tests).
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
 
 ---
@@ -735,7 +736,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 | Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
-| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-2 done (rev 34, 155 tests green), rounds 3-5 planned (status: 18.6) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-2 done (rev 34, 155 tests green), round 3 delivered (rev 35, awaiting a green run), rounds 4-5 planned (status: 18.6) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -846,6 +847,8 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | Date/time are native object/enum values with a fixed field layout, operators lowered to internal builtins | no new TypeKind/ValKind (R9); Nim's std/times only for the clock and the local UTC offset, so DST is right and the calendar math is ours (checked against Python); an embedded or `.nash` library was rejected: the import/search path is not settled and a prelude would cost startup time |
 | HTML support is ONE opaque reference type `HtmlNode` (`tkHtml`/`vkHtml`, `isRef`, nil = `vkVoid`) whose engine is pure Nim in `03b`/`03c`; a query result is a plain `seq[HtmlNode]` | follows the `Process`/`Regex` handle pattern, reuses every seq builtin, keeps the engine testable without Nash; no new syntax and no per-kind node types (R9) |
 | CSS selectors are compiled to a small structure and matched right-to-left by our own engine (03c), with `:has` relative selectors and jQuery `[a!=v]`; a bad selector is a catchable `ValueError` | no regex-based or string-splitting shortcuts (they break on combinators, quotes and `:not()`), pure Nim so it can be tested without Nash, the error message names the selector and position |
+| The round 3 HTML builtins take a node OR a `seq[HtmlNode]`; per-node results are merged in document order without repeats (`travDocOrder`, 03c); `parents` and `prevAll` return that set in REVERSE document order (nearest first for one node, like jQuery) | no new type (18.2), a plain seq keeps `map`/`filter`/`for` working; ancestors nearest-first is what jQuery users expect |
+| The jQuery positional pseudo-classes are a LIST filter on the last compound of a top-level selector (`CssCompound.posPseudos`, `cssPickFrom`/`cssApplyTail`), never a per-element test; they are errors inside `:not/:is/:has`, before the last compound, and before a `.class`/`#id`/`[attr]` of the same compound | they index a result list, which the right-to-left per-element matcher cannot express; the restriction leaves that matcher untouched, and chaining (`doc.select("ul").select("li:first")`) covers the rest |
 
 ---
 
@@ -900,15 +903,17 @@ if title != nil: echo title.text
 | `children` / `childNodes` | `(n): seq[HtmlNode]` (elements only / all nodes) | 1 |
 | `parent` / `nextSibling` / `prevSibling` | `(n): HtmlNode` (nil at the ends; siblings are ELEMENT siblings) | 1 |
 | `isElement` / `isText` | `(n): bool` | 1 |
-| `select` / `selectFirst` | `(n, css: string): seq[HtmlNode]` / `HtmlNode` (nil if none) | 2 |
+| `select` / `selectFirst` | `(n, css: string): seq[HtmlNode]` / `HtmlNode` (nil if none); `n` is a node or, from round 3, a `seq[HtmlNode]` (per-node results merged in document order, no repeats) | 2 / 3 |
 | `matches` / `closest` | `(n, css): bool` / `(n, css): HtmlNode` | 2 |
-| `select`, `selectFirst`, `texts`, `attrValues`, `filterSel`, `notSel` on `seq[HtmlNode]` | chaining over a node list, results in document order, no duplicates | 3 |
-| `siblings`, `parents`, `nextAll`, `prevAll`, `descendants`, `rootNode`, `indexInParent` | traversal helpers | 3 |
+| `texts`, `attrValues` | `(xs: seq[HtmlNode]): seq[string]`, `(xs, name: string): seq[string]` (nodes without the attribute are skipped) | 3 |
+| `filterSel`, `notSel` | `(xs: seq[HtmlNode], css: string): seq[HtmlNode]`, list order kept, jQuery `.filter` / `.not` (`notSel` keeps non-elements) | 3 |
+| `siblings`, `parents`, `nextAll`, `prevAll`, `descendants` | `(n: HtmlNode or seq[HtmlNode]): seq[HtmlNode]`, ELEMENTS only; document order except `parents`/`prevAll` (nearest first, i.e. reverse document order); a list is merged without repeats | 3 |
+| `rootNode`, `indexInParent` | `(n): HtmlNode` (the document node of a parsed page), `(n): int` (0-based among the element children of the parent, -1 for a non-element or a parentless node) | 3 |
 | `setAttr`, `removeAttr`, `addClass`, `removeClass`, `toggleClass`, `setText`, `setHtml` | mutation (return nothing) | 4 |
 | `newElement`, `newText`, `append`, `prepend`, `before`, `after`, `remove`, `replaceWith`, `cloneNode`, `parseHtmlFragment` | tree building | 4 |
 | `prettyHtml` | `(n, indent = 2): string` | 4 |
 
-### 18.4 Selector grammar (round 2 implements it, round 3 adds the jQuery positional pseudos)
+### 18.4 Selector grammar (round 2 implemented it, round 3 added the jQuery positional pseudos and the form pseudos)
 
 Type / `*` / `#id` / `.class` / `[attr]`, `[a=v]`, `[a~=v]`, `[a|=v]`, `[a^=v]`, `[a$=v]`, `[a*=v]`, `[a!=v]` (jQuery), optional ` i` flag;
 combinators descendant, `>`, `+`, `~`; groups `a, b`; pseudo-classes `:first-child :last-child :only-child :nth-child(an+b|odd|even)
@@ -926,9 +931,27 @@ Round 2 implementation notes (`src/03c_css_select.nim`):
 * `[a!=v]` is jQuery's: it also matches elements WITHOUT the attribute (same as `:not([a=v])`). `[a^=""]`, `[a$=""]`, `[a*=""]` and `[a~=""]` match nothing (CSS spec). Attribute names are case-insensitive, values are
   case-sensitive unless the ` i` flag is given. `:contains(text)` is case-sensitive and looks at the text of the whole subtree. `:root` is an element whose parent is the document (or nil).
   `:is()` has the aliases `:where()`/`:matches()`. `#1st` and `.3col` are accepted although CSS forbids a leading digit.
-* Errors (`CssError` -> ValueError in 13): message `invalid CSS selector "<sel>": <what> at position <n>` (n = 0-based offset). `:hover`, `::before`, namespaces and the jQuery positional pseudos (round 3) are "unsupported pseudo-class" errors.
+* Errors (`CssError` -> ValueError in 13): message `invalid CSS selector "<sel>": <what> at position <n>` (n = 0-based offset). `:hover`, `::before` and namespaces are "unsupported pseudo-class" errors.
 * Known cost: `:nth-*`, `+` and `~` find the element's index by scanning its siblings (O(n) each), so a selector with them over one parent with many thousand children is quadratic. Round 5 may add an index cache.
 * Verified outside Nash: a faithful Python port of the matcher agreed with soupsieve on 60,000 random selector/document pairs (types, classes, ids, all attribute operators, combinators, all structural pseudos, `:not/:is/:has/:contains`).
+
+Round 3 implementation notes (`src/03c_css_select.nim`, `13`):
+
+* The positional pseudo-classes `:eq(n) :first :last :gt(n) :lt(n) :even :odd` index a LIST, like jQuery, not an element's position: `li:first` is the first `li` of the whole result
+  (use `li:first-child` for the first of each parent). `:eq/:gt/:lt` take a negative index counted from the end; `:even`/`:odd` are 0-based (`:even` = first, third, ...).
+  They are allowed only in the LAST compound of a top-level selector: an error inside `:not/:is/:has`, before the last compound (`ul:first li`), or when a `.class`/`#id`/`[attr]` follows
+  one in the same compound (write `li.x:first`). The parser puts the first positional pseudo and every pseudo after it into `CssCompound.posPseudos`, so the right-to-left matcher
+  (`cssMatchAt`) never sees them. `cssPickFrom(cands, sel)` keeps the candidates that match the rest of each comma group, then `cssApplyTail` applies the tail in textual order
+  (a positional pseudo selects from the current list, any other pseudo filters it), so `li:not(.x):eq(1)` and `li:eq(1):not(.x)` differ, as in jQuery.
+* The list is: the descendants of the receiver for `select`/`selectFirst`; for a `seq[HtmlNode]` receiver the query runs per node and the results are merged (`cssSelectMany`), so
+  `uls.select("li:first")` is the first `li` of EACH `ul` (jQuery `.find`); the argument list for `filterSel`/`notSel` (jQuery `.filter(":first")`); the node alone for `matches`/`closest`
+  (`:first :last :eq(0) :even` hold, the others do not).
+* `:header` (h1-h6), `:input` (input select textarea button), `:checked` (an `input` of type checkbox/radio with a `checked` attribute, or an `option` with `selected`), `:disabled` (a form
+  control: button fieldset input optgroup option select textarea, with a `disabled` attribute; inheritance from a disabled fieldset is not modelled) are ordinary per-element pseudo-classes
+  that read the static HTML attributes.
+* Node lists: `travDocOrder` (03c) removes repeats and sorts into document order by walking each tree once (`travApply` uses it; a single node skips it). Nil entries of a list are skipped (13, `htmlNodesOf`).
+  Traversal helpers return ELEMENTS only; `descendants` does not include text nodes (use `childNodes`). Typing: `isHtmlList` (09) accepts exactly `seq[HtmlNode]`; any other receiver returns `(false, nil)` so user procs
+  of the same name still work.
 
 ### 18.5 Work plan: rounds (one patch + one fresh chat each)
 
@@ -954,7 +977,7 @@ Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<ra
 | plan | `docs-html-plan` | delivered (rev 30) | — | this section |
 | 1 | `html-1-dom` | done (rev 32, 144 tests green, check_sync in sync) | n180–n184 | next: round 2 (`html-2-select`, new `src/03c_css_select.nim`); regenerate `interfaces.txt` before starting it |
 | 2 | `html-2-select` | done (rev 34, 155 tests green, check_sync in sync) | n190–n199b | next: round 3 (`html-3-collections`); regenerate `interfaces.txt` first |
-| 3 | `html-3-collections` | planned | n210– | |
+| 3 | `html-3-collections` | delivered (rev 35), awaiting the maintainer's green run | n210–n218 | patch `tools/patch_html3_collections.py`; next: round 4 (`html-4-mutate`) after a green run; regenerate `interfaces.txt` first |
 | 4 | `html-4-mutate` | planned | n230– | |
 | 5 | `html-5-polish` | planned | n250– | |
 
