@@ -40,6 +40,68 @@ proc displayCols(s: string, stopByte = -1): int =
     else:
       result += 1
 
+proc termColsCount(): int =
+  result = 80
+  try:
+    let (tw, _) = terminalSize()
+    if tw > 0: result = tw
+  except CatchableError:
+    discard
+
+proc wrappedCursorPos(promptCols: int, s: string, stopByte = -1, termCols = 80): tuple[row, col: int] =
+  let w = max(1, termCols)
+  let limit = if stopByte < 0 or stopByte > s.len: s.len else: stopByte
+  var r = promptCols div w
+  var c = promptCols mod w
+  var i = 0
+  while i < limit:
+    let (cp, step) = rxDecode(s, i)
+    i += step
+    var cw = 1
+    if (cp >= 0x0E31 and cp <= 0x0E3A) or (cp >= 0x0E47 and cp <= 0x0E4E):
+      cw = 0
+    elif cp >= 0x1100 and (
+      (cp >= 0x1100 and cp <= 0x115F) or
+      (cp >= 0x2E80 and cp <= 0xA4CF) or
+      (cp >= 0xAC00 and cp <= 0xD7A3) or
+      (cp >= 0xF900 and cp <= 0xFAFF) or
+      (cp >= 0xFE10 and cp <= 0xFE6F) or
+      (cp >= 0xFF00 and cp <= 0xFF60) or
+      (cp >= 0x1F300 and cp <= 0x1FAFF)):
+      cw = 2
+    if cw > 0 and c + cw > w:
+      inc r
+      c = 0
+    c += cw
+    if c >= w:
+      inc r
+      c -= w
+  (r, c)
+
+proc clipToDisplayCols(s: string, maxCols: int): string =
+  if maxCols <= 0 or s.len == 0: return ""
+  var cols = 0
+  var i = 0
+  while i < s.len:
+    let (cp, step) = rxDecode(s, i)
+    var cw = 1
+    if (cp >= 0x0E31 and cp <= 0x0E3A) or (cp >= 0x0E47 and cp <= 0x0E4E):
+      cw = 0
+    elif cp >= 0x1100 and (
+      (cp >= 0x1100 and cp <= 0x115F) or
+      (cp >= 0x2E80 and cp <= 0xA4CF) or
+      (cp >= 0xAC00 and cp <= 0xD7A3) or
+      (cp >= 0xF900 and cp <= 0xFAFF) or
+      (cp >= 0xFE10 and cp <= 0xFE6F) or
+      (cp >= 0xFF00 and cp <= 0xFF60) or
+      (cp >= 0x1F300 and cp <= 0x1FAFF)):
+      cw = 2
+    if cols + cw > maxCols:
+      break
+    cols += cw
+    i += step
+  s[0 ..< i]
+
 when defined(posix):
   type
     Termios {.importc: "struct termios", header: "<termios.h>", pure, final.} = object
