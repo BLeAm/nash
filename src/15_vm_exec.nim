@@ -236,8 +236,11 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
         let sig = vm.execStmt(0, nil, st)
         if sig.kind != sigNone: return sig
 
-  of skTypeDecl, skDiscard:
+  of skTypeDecl:
     discard
+
+  of skDiscard:
+    if not s.discardExpr.isNil: discard vm.callUfcsOrExpr(fp, curClosure, s.discardExpr)
 
   of skVar:
     if s.varNames.len > 1:

@@ -294,8 +294,10 @@ type
       retIsYield: bool      # `yield expr` (inside an iterator)
     of skBreak:
       breakLabel: string
-    of skContinue, skDiscard:
+    of skContinue:
       discard
+    of skDiscard:
+      discardExpr: Expr     # `discard expr`: evaluated for its effects, the value is dropped; nil for a bare `discard`
     of skBlock:
       blockLabel: string
       blockBody: seq[Stmt]

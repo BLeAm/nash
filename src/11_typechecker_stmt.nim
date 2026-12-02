@@ -642,5 +642,5 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if s.blockLabel.len > 0: tc.blockLabels.setLen(tc.blockLabels.len - 1)
     dec tc.blockDepth
   of skDiscard:
-    discard
+    if not s.discardExpr.isNil: discard tc.checkExpr(s.discardExpr)
 

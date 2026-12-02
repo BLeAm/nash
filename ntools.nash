@@ -1,8 +1,8 @@
 let
   nashPath = "/repos/nsh"
 
-proc runTest() =
-  !python3 run_tests.py --nash /home/bleamz/bin/nash
+proc runTest(n:string="/home/bleamz/bin/nash") =
+  !python3 run_tests.py --nash {n}
 
 proc checkSync() =
   !python3 {nashPath}/tools/check_sync.py

@@ -974,10 +974,11 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skContinue)
   of tokDiscard:
     discard p.advance()
+    var discardArg: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      discard p.parseExprOrCommand()
+      discardArg = p.parseExprOrCommand()
     discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skDiscard)
+    return Stmt(line: ln, kind: skDiscard, discardExpr: discardArg)
 
   else:
     let lhs = p.parseExprOrCommand()

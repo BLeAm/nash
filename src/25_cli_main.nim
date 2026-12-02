@@ -26,7 +26,7 @@ proc main() =
     printUsage()
   of "-v", "--version":
     echo "Nash " & NashVersion & "   " & hostInfo & "  " & ccInfo
-    echo ""
+    echo "" 
     echo compiledAt
     echo "Copyright (c) 2026 By BLeAmz"
   of "--check":
