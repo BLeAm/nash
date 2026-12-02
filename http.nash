@@ -12,7 +12,7 @@ proc httpGet(s:string): CResponse =
     acceptEncodeing = '-H "Accept-Encoding: gzip, deflate" --compressed'
   var p = startProcess("curl", [
     httpV,
-    '-L',
+    '-L', 
     uagent,
     accept,
     acceptLang,

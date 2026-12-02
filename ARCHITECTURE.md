@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 43** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 44** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -41,6 +41,7 @@ rev 40 = docs only: round `html-5-polish` confirmed green by the maintainer (184
 rev 41 = bug fix: `discard expr` now evaluates `expr` (new AST field `Stmt.discardExpr`; 04, 07, 11, 15), test n260;
 rev 42 = docs only: ... confirmed green (185 tests, check_sync in sync: 242 builtins typed, 248 documented rows)
 rev 43 = enum members with explicit integer values (`tnCat = 3`): `TypeNode.tnEnumValues`, `NType.enumValues`, `enumOrdinal` / `enumIndexOfOrdinal` (05), `ord` / `int` / JSON integers use the value (04, 05, 07, 11, 13), tests n261-n262 (187 tests green);
+rev 44 = docs only: HTML 5 entity names without `;` and `:nth-child(an+b of S)` recorded as deliberately NOT implemented (15, 18.2, 18.6); no source change;
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -774,6 +775,10 @@ Known looseness (accepted for now; revisit when convenient):
 * Unicode: `Rune` is an alias of `string`, so any string is accepted where a `Rune` is expected (no check that it holds one code point), `runes` builds
   the whole seq at once, and there are no grapheme-cluster functions, `unicode.split`/`strip`/`align` variants or `lastRune`; `chr` still only covers 0..255 (use `Rune(code)`).
 
+* HTML (deliberate, section 18.2): entity names without the closing `;` (`&copy`, `&nbsp`) are not decoded (a `&` that is not part of a complete `&name;` or numeric
+  entity stays as written); the named table is the HTML 4 set; `:nth-child(an+b of S)` / `:nth-last-child(an+b of S)` (CSS Level 4) are an "unsupported" selector error
+  (`:nth-child(an+b)` itself works, and `select("tr.active")[1]` or `:eq(1)` covers the usual need).
+
 * Sets: `keys`, `hasKey`, `values`, `pairs`, `getOrDefault` still typecheck on a set (it is a table underneath);
   `{}` is an empty Table, an empty set needs `initHashSet[T]()`; elements are int, string, bool, enum, float or
   tuple only (no objects/seqs); `fromJson` into a set is not supported; `pop` removes the newest element and
@@ -866,6 +871,7 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | `loadHtml(url)` shells out to `curl` into a temporary file (http/https only, `--` before the URL, 50 MB cap); no HTTP client in Nash | the maintainer wants URLs without an HTTP stack; the temporary file keeps curl's messages out of the page and gives a clean exit code |
 | `fromHtmlTable` expands colspan/rowspan by default (`expandSpans = false` gives one entry per cell); `htmlToJson` has a fixed shape (`type`, `tag`, `attrs`, `children`, `text`) | a grid with aligned columns is what table users expect (pandas does the same); the fixed JSON shape is easy to index and to feed back to `fromJson` |
 | The named-entity table is the HTML 4 set (252 names plus `apos`), sorted, with a binary search and a `static` order check | complete for real pages without shipping the 2231 HTML 5 names (many have several code points or no `;`); sorting makes the lookup O(log n) |
+| Entity names without `;` (the 106 legacy HTML 5 names such as `&copy`) and `:nth-child(an+b of S)` are NOT implemented, and `:nth-*` stays on the per-query sibling index | the maintainer wants the finished binary under 5 MB (10 MB at most) and Nash is an interpreter first, not a complete HTML parser: both features are rare in scraping, the entity rule needs context-dependent handling (in an attribute `?a=1&copy=2` must stay as written) where a mistake silently alters URLs, and `of S` would need a per-selector sibling count that the index of round 5 does not have (back to O(n^2) on long lists). Do not propose them again unless a real page needs them |
 | `discard expr` is a statement of its own kind (`skDiscard` with `discardExpr`), not an `skExpr`: the expression is type-checked and evaluated, the value is dropped; a bare `discard` has a nil `discardExpr` and does nothing | it is never a block-expression tail (`isValue`) or an implicit proc result, which an `skExpr` could become; an exception raised inside the discarded call propagates as in Nim |
 
 ---
@@ -1042,7 +1048,7 @@ Every round: patch `tools/patch_html<N>_<topic>.py` (R6) + tests `tests/new/n<ra
 | 2 | `html-2-select` | done (rev 34, 155 tests green, check_sync in sync) | n190–n199b | next: round 3 (`html-3-collections`); regenerate `interfaces.txt` first |
 | 3 | `html-3-collections` | done (rev 36, 164 tests green, check_sync in sync) | n210–n218 | next: round 4 (`html-4-mutate`); regenerate `interfaces.txt` first |
 | 4 | `html-4-mutate` | done (rev 38, 177 tests green, check_sync in sync) | n230–n239d | next: round 5 (`html-5-polish`); regenerate `interfaces.txt` first |
-| 5 | `html-5-polish` | done (rev 40, 184 tests green, check_sync in sync) with a docs-only patch; ideas left: HTML 5 entity names without `;`, `:nth-child(an+b of S)`, `curl` options (headers, POST) |
+| 5 | `html-5-polish` | done (rev 40, 184 tests green, check_sync in sync) with a docs-only patch; ideas left: `curl` options (headers, POST); HTML 5 entity names without `;` and `:nth-child(an+b of S)` were considered and deliberately skipped (rev 44, 15 and 18.2) |
 
 ### 18.7 How to continue in a fresh chat
 

@@ -8,7 +8,7 @@ proc runTest(n:string="/home/bleamz/bin/nash") =
 proc checkSync() =
   !python3 {nashPath}/tools/check_sync.py
 
-proc applyPatch(patch: string) =
+proc applyPatch(patch: string, skipBuild:bool=false) =
   var p = if patch.endsWith(".py"): patch else: patch & ".py"
   var res = !?python3 {nashPath}/tools/{p} --dry-run
   if res.code != 0:
@@ -18,13 +18,18 @@ proc applyPatch(patch: string) =
   echo "Patch Matched and anchor".acColor(acGreen)
   !python3 {nashPath}/tools/{p}
   echo "Patched".acColor(acGreen)
-  !cp {nashPath}/nash {nashPath}/nash_backup
-  echo "Building ...".acColor(acCyan)
-  res = !?{nashPath}/buildNash
-  if res.code != 0:
-    echo res.output
-    echo "build is not completed".acColor(acRed)
-    return
+
+  block build:
+    if skipBuild:
+      echo "Skip build".acColor(acYellow)
+      break build
+    !cp {nashPath}/nash {nashPath}/nash_backup
+    echo "Building ...".acColor(acCyan)
+    res = !?{nashPath}/buildNash
+    if res.code != 0:
+      echo res.output
+      echo "build is not completed".acColor(acRed)
+      return
   runTest()
   checkSync()
 
