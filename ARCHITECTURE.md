@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 44** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 45** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -42,6 +42,7 @@ rev 41 = bug fix: `discard expr` now evaluates `expr` (new AST field `Stmt.disca
 rev 42 = docs only: ... confirmed green (185 tests, check_sync in sync: 242 builtins typed, 248 documented rows)
 rev 43 = enum members with explicit integer values (`tnCat = 3`): `TypeNode.tnEnumValues`, `NType.enumValues`, `enumOrdinal` / `enumIndexOfOrdinal` (05), `ord` / `int` / JSON integers use the value (04, 05, 07, 11, 13), tests n261-n262 (187 tests green);
 rev 44 = docs only: HTML 5 entity names without `;` and `:nth-child(an+b of S)` recorded as deliberately NOT implemented (15, 18.2, 18.6); no source change;
+rev 45 = REPL line & block editors track physical wrapped rows across soft-wrapped input lines (with VT100 delayed-wrap resolution) and clip ghost hints to the remaining columns of the current row (18, 20, 23; section 13); (187 tests passed - green;in sync: 45 lexer words, 242 builtins typed, 248)
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -574,6 +575,7 @@ less than the core (they are maintained like the rest of the code, R3). Contract
 * Completion for exception/generic types should skip hidden names (`_for_tN`) and probably mangled
   instances (`Box[int]`).
 * Done: Tab shows the candidate list (menu rows are fitted to the terminal width/height, see the NOTE in 20).
+* Done: Long input lines and ghost hints in `renderEditorLine` (20) and `redrawBlockEditor` (23): ghost hints are clipped to the remaining columns on the cursor's current physical row (`clipToDisplayCols`, 18) so a ghost hint never triggers a terminal soft-wrap; typed text that exceeds `terminalSize()` soft-wraps naturally and both editors track physical wrapped rows and `(row, col)` cursor coordinates (`wrappedCursorPos`, 18, including VT100 `xenl` right-margin wrap resolution).
 * Done: `!cmd` / `!?cmd` completion at the start of a line (`completeShellEscape`, 19): command names (first word, after `| ; & (` and after
   `sudo`/`env`/`xargs`/...) from `bash -c 'compgen -c -- <prefix>'`, `$VAR` from `compgen -v`, file names natively (`completeFilePath`, escaped
   for the shell). The ghost hint never starts bash (`shellCompletionAllowed`, 19/20). Not done: per-command programmable completion

@@ -18,18 +18,23 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
   echo "Patch Matched and anchor".acColor(acGreen)
   !python3 {nashPath}/tools/{p}
   echo "Patched".acColor(acGreen)
-
+  let new_nash_name = block:
+    var branch = shOut("git branch --show-current").strip
+    var n = now()
+    &"nash_{branch}_{n.format('ddMMyy_HHmm')}"
   block build:
     if skipBuild:
       echo "Skip build".acColor(acYellow)
       break build
-    !cp {nashPath}/nash {nashPath}/nash_backup
+    #!cp {nashPath}/nash {nashPath}/nash_backup
     echo "Building ...".acColor(acCyan)
-    res = !?{nashPath}/buildNash
+
+    res = !?{nashPath}/buildNash {new_nash_name}
     if res.code != 0:
       echo res.output
       echo "build is not completed".acColor(acRed)
       return
-  runTest()
+  echo &"Testing - {new_nash_name}".acColor(acYellow)
+  runTest(&"/repos/nsh/{new_nash_name}")
   checkSync()
 

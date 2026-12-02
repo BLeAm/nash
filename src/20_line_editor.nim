@@ -125,50 +125,82 @@ proc formatCompletionMenu(items: seq[string], selectedIdx: int, reservedRows = 2
         footerRaw = footerRaw[0 ..< min(footerRaw.len, availCols)]
     result.add(CDim & footerRaw & CReset)
 
+var lastLineEditorCursorRow = 0
+var lastLineEditorTotalRows = 1
+
 proc renderEditorLine(promptVis, promptStyled, buf: string, cursor: int,
                       ghost: string, menuItems: seq[string], menuIdx: int,
                       searchMode: bool, searchQuery: string, searchMatch: string,
                       tc: TypeChecker, prevMenuLines: var int) =
-  stdout.write("\r\x1b[2K")
+  let termCols = termColsCount()
+  let promptCols = displayCols(promptVis)
+  if lastLineEditorCursorRow > 0:
+    stdout.write("\x1b[" & $lastLineEditorCursorRow & "A")
+  stdout.write("\r\x1b[J")
+
   let highlighted = highlightNashLine(buf, tc)
   stdout.write(promptStyled & highlighted)
-  if cursor == buf.len and ghost.len > 0 and not searchMode and menuItems.len == 0:
-    stdout.write(CFgGray & ghost & CReset)
 
+  let (eolRow, eolCol) = wrappedCursorPos(promptCols, buf, buf.len, termCols)
+  if eolCol == 0 and eolRow > 0 and (promptCols + displayCols(buf)) > 0:
+    # NOTE(design): Resolve VT100 xenl delayed-wrap state at exact right margin so row math matches terminal cursor.
+    stdout.write(" \r\x1b[2K")
+
+  if cursor == buf.len and ghost.len > 0 and not searchMode and menuItems.len == 0:
+    let availGhostCols = max(0, termCols - 1 - eolCol)
+    let clippedGhost = clipToDisplayCols(ghost, availGhostCols)
+    if clippedGhost.len > 0:
+      stdout.write(CFgGray & clippedGhost & CReset)
+
+  let inputRows = eolRow + 1
   var extraBelow = 0
   if searchMode:
     stdout.write("\r\n\x1b[2K")
     let status = if searchMatch.len > 0: CGreen & "found" & CReset else: CRed & "no match" & CReset
-    stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
+    let prefixRaw = "(reverse-i-search) `" & searchQuery & "`: "
+    let statusRaw = if searchMatch.len > 0: "found" else: "no match"
+    if displayCols(prefixRaw) + displayCols(statusRaw) <= max(1, termCols - 1):
+      stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
+    else:
+      let maxQ = max(0, termCols - 1 - 24 - displayCols(statusRaw))
+      let qClip = clipToDisplayCols(searchQuery, maxQ)
+      stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & qClip & CReset & "`: " & status)
     inc extraBelow
   elif menuItems.len > 0:
-    let mLines = formatCompletionMenu(menuItems, menuIdx, 1)
+    let mLines = formatCompletionMenu(menuItems, menuIdx, inputRows)
     for ml in mLines:
       stdout.write("\r\n\x1b[2K" & ml)
       inc extraBelow
 
-  if prevMenuLines > extraBelow:
-    let diff = prevMenuLines - extraBelow
+  let totalDrawnRows = inputRows + extraBelow
+  if lastLineEditorTotalRows > totalDrawnRows:
+    let diff = lastLineEditorTotalRows - totalDrawnRows
     for _ in 1 .. diff:
       stdout.write("\r\n\x1b[2K")
     stdout.write("\x1b[" & $diff & "A")
 
-  if extraBelow > 0:
-    stdout.write("\x1b[" & $extraBelow & "A")
-
-  prevMenuLines = extraBelow
-  let targetCol = displayCols(promptVis) + displayCols(buf, cursor)
+  let (targetRow, targetCol) = wrappedCursorPos(promptCols, buf, cursor, termCols)
+  let bottomRow = totalDrawnRows - 1
+  let upCount = bottomRow - targetRow
+  if upCount > 0:
+    stdout.write("\x1b[" & $upCount & "A")
   stdout.write("\r")
   if targetCol > 0:
     stdout.write("\x1b[" & $targetCol & "C")
   stdout.flushFile()
 
+  prevMenuLines = extraBelow
+  lastLineEditorCursorRow = targetRow
+  lastLineEditorTotalRows = totalDrawnRows
+
 proc clearMenuBelow(prevMenuLines: var int) =
-  if prevMenuLines <= 0: return
-  for _ in 1 .. prevMenuLines:
-    stdout.write("\r\n\x1b[2K")
-  stdout.write("\x1b[" & $prevMenuLines & "A\r")
+  if lastLineEditorCursorRow > 0:
+    stdout.write("\x1b[" & $lastLineEditorCursorRow & "A")
+  stdout.write("\r\x1b[J")
   prevMenuLines = 0
+  lastLineEditorCursorRow = 0
+  lastLineEditorTotalRows = 1
+
 proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
                          initialIndent: string, tc: TypeChecker,
                          outLine: var string): ReadOutcome =
@@ -184,6 +216,8 @@ proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
   var histIdx = ed.history.len
   var savedCurrent = ""
   var prevMenuLines = 0
+  lastLineEditorCursorRow = 0
+  lastLineEditorTotalRows = 1
 
   var menuItems: seq[string] = @[]
   var menuIdx = -1
@@ -281,7 +315,7 @@ proc readInteractiveLine(ed: LineEditor, promptVis, promptStyled: string,
 
     of kkCtrlC:
       clearMenuBelow(prevMenuLines)
-      stdout.write("^C\r\n")
+      stdout.write(promptStyled & highlightNashLine(buf, tc) & "^C\r\n")
       stdout.flushFile()
       outLine = ""
       return roInterrupt

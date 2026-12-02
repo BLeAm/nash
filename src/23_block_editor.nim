@@ -4,27 +4,56 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                        ghost: string, searchMode: bool, searchQuery, searchMatch: string,
                        tc: TypeChecker, prevDrawnRows: var int, prevCursorRow: var int,
                        menuItems: seq[string] = @[], menuIdx = -1) =
+  let termCols = termColsCount()
   if prevCursorRow > 0:
     stdout.write("\x1b[" & $prevCursorRow & "A")
-  stdout.write("\r")
+  stdout.write("\r\x1b[J")
+
+  var physTotalRows = 0
+  var targetPhysRow = 0
+  var targetPhysCol = 0
 
   for r in 0 ..< lines.len:
+    let pVis = if r == 0: pVisFirst else: pVisCont
     let pStyled = if r == 0: pStyledFirst else: pStyledCont
+    let pCols = displayCols(pVis)
     stdout.write("\x1b[2K" & pStyled & highlightNashLine(lines[r], tc))
+
+    let (eolRow, eolCol) = wrappedCursorPos(pCols, lines[r], lines[r].len, termCols)
+    if eolCol == 0 and eolRow > 0 and (pCols + displayCols(lines[r])) > 0:
+      stdout.write(" \r\x1b[2K")
+
+    if r == curRow:
+      let (cRowOff, cCol) = wrappedCursorPos(pCols, lines[r], curCol, termCols)
+      targetPhysRow = physTotalRows + cRowOff
+      targetPhysCol = cCol
+
     if r == lines.len - 1 and curRow == lines.len - 1 and curCol == lines[r].len and
        ghost.len > 0 and not searchMode and menuItems.len == 0:
-      stdout.write(CFgGray & ghost & CReset)
+      let availGhostCols = max(0, termCols - 1 - eolCol)
+      let clippedGhost = clipToDisplayCols(ghost, availGhostCols)
+      if clippedGhost.len > 0:
+        stdout.write(CFgGray & clippedGhost & CReset)
+
+    physTotalRows += eolRow + 1
     if r < lines.len - 1:
       stdout.write("\r\n")
 
-  var extraRows = lines.len
+  var extraRows = physTotalRows
   if searchMode:
     stdout.write("\r\n\x1b[2K")
     let status = if searchMatch.len > 0: CGreen & "found" & CReset else: CRed & "no match" & CReset
-    stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
+    let prefixRaw = "(reverse-i-search) `" & searchQuery & "`: "
+    let statusRaw = if searchMatch.len > 0: "found" else: "no match"
+    if displayCols(prefixRaw) + displayCols(statusRaw) <= max(1, termCols - 1):
+      stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & searchQuery & CReset & "`: " & status)
+    else:
+      let maxQ = max(0, termCols - 1 - 24 - displayCols(statusRaw))
+      let qClip = clipToDisplayCols(searchQuery, maxQ)
+      stdout.write(CBold & CMagenta & "(reverse-i-search)" & CReset & " `" & CYellow & qClip & CReset & "`: " & status)
     inc extraRows
   elif menuItems.len > 0:
-    let mLines = formatCompletionMenu(menuItems, menuIdx, lines.len)
+    let mLines = formatCompletionMenu(menuItems, menuIdx, physTotalRows)
     for ml in mLines:
       stdout.write("\r\n\x1b[2K" & ml)
       inc extraRows
@@ -36,19 +65,17 @@ proc redrawBlockEditor(pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
     stdout.write("\x1b[" & $diff & "A")
 
   let bottomRow = extraRows - 1
-  let upCount = bottomRow - curRow
+  let upCount = bottomRow - targetPhysRow
   if upCount > 0:
     stdout.write("\x1b[" & $upCount & "A")
   stdout.write("\r")
 
-  let pVis = if curRow == 0: pVisFirst else: pVisCont
-  let targetCol = displayCols(pVis) + displayCols(lines[curRow], curCol)
-  if targetCol > 0:
-    stdout.write("\x1b[" & $targetCol & "C")
+  if targetPhysCol > 0:
+    stdout.write("\x1b[" & $targetPhysCol & "C")
   stdout.flushFile()
 
   prevDrawnRows = extraRows
-  prevCursorRow = curRow
+  prevCursorRow = targetPhysRow
 
 proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pStyledCont: string,
                           tc: TypeChecker, outBlock: var string): ReadOutcome =
@@ -81,10 +108,20 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
   var menuReplaceStart = 0
   var menuOrigWord = ""
 
+  template blockPhysicalRows(): int =
+    let tcCols = termColsCount()
+    var total = 0
+    for i in 0 ..< blkLines.len:
+      let pv = if i == 0: pVisFirst else: pVisCont
+      let (er, _) = wrappedCursorPos(displayCols(pv), blkLines[i], blkLines[i].len, tcCols)
+      total += er + 1
+    total
+
   template finishBlockExit(marker: string) =
-    let downToLast = blkLines.len - 1 - curRow
+    let physRows = blockPhysicalRows()
+    let downToLast = physRows - 1 - prevCursorRow
     if downToLast > 0: stdout.write("\x1b[" & $downToLast & "B")
-    let extraBelow = prevDrawnRows - blkLines.len
+    let extraBelow = prevDrawnRows - physRows
     if extraBelow > 0:
       for _ in 1 .. extraBelow:
         stdout.write("\r\n\x1b[2K")
@@ -255,8 +292,9 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
         return roSubmit
 
       if blkLines.len > 1 and curRow == blkLines.len - 1 and curLine.strip().len == 0 and depth <= 0 and not inTriple:
-        stdout.write("\x1b[2K")
-        let extraBelow = prevDrawnRows - blkLines.len
+        let physRows = blockPhysicalRows()
+        stdout.write("\r\x1b[J")
+        let extraBelow = prevDrawnRows - physRows
         if extraBelow > 0:
           for _ in 1 .. extraBelow:
             stdout.write("\r\n\x1b[2K")
