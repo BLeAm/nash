@@ -2,7 +2,7 @@
 # 8. Runner, IPython-Style Interactive REPL & Command Line Interface
 # ==============================================================================
 const
-  NashVersion = "2.3"
+  NashVersion = "0.2.3"
   CReset    = "\x1b[0m"
   CBold     = "\x1b[1m"
   CDim      = "\x1b[2m"
