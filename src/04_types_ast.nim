@@ -48,6 +48,7 @@ type
     of tkEnum:
       enumName: string
       enumMembers: seq[string]
+      enumValues: seq[int]        # explicit ordinals (`a = 3`); empty = the ordinal of a member is its index
     of tkObject:
       objName: string
       discName: string
@@ -86,6 +87,7 @@ type
       tnTupFields: seq[tuple[name: string, typ: TypeNode]]
     of tnEnum:
       tnEnumMembers: seq[string]
+      tnEnumValues: seq[int]      # one per member when any member has `= <int>`, else empty
     of tnObject:
       tnCommonFields: seq[tuple[name: string, typ: TypeNode]]
       tnDiscName: string

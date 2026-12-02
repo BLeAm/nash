@@ -3,6 +3,17 @@
 # ==============================================================================
 func hash(v: Val): Hash
 
+# CONTRACT(05->13): Val.vEnumOrd is the member INDEX; the Nim-visible ordinal (`ord`, `int`, JSON integers) is
+# enumOrdinal(type, index), which differs from the index only for enums declared with explicit values.
+func enumOrdinal(t: NType, idx: int): int =
+  if t.enumValues.len == 0: idx else: t.enumValues[idx]
+
+func enumIndexOfOrdinal(t: NType, o: int): int =
+  if t.enumValues.len == 0:
+    (if o >= 0 and o < t.enumMembers.len: o else: -1)
+  else:
+    t.enumValues.find(o)
+
 func `==`(a, b: Val): bool =
   if a.kind != b.kind: return false
   case a.kind
@@ -566,8 +577,8 @@ proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
       if idx < 0: rfail("Invalid enum value '" & jn.getStr() & "' for " & t.enumName, line)
       return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
     elif jn.kind == JInt:
-      let idx = int(jn.getBiggestInt())
-      if idx < 0 or idx >= t.enumMembers.len: rfail("Enum ordinal out of range for " & t.enumName, line)
+      let idx = t.enumIndexOfOrdinal(int(jn.getBiggestInt()))
+      if idx < 0: rfail("Enum ordinal out of range for " & t.enumName, line)
       return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
     rfail("JSON expected string or int for enum " & t.enumName, line)
   of tkSeq:
@@ -1023,8 +1034,8 @@ proc fjpParseTypedVal(p: var FastJsonParser, t: NType, depth = 0): Val =
       let saved = p.pos
       let (isFlt, iv, _) = p.fjpParseNumberToken()
       if not isFlt:
-        let idx = int(iv)
-        if idx < 0 or idx >= t.enumMembers.len:
+        let idx = t.enumIndexOfOrdinal(int(iv))
+        if idx < 0:
           rfail("Enum ordinal out of range for " & t.enumName, p.line)
         return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
       p.pos = saved

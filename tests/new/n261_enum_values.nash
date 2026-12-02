@@ -1,0 +1,19 @@
+type
+  TEN = enum
+    tnCat = 3
+    tnDog = 4
+    tnFox
+    tnEel = 10
+
+echo tnCat
+echo ord(tnCat)
+echo ord(tnDog)
+echo ord(tnFox)
+echo ord(tnEel)
+let lt = tnCat < tnDog
+echo lt
+type Plain = enum pa, pb, pc
+echo ord(pc)
+type Inline = enum ia = 5, ib, ic = 9
+echo ord(ib)
+echo ord(ic)

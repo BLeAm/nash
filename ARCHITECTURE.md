@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 42** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 43** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -40,6 +40,7 @@ rev 39 = HTML round 5: polish: the complete HTML 4 named-entity table (binary se
 rev 40 = docs only: round `html-5-polish` confirmed green by the maintainer (184 tests, check_sync in sync: 242 builtins typed, 248 documented rows);
 rev 41 = bug fix: `discard expr` now evaluates `expr` (new AST field `Stmt.discardExpr`; 04, 07, 11, 15), test n260;
 rev 42 = docs only: ... confirmed green (185 tests, check_sync in sync: 242 builtins typed, 248 documented rows)
+rev 43 = enum members with explicit integer values (`tnCat = 3`): `TypeNode.tnEnumValues`, `NType.enumValues`, `enumOrdinal` / `enumIndexOfOrdinal` (05), `ord` / `int` / JSON integers use the value (04, 05, 07, 11, 13), tests n261-n262 (187 tests green);
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -288,6 +289,9 @@ exhaustive `case` / `try`, see `tailMismatch` in 10) of any other non-void type 
 ("Return type mismatch"); a void last expression is allowed when `result` was assigned earlier. A converter is
 added to `tc.convs` only after its body has been checked (section 10, item 10). `skTypeDecl` handles enum /
 object (with `object of Parent`, inherited fields flattened) / aliases; generic types are stored as templates.
+Enum members may carry explicit integer values (`tnCat = 3`; later members continue from the previous value, values
+must ascend, checked in the parser): `TypeNode.tnEnumValues` -> `NType.enumValues` (empty = ordinal is the index).
+`Val.vEnumOrd` always stays the member *index*; only `ord`, `int` and JSON integers use `enumOrdinal` / `enumIndexOfOrdinal` (05).
 
 ---
 

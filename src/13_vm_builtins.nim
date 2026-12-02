@@ -593,7 +593,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "ord":
       let v = av(0)
       let n = case v.kind
-        of vkEnum: v.vEnumOrd
+        of vkEnum: v.vEnumType.enumOrdinal(v.vEnumOrd)
         of vkInt: v.vInt
         of vkBool: ord(v.vBool)
         of vkStr:
@@ -644,6 +644,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of vkInt: return (true, v)
       of vkFloat: return (true, Val(kind: vkInt, vInt: int(v.vFloat)))
       of vkBool: return (true, Val(kind: vkInt, vInt: ord(v.vBool)))
+      of vkEnum: return (true, Val(kind: vkInt, vInt: v.vEnumType.enumOrdinal(v.vEnumOrd)))
       of vkStr:
         try: return (true, Val(kind: vkInt, vInt: parseInt(v.vStr.strip())))
         except ValueError: rfail("Cannot parse int from '" & v.vStr & "'", line, "ValueError")

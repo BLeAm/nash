@@ -573,6 +573,26 @@ proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
 
 var lastTypeGenerics: seq[string]      # generic parameter names of the type declaration being parsed
 
+# NOTE(design): `vEnumOrd` stays the member index everywhere; explicit values only change what `ord` / `int` /
+# JSON integers report (enumOrdinal in 05). Values are computed here as in Nim: previous + 1, ascending.
+proc parseEnumMember(p: var Parser, members: var seq[string], values: var seq[int], explicit: var bool) =
+  let ln = p.cur.line
+  let name = p.expect(tokIdent, "Expected enum member").lexeme
+  var v = if values.len == 0: 0 else: values[^1] + 1
+  if p.cur.kind == tokAssign:
+    discard p.advance()
+    var neg = false
+    if p.cur.kind == tokOp and p.cur.lexeme == "-":
+      discard p.advance()
+      neg = true
+    v = parseInt(p.expect(tokInt, "Expected an integer value after '=' for enum member '" & name & "'").lexeme)
+    if neg: v = -v
+    if values.len > 0 and v <= values[^1]:
+      cfail("ParseError", "Enum values must be in ascending order ('" & name & "' = " & $v & ")", ln, p.file)
+    explicit = true
+  members.add(name)
+  values.add(v)
+
 proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   let ln = p.cur.line
   let name = p.expect(tokIdent, "Expected type name").lexeme
@@ -590,21 +610,24 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
     refDecl = true
   if p.match(tokEnum):
     var members: seq[string]
+    var values: seq[int]
+    var explicit = false
     if p.match(tokNewline):
       discard p.expect(tokIndent)
       while p.cur.kind notin {tokDedent, tokEof}:
         if p.match(tokNewline): continue
-        members.add(p.expect(tokIdent, "Expected enum member").lexeme)
+        p.parseEnumMember(members, values, explicit)
         discard p.match(tokComma)
       discard p.expect(tokDedent)
     else:
-      members.add(p.expect(tokIdent, "Expected enum member").lexeme)
+      p.parseEnumMember(members, values, explicit)
       while p.match(tokComma):
         if p.cur.kind == tokNewline: break
-        members.add(p.expect(tokIdent).lexeme)
+        p.parseEnumMember(members, values, explicit)
       discard p.match(tokNewline)
     return Stmt(line: ln, kind: skTypeDecl, tdName: name,
-                tdBody: TypeNode(line: ln, kind: tnEnum, tnEnumMembers: members))
+                tdBody: TypeNode(line: ln, kind: tnEnum, tnEnumMembers: members,
+                                 tnEnumValues: (if explicit: values else: @[])))
 
   if p.match(tokObject):
     var parentName = ""
