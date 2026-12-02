@@ -1,0 +1,32 @@
+# parents with more than 16 kids use the per-query sibling index: results must equal the plain scan, and a DOM change between queries must be seen
+var h = "<ul>"
+for i in 1..40:
+  if i mod 5 == 0:
+    h &= "<b>b" & $i & "</b>"
+  else:
+    h &= "<li>" & $i & "</li>"
+h &= "</ul>"
+let doc = parseHtml(h)
+var ul = doc.selectFirst("ul")
+echo ul.select("li:nth-child(7)").texts.join(",")
+echo ul.select("li:nth-last-child(1)").len
+echo ul.select("b:nth-last-child(1)").texts.join(",")
+echo ul.select("li:nth-of-type(10)").texts.join(",")
+echo ul.select("li:nth-last-of-type(1)").texts.join(",")
+echo ul.select("li:nth-child(odd)").len
+echo ul.select("li + b").len
+echo ul.select("b ~ li").len
+echo ul.select("li:first-child").texts.join(",")
+echo ul.select("b:last-of-type").texts.join(",")
+ul.prepend(newElement("li"))
+echo ul.select("li:nth-child(1)").len
+echo ul.select("li:nth-child(8)").texts.join(",")
+var big = "<ul>"
+for i in 1..3000:
+  big &= "<li>" & $i & "</li>"
+big &= "</ul>"
+let bd = parseHtml(big)
+echo bd.select("li:nth-child(1500)").texts.join(",")
+echo bd.select("li:nth-last-child(1)").texts.join(",")
+echo bd.select("li:nth-child(3n)").len
+echo bd.select("li + li").len

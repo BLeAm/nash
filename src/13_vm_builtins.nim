@@ -26,6 +26,48 @@ proc htmlNodesOf(v: Val): seq[HtmlNode] =
     for x in v.vSeq.data:
       if x.kind == vkHtml: result.add(x.vHtml)
 
+# `htmlToJson`: a node as JsonNode: {"type": "element", "tag", "attrs": {name: value}, "children": [...]}, {"type": "text" | "comment" | "doctype", "text"},
+# {"type": "document", "children": [...]}. Recurses on tree depth like `htmlWrite`.
+proc htmlJsonOf(n: HtmlNode): JsonNode =
+  result = newJObject()
+  result["type"] = newJString(htmlKindName(n))
+  case n.kind
+  of hkText, hkComment, hkDoctype:
+    result["text"] = newJString(n.text)
+  of hkElement, hkDocument:
+    if n.kind == hkElement:
+      result["tag"] = newJString(n.tag)
+      let attrObj = newJObject()
+      for a in n.attrs: attrObj[a.name] = newJString(a.value)
+      result["attrs"] = attrObj
+    let kidArr = newJArray()
+    for k in n.kids: kidArr.add(htmlJsonOf(k))
+    result["children"] = kidArr
+
+var htmlFetchCount = 0
+
+# `loadHtml("http://...")`: the page is fetched by `curl` into a temporary file, so curl's own messages (it is silent except for errors) never mix
+# with the page and the body is binary safe.
+# NOTE(design): Nash has no HTTP client. Only http and https are accepted, also for redirects (`--proto`), the URL comes after `--` so it can never be an
+# option, and the size is capped at 50 MB.
+proc htmlFetchUrl(url: string, timeout: int, line: int): string =
+  if timeout < 1 or timeout > 3600:
+    rfail("loadHtml: timeout must be between 1 and 3600 seconds, got " & $timeout, line, "ValueError")
+  if findExe("curl").len == 0:
+    rfail("loadHtml: curl was not found on PATH (it is needed to load a URL)", line, "IOError")
+  inc htmlFetchCount
+  let tmpPath = getTempDir() / ("nash_html_" & $getCurrentProcessId() & "_" & $htmlFetchCount & ".tmp")
+  let cmd = "curl -sS -f -L --max-redirs 10 --max-filesize 52428800 --proto '=http,https' --proto-redir '=http,https' --max-time " & $timeout &
+            " -A 'Mozilla/5.0 (compatible; nash)' -o " & quoteShell(tmpPath) & " -- " & quoteShell(url)
+  let (curlOut, curlCode) = runShellBoth(cmd)
+  if curlCode != 0:
+    if fileExists(tmpPath): removeFile(tmpPath)
+    rfail("loadHtml: curl failed (exit " & $curlCode & "): " & curlOut.strip(), line, "IOError")
+  try:
+    result = readFile(tmpPath)
+  finally:
+    if fileExists(tmpPath): removeFile(tmpPath)
+
 # ---- unicode helpers (std/unicode is imported qualified: `from std/unicode import nil`) ----
 # A Nash `Rune` is a string that holds exactly ONE code point (there is no char type).
 proc runesAsVals(s: string): seq[Val] =
@@ -154,7 +196,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "parseHtml":
       return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(av(0).vStr)))
     of "loadHtml":
-      return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(readFile(av(0).vStr))))
+      let loadSrc = av(0).vStr
+      let loadTimeout = (if args.len == 2: av(1).vInt else: 30)
+      if loadSrc.startsWith("http://") or loadSrc.startsWith("https://"):
+        return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(htmlFetchUrl(loadSrc, loadTimeout, line))))
+      return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(readFile(loadSrc))))
     of "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
        "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText":
       let hv = av(0)
@@ -302,6 +348,30 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let prettyStep = (if args.len == 2: av(1).vInt else: 2)
       if prettyStep < 0: rfail("prettyHtml: indent must not be negative, got " & $prettyStep, line, "ValueError")
       return (true, Val(kind: vkStr, vStr: htmlPretty(prettyRecv.vHtml, prettyStep)))
+    of "fromHtmlTable":
+      let tblRecv = av(0)
+      if tblRecv.kind != vkHtml: return (false, Val(kind: vkVoid))
+      let tblSpans = (if args.len == 2: av(1).vBool else: true)
+      let tblNode = tblRecv.vHtml
+      if tblNode.kind != hkElement or tblNode.tag != "table":
+        rfail("fromHtmlTable: expected a <table> element, got " & htmlSummary(tblNode), line, "ValueError")
+      var tblRows: seq[Val]
+      try:
+        for row in htmlTableRows(tblNode, tblSpans):
+          var cellVals: seq[Val]
+          for c in row: cellVals.add(Val(kind: vkStr, vStr: c))
+          tblRows.add(Val(kind: vkSeq, vSeq: SeqRef(data: cellVals)))
+      except HtmlError as he:
+        rfail(he.msg, line, "ValueError")
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tblRows)))
+    of "htmlToJson":
+      let jsonRecv = av(0)
+      if jsonRecv.kind == vkHtml:
+        return (true, Val(kind: vkJson, vJson: htmlJsonOf(jsonRecv.vHtml)))
+      if jsonRecv.kind != vkSeq: return (false, Val(kind: vkVoid))
+      let jsonList = newJArray()
+      for x in htmlNodesOf(jsonRecv): jsonList.add(htmlJsonOf(x))
+      return (true, Val(kind: vkJson, vJson: jsonList))
     # ---- Reference types ----
     of "isNil":
       return (true, Val(kind: vkBool, vBool: av(0).kind == vkVoid))

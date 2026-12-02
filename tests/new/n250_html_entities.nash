@@ -1,0 +1,8 @@
+# the complete HTML 4 entity table (sorted, binary search); unknown names and names without `;` stay as written
+let d = parseHtml("<p>&Aacute;&eacute; &alpha;&beta; &frac12; &hearts; &copy; &apos;x&apos; &bogus; &amp;lt;</p>")
+echo d.selectFirst("p").text
+echo parseHtml("&AElig;&Zeta;&zwnj;").text.len
+let ta = parseHtml("&Alpha;").text
+let tb = parseHtml("&alpha;").text
+echo(ta == tb)
+echo parseHtml("a &amp b").text

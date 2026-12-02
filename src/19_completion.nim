@@ -24,11 +24,11 @@ const
                  "select", "selectFirst", "matches", "closest",
                  "siblings", "parents", "nextAll", "prevAll", "descendants", "rootNode", "indexInParent",
                  "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove",
-                 "append", "prepend", "before", "after", "replaceWith", "cloneNode", "prettyHtml"]
+                 "append", "prepend", "before", "after", "replaceWith", "cloneNode", "prettyHtml", "fromHtmlTable", "htmlToJson"]
   # offered after a `seq[HtmlNode]` receiver, in addition to SeqMethods
   HtmlSeqMethods = ["select", "selectFirst", "texts", "attrValues", "filterSel", "notSel",
                     "siblings", "parents", "nextAll", "prevAll", "descendants",
-                    "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove"]
+                    "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove", "htmlToJson"]
 
 proc methodsForType(t: NType): seq[string] =
   if t.isNil: return @[]

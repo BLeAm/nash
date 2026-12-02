@@ -23,17 +23,59 @@ const
   htmlVoidTags = ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
                   "source", "track", "wbr"]
   htmlRawTags = ["script", "style", "textarea", "title"]
-  htmlEntityNames = ["amp", "lt", "gt", "quot", "apos", "nbsp", "copy", "reg", "trade", "hellip",
-                     "mdash", "ndash", "lsquo", "rsquo", "ldquo", "rdquo", "laquo", "raquo", "bull", "middot",
-                     "times", "divide", "euro", "pound", "yen", "cent", "sect", "deg", "plusmn", "para",
-                     "larr", "rarr", "uarr", "darr", "hearts"]
-  htmlEntityCodes = [38, 60, 62, 34, 39, 160, 169, 174, 8482, 8230,
-                     8212, 8211, 8216, 8217, 8220, 8221, 171, 187, 8226, 183,
-                     215, 247, 8364, 163, 165, 162, 167, 176, 177, 182,
-                     8592, 8594, 8593, 8595, 9829]
+  # HTML 4 named entities plus `apos`, sorted by name in byte order (the lookup is a binary search; the `static` block checks the order)
+  htmlEntityNames = [
+    "AElig", "Aacute", "Acirc", "Agrave", "Alpha", "Aring", "Atilde", "Auml", "Beta",
+    "Ccedil", "Chi", "Dagger", "Delta", "ETH", "Eacute", "Ecirc", "Egrave", "Epsilon",
+    "Eta", "Euml", "Gamma", "Iacute", "Icirc", "Igrave", "Iota", "Iuml", "Kappa",
+    "Lambda", "Mu", "Ntilde", "Nu", "OElig", "Oacute", "Ocirc", "Ograve", "Omega",
+    "Omicron", "Oslash", "Otilde", "Ouml", "Phi", "Pi", "Prime", "Psi", "Rho",
+    "Scaron", "Sigma", "THORN", "Tau", "Theta", "Uacute", "Ucirc", "Ugrave", "Upsilon",
+    "Uuml", "Xi", "Yacute", "Yuml", "Zeta", "aacute", "acirc", "acute", "aelig",
+    "agrave", "alefsym", "alpha", "amp", "and", "ang", "apos", "aring", "asymp",
+    "atilde", "auml", "bdquo", "beta", "brvbar", "bull", "cap", "ccedil", "cedil",
+    "cent", "chi", "circ", "clubs", "cong", "copy", "crarr", "cup", "curren", "dArr",
+    "dagger", "darr", "deg", "delta", "diams", "divide", "eacute", "ecirc", "egrave",
+    "empty", "emsp", "ensp", "epsilon", "equiv", "eta", "eth", "euml", "euro", "exist",
+    "fnof", "forall", "frac12", "frac14", "frac34", "frasl", "gamma", "ge", "gt",
+    "hArr", "harr", "hearts", "hellip", "iacute", "icirc", "iexcl", "igrave", "image",
+    "infin", "int", "iota", "iquest", "isin", "iuml", "kappa", "lArr", "lambda",
+    "lang", "laquo", "larr", "lceil", "ldquo", "le", "lfloor", "lowast", "loz", "lrm",
+    "lsaquo", "lsquo", "lt", "macr", "mdash", "micro", "middot", "minus", "mu",
+    "nabla", "nbsp", "ndash", "ne", "ni", "not", "notin", "nsub", "ntilde", "nu",
+    "oacute", "ocirc", "oelig", "ograve", "oline", "omega", "omicron", "oplus", "or",
+    "ordf", "ordm", "oslash", "otilde", "otimes", "ouml", "para", "part", "permil",
+    "perp", "phi", "pi", "piv", "plusmn", "pound", "prime", "prod", "prop", "psi",
+    "quot", "rArr", "radic", "rang", "raquo", "rarr", "rceil", "rdquo", "real", "reg",
+    "rfloor", "rho", "rlm", "rsaquo", "rsquo", "sbquo", "scaron", "sdot", "sect",
+    "shy", "sigma", "sigmaf", "sim", "spades", "sub", "sube", "sum", "sup", "sup1",
+    "sup2", "sup3", "supe", "szlig", "tau", "there4", "theta", "thetasym", "thinsp",
+    "thorn", "tilde", "times", "trade", "uArr", "uacute", "uarr", "ucirc", "ugrave",
+    "uml", "upsih", "upsilon", "uuml", "weierp", "xi", "yacute", "yen", "yuml", "zeta",
+    "zwj", "zwnj"]
+  htmlEntityCodes = [
+    198, 193, 194, 192, 913, 197, 195, 196, 914, 199, 935, 8225, 916, 208, 201, 202,
+    200, 917, 919, 203, 915, 205, 206, 204, 921, 207, 922, 923, 924, 209, 925, 338,
+    211, 212, 210, 937, 927, 216, 213, 214, 934, 928, 8243, 936, 929, 352, 931, 222,
+    932, 920, 218, 219, 217, 933, 220, 926, 221, 376, 918, 225, 226, 180, 230, 224,
+    8501, 945, 38, 8743, 8736, 39, 229, 8776, 227, 228, 8222, 946, 166, 8226, 8745,
+    231, 184, 162, 967, 710, 9827, 8773, 169, 8629, 8746, 164, 8659, 8224, 8595, 176,
+    948, 9830, 247, 233, 234, 232, 8709, 8195, 8194, 949, 8801, 951, 240, 235, 8364,
+    8707, 402, 8704, 189, 188, 190, 8260, 947, 8805, 62, 8660, 8596, 9829, 8230, 237,
+    238, 161, 236, 8465, 8734, 8747, 953, 191, 8712, 239, 954, 8656, 955, 9001, 171,
+    8592, 8968, 8220, 8804, 8970, 8727, 9674, 8206, 8249, 8216, 60, 175, 8212, 181,
+    183, 8722, 956, 8711, 160, 8211, 8800, 8715, 172, 8713, 8836, 241, 957, 243, 244,
+    339, 242, 8254, 969, 959, 8853, 8744, 170, 186, 248, 245, 8855, 246, 182, 8706,
+    8240, 8869, 966, 960, 982, 177, 163, 8242, 8719, 8733, 968, 34, 8658, 8730, 9002,
+    187, 8594, 8969, 8221, 8476, 174, 8971, 961, 8207, 8250, 8217, 8218, 353, 8901,
+    167, 173, 963, 962, 8764, 9824, 8834, 8838, 8721, 8835, 185, 178, 179, 8839, 223,
+    964, 8756, 952, 977, 8201, 254, 732, 215, 8482, 8657, 250, 8593, 251, 249, 168,
+    978, 965, 252, 8472, 958, 253, 165, 255, 950, 8205, 8204]
 
 static:
   doAssert htmlEntityNames.len == htmlEntityCodes.len
+  for i in 1 ..< htmlEntityNames.len:
+    doAssert htmlEntityNames[i - 1] < htmlEntityNames[i]
 
 proc newHtmlNode(kind: HtmlKind, tag = "", text = ""): HtmlNode =
   HtmlNode(kind: kind, tag: tag, text: text)
@@ -61,7 +103,19 @@ proc htmlAppendUtf8(buf: var string, cp: int) =
     buf.add(char(0x80 or ((cp shr 6) and 0x3F)))
     buf.add(char(0x80 or (cp and 0x3F)))
 
-# Decodes `&amp;`-style named entities (a small table), `&#65;` and `&#x41;`; anything else stays as written.
+# Code point of the named entity `nm` (case-sensitive, without `&` and `;`), or 0 when it is not in the table.
+proc htmlEntityCode(nm: string): int =
+  var lo = 0
+  var hi = htmlEntityNames.high
+  while lo <= hi:
+    let mid = (lo + hi) div 2
+    let c = cmp(htmlEntityNames[mid], nm)
+    if c == 0: return htmlEntityCodes[mid]
+    if c < 0: lo = mid + 1
+    else: hi = mid - 1
+  0
+
+# Decodes `&amp;`-style named entities (the HTML 4 table, each needs its `;`), `&#65;` and `&#x41;`; anything else stays as written.
 proc htmlDecode(s: string): string =
   if s.find('&') < 0: return s
   result = newStringOfCap(s.len)
@@ -97,13 +151,11 @@ proc htmlDecode(s: string): string =
       var k = j
       while k < s.len and k - j < 10 and (s[k] in {'a'..'z'} or s[k] in {'A'..'Z'} or s[k] in {'0'..'9'}): inc k
       if k > j and k < s.len and s[k] == ';':
-        let nm = s[j ..< k]
-        for q in 0 ..< htmlEntityNames.len:
-          if htmlEntityNames[q] == nm:
-            htmlAppendUtf8(result, htmlEntityCodes[q])
-            i = k + 1
-            consumed = true
-            break
+        let ecode = htmlEntityCode(s[j ..< k])
+        if ecode > 0:
+          htmlAppendUtf8(result, ecode)
+          i = k + 1
+          consumed = true
     if not consumed:
       result.add('&')
       inc i
@@ -358,10 +410,10 @@ proc htmlTextOf(n: HtmlNode): string =
   result = ""
   htmlCollectText(result, n)
 
+# NOTE(design): no allocation here (no lower-cased copy of `name`): the selector engine calls it for every element it tests. Stored names are lower-case.
 proc htmlAttrIdx(n: HtmlNode, name: string): int =
-  let ln = name.toLowerAscii()
   for i in 0 ..< n.attrs.len:
-    if n.attrs[i].name == ln: return i
+    if n.attrs[i].name == name or cmpIgnoreCase(n.attrs[i].name, name) == 0: return i
   -1
 
 proc htmlClasses(n: HtmlNode): seq[string] =
@@ -369,9 +421,17 @@ proc htmlClasses(n: HtmlNode): seq[string] =
   if i < 0: return @[]
   n.attrs[i].value.splitWhitespace()
 
+# NOTE(design): scans the class attribute in place (`htmlClasses` would allocate a seq for every `.class` test of a selector).
 proc htmlHasClass(n: HtmlNode, cls: string): bool =
-  for c in htmlClasses(n):
-    if c == cls: return true
+  let ci = htmlAttrIdx(n, "class")
+  if ci < 0 or cls.len == 0: return false
+  let total = n.attrs[ci].value.len
+  var p = 0
+  while p < total:
+    while p < total and n.attrs[ci].value[p] in Whitespace: inc p
+    let s = p
+    while p < total and not (n.attrs[ci].value[p] in Whitespace): inc p
+    if p - s == cls.len and n.attrs[ci].value.continuesWith(cls, s): return true
   false
 
 proc htmlElementKids(n: HtmlNode): seq[HtmlNode] =
@@ -687,3 +747,88 @@ proc htmlPretty(n: HtmlNode, step: int): string =
   var lines: seq[string]
   htmlPrettyLines(lines, n, 0, step)
   lines.join("\n")
+
+# ---- tables (round 5, section 18) ----
+# The `tr` elements that belong to table `t`, in document order: directly below it or inside thead/tbody/tfoot (or any other wrapper);
+# the rows of a nested table are not included (a row's own children are never searched).
+proc htmlTableRowNodes(t: HtmlNode, rows: var seq[HtmlNode]) =
+  for k in t.kids:
+    if k.kind != hkElement: continue
+    if k.tag == "tr": rows.add(k)
+    elif k.tag != "table": htmlTableRowNodes(k, rows)
+
+# Value of a colspan/rowspan attribute: leading digits, at least 1 (0 and garbage count as 1), at most 1000.
+proc htmlSpanOf(c: HtmlNode, name: string): int =
+  let i = htmlAttrIdx(c, name)
+  if i < 0: return 1
+  var v = 0
+  var seen = false
+  for ch in c.attrs[i].value.strip():
+    if ch >= '0' and ch <= '9' and v < 100000:
+      v = v * 10 + (ord(ch) - ord('0'))
+      seen = true
+    else:
+      break
+  if not seen or v < 1: return 1
+  min(v, 1000)
+
+# NOTE(design): reads ONE <table>: a row is a `tr`, a cell a `td`/`th` child of it, its text `text` with white space collapsed. With `spans` a cell with
+# colspan/rowspan puts its text at every grid position it covers (like pandas.read_html; a cell that lands on a position already covered by a
+# rowspan of an earlier row wins and the older one is dropped there); without it every cell element gives exactly one entry.
+# `carry` holds the cells of earlier rows that still reach into the next ones: `last` is the row that used it last.
+proc htmlTableRows(t: HtmlNode, spans: bool): seq[seq[string]] =
+  var trs: seq[HtmlNode]
+  htmlTableRowNodes(t, trs)
+  var carry: seq[tuple[col, left, last: int, text: string]]
+  var total = 0
+  for r in 0 ..< trs.len:
+    var cells: seq[HtmlNode]
+    for k in trs[r].kids:
+      if k.kind == hkElement and (k.tag == "td" or k.tag == "th"): cells.add(k)
+    var row: seq[string]
+    if not spans:
+      for c in cells: row.add(htmlCollapseWs(htmlTextOf(c)))
+      result.add(row)
+      continue
+    var ci = 0
+    while true:
+      var again = true
+      while again:
+        again = false
+        for q in 0 ..< carry.len:
+          if carry[q].left > 0 and carry[q].col == row.len:
+            row.add(carry[q].text)
+            dec carry[q].left
+            carry[q].last = r
+            again = true
+            break
+      if ci >= cells.len: break
+      let txt = htmlCollapseWs(htmlTextOf(cells[ci]))
+      let cs = htmlSpanOf(cells[ci], "colspan")
+      let rs = htmlSpanOf(cells[ci], "rowspan")
+      inc ci
+      for _ in 0 ..< cs:
+        if rs > 1: carry.add((col: row.len, left: rs - 1, last: r, text: txt))
+        row.add(txt)
+    var rest = true
+    while rest:
+      rest = false
+      var best = -1
+      for q in 0 ..< carry.len:
+        if carry[q].left > 0 and carry[q].col >= row.len and (best < 0 or carry[q].col < carry[best].col): best = q
+      if best >= 0:
+        while row.len < carry[best].col: row.add("")
+        row.add(carry[best].text)
+        dec carry[best].left
+        carry[best].last = r
+        rest = true
+    var live: seq[tuple[col, left, last: int, text: string]]
+    for q in 0 ..< carry.len:
+      var e = carry[q]
+      if e.left > 0 and e.last != r: dec e.left
+      if e.left > 0: live.add(e)
+    carry = live
+    total += row.len
+    if total > 2000000:
+      htmlFail("fromHtmlTable: the table is too large (more than 2000000 cells after expanding colspan/rowspan)")
+    result.add(row)

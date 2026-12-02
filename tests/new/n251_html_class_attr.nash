@@ -1,0 +1,11 @@
+# the non-allocating class and attribute tests behave as before
+let d = parseHtml('<div id=a class=" x  y z " DATA-X=Q><p class=xy>1</p><p class=y>2</p></div>')
+echo d.select(".y").len
+echo d.select(".xy").len
+echo d.select(".x").len
+echo d.selectFirst("div").attr("Data-X")
+let dv = d.selectFirst("div")
+echo dv.hasClass("y")
+echo dv.hasClass("")
+echo dv.hasClass("xy")
+echo d.select("[data-x=Q]").len

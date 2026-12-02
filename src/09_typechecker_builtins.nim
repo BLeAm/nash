@@ -82,8 +82,10 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
       ("flags", strSeq), ("rest", strSeq)]))
   # HTML DOM (HtmlNode, see 03b / ARCHITECTURE.md section 18)
   of "parseHtml", "loadHtml":
-    reqCount(1, 1)
+    reqCount(1, (if name == "loadHtml": 2 else: 1))
     if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires a string", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tInt):
+      cfail("TypeError", "'loadHtml' requires (path: string, timeout: int = 30)", line, tc.curFile)
     return (true, tHtml)
   of "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
      "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText":
@@ -191,6 +193,19 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     if args.len == 2 and not sameType(argT(1), tInt):
       cfail("TypeError", "'prettyHtml' requires (node: HtmlNode, indent: int = 2)", line, tc.curFile)
     return (true, tStr)
+  # HTML tables and JSON export (round 5, section 18)
+  of "fromHtmlTable":
+    if args.len == 0 or argT(0).kind != tkHtml: return (false, nil)
+    reqCount(1, 2)
+    if args.len == 2 and not sameType(argT(1), tBool):
+      cfail("TypeError", "'fromHtmlTable' requires (table: HtmlNode, expandSpans: bool = true)", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: NType(kind: tkSeq, seqElem: tStr)))
+  of "htmlToJson":
+    if args.len == 0: return (false, nil)
+    let jsonT0 = argT(0)
+    if jsonT0.kind != tkHtml and not isHtmlList(jsonT0): return (false, nil)
+    reqCount(1, 1)
+    return (true, tJson)
   # Reference types
   of "isNil":
     reqCount(1, 1)

@@ -65,7 +65,7 @@ const
     "select", "selectFirst", "matches", "closest",
     "texts", "attrValues", "filterSel", "notSel", "siblings", "parents", "nextAll", "prevAll", "descendants", "rootNode", "indexInParent",
     "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove",
-    "append", "prepend", "before", "after", "replaceWith", "newElement", "newText", "cloneNode", "parseHtmlFragment", "prettyHtml",
+    "append", "prepend", "before", "after", "replaceWith", "newElement", "newText", "cloneNode", "parseHtmlFragment", "prettyHtml", "fromHtmlTable", "htmlToJson",
     "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso"
   ]
 
@@ -168,7 +168,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "walkDirRec", sig: "walkDirRec(dir: string, yieldDirs: bool = false): seq[string]", category: "File I/O", desc: "Recursively list files below `dir` (sorted); include directories when yieldDirs is true."),
   BuiltinDoc(name: "parseArgs", sig: "parseArgs(argv: seq[string] = args(), valueOpts: seq[string] = @[]): tuple[opts: Table[string, string], flags: seq[string], rest: seq[string]]", category: "OS/Env", desc: "Parse --key=value, --flag, -abc and positional arguments. Names listed in valueOpts take the next argument as value."),
   BuiltinDoc(name: "parseHtml", sig: "parseHtml(s: string): HtmlNode", category: "HTML", desc: "Parse HTML text into a document node. Never fails: unclosed tags, stray end tags and bad attributes are tolerated."),
-  BuiltinDoc(name: "loadHtml", sig: "loadHtml(path: string): HtmlNode", category: "HTML", desc: "Read an HTML file and parse it (see parseHtml)."),
+  BuiltinDoc(name: "loadHtml", sig: "loadHtml(path: string, timeout: int = 30): HtmlNode", category: "HTML", desc: "Read an HTML file and parse it (see parseHtml). A path that starts with http:// or https:// is fetched with `curl` instead (redirects followed, at most `timeout` seconds, 50 MB, only http/https): a failed download is an IOError, a timeout outside 1..3600 a ValueError. curl must be on PATH."),
   BuiltinDoc(name: "tag", sig: "tag(n: HtmlNode): string", category: "HTML", desc: "Lower-case element name; empty string for text, comment, doctype and document nodes."),
   BuiltinDoc(name: "nodeKind", sig: "nodeKind(n: HtmlNode): string", category: "HTML", desc: "One of \"document\", \"element\", \"text\", \"comment\", \"doctype\"."),
   BuiltinDoc(name: "attr", sig: "attr(n: HtmlNode, name: string, fallback: string = \"\"): string", category: "HTML", desc: "Attribute value (name is case-insensitive); `fallback` when the attribute is missing."),
@@ -219,6 +219,8 @@ const BuiltinDocs = [
   BuiltinDoc(name: "cloneNode", sig: "cloneNode(n: HtmlNode, deep: bool = true): HtmlNode", category: "HTML", desc: "A detached copy of `n` (no parent): with `deep` (default) the whole subtree is copied, otherwise only the node and its attributes."),
   BuiltinDoc(name: "parseHtmlFragment", sig: "parseHtmlFragment(html: string): seq[HtmlNode]", category: "HTML", desc: "Parse `html` like parseHtml and return its top-level nodes, DETACHED (parent nil), ready for append, prepend, before, after and replaceWith."),
   BuiltinDoc(name: "prettyHtml", sig: "prettyHtml(n: HtmlNode, indent: int = 2): string", category: "HTML", desc: "Indented HTML for reading: one node per line, children indented by `indent` spaces (negative: ValueError). White-space-only text is dropped, other text trimmed and collapsed; void elements, script, style, textarea, title and pre are written unchanged. It may render differently from the input."),
+  BuiltinDoc(name: "fromHtmlTable", sig: "fromHtmlTable(n: HtmlNode, expandSpans: bool = true): seq[seq[string]]", category: "HTML", desc: "Read a <table> element as rows of cell texts (text of each td/th, white space collapsed): the rows are its tr elements (also inside thead/tbody/tfoot; a nested table is part of its cell, not of the rows), header cells are ordinary cells of the first row. With expandSpans (default) a cell with colspan/rowspan fills every position it covers, like pandas.read_html; with false every cell gives exactly one entry. Any other node is a ValueError."),
+  BuiltinDoc(name: "htmlToJson", sig: "htmlToJson(n: HtmlNode | seq[HtmlNode]): JsonNode", category: "HTML", desc: "The tree below `n` as JSON: an element is {\"type\": \"element\", \"tag\", \"attrs\": {name: value}, \"children\": [...]}, text, comment and doctype nodes are {\"type\", \"text\"}, a document is {\"type\": \"document\", \"children\"}. A list gives a JSON array."),
   BuiltinDoc(name: "isNil", sig: "isNil(r: ref T): bool", category: "Ref", desc: "True when a `ref` value is nil."),
   BuiltinDoc(name: "newRef", sig: "newRef(x: T): ref T", category: "Ref", desc: "Wrap a seq, Table, tuple or object in a shared `ref` instance (reference semantics)."),
   BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to."),

@@ -1,0 +1,17 @@
+# htmlToJson
+let d = parseHtml('<!--c--><p id=a class="x y">Hi <b>there</b></p>')
+let j = d.htmlToJson
+echo j["type"].getStr
+echo j["children"].len
+echo j["children"][0]["type"].getStr
+let p = j["children"][1]
+echo p["tag"].getStr
+echo p["attrs"]["id"].getStr
+echo p["attrs"]["class"].getStr
+echo p["children"].len
+echo p["children"][0]["type"].getStr
+echo p["children"][0]["text"].getStr & "|"
+echo p["children"][1]["tag"].getStr
+echo p["children"][1]["children"][0]["text"].getStr
+echo d.select("b").htmlToJson.len
+echo d.select("b").htmlToJson[0]["attrs"].len

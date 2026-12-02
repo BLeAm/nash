@@ -437,9 +437,65 @@ proc cssCompile(sel: string): CssSel =
   cssCache[sel] = result
 
 # ---- matcher ----
+# ---- per-query sibling index (round 5) ----
+# NOTE(design): `:nth-*`, `:first-child`, `+` and `~` find an element's place by scanning its siblings, which is quadratic over a parent with many
+# children. While a query runs (`cssQueryBegin` / `cssQueryEnd`) the places of the kids of a parent with more than `cssPosMinKids` kids are computed
+# once and kept. INVARIANT: the cache exists only while a query runs (the DOM cannot change then) and is emptied when the outermost query ends.
+const cssPosMinKids = 16
+
+type
+  CssPosObj = object
+    idx: Table[int, int]                    # address of a kid -> its index in parent.kids
+    pos, posEnd, tpos, tposEnd: seq[int]    # by kid index: 1-based place among the element kids (tpos: among those of the same tag), 0 for other kids
+  CssPosInfo = ref CssPosObj
+
+var cssPosDepth = 0
+var cssPosCache = initTable[int, CssPosInfo]()
+
+proc cssNodeId(n: HtmlNode): int {.inline.} = cast[int](n)
+
+proc cssQueryBegin() =
+  inc cssPosDepth
+
+proc cssQueryEnd() =
+  dec cssPosDepth
+  if cssPosDepth <= 0:
+    cssPosDepth = 0
+    cssPosCache.clear()
+
+proc cssPosOf(par: HtmlNode): CssPosInfo =
+  let key = cssNodeId(par)
+  if cssPosCache.hasKey(key): return cssPosCache[key]
+  let n = par.kids.len
+  result = CssPosInfo(idx: initTable[int, int](), pos: newSeq[int](n), posEnd: newSeq[int](n), tpos: newSeq[int](n), tposEnd: newSeq[int](n))
+  var cnt = 0
+  var seen = initTable[string, int]()
+  for i in 0 ..< n:
+    result.idx[cssNodeId(par.kids[i])] = i
+    if par.kids[i].kind == hkElement:
+      inc cnt
+      result.pos[i] = cnt
+      let t = seen.getOrDefault(par.kids[i].tag, 0) + 1
+      seen[par.kids[i].tag] = t
+      result.tpos[i] = t
+  cnt = 0
+  seen = initTable[string, int]()
+  var j = n - 1
+  while j >= 0:
+    if par.kids[j].kind == hkElement:
+      inc cnt
+      result.posEnd[j] = cnt
+      let t = seen.getOrDefault(par.kids[j].tag, 0) + 1
+      seen[par.kids[j].tag] = t
+      result.tposEnd[j] = t
+    dec j
+  cssPosCache[key] = result
+
 # Index of `n` in the kids of its parent, -1 for a detached node.
 proc cssIndexIn(n: HtmlNode): int =
   if n.parent.isNil: return -1
+  if cssPosDepth > 0 and n.parent.kids.len > cssPosMinKids:
+    return cssPosOf(n.parent).idx.getOrDefault(cssNodeId(n), -1)
   for i in 0 ..< n.parent.kids.len:
     if n.parent.kids[i] == n: return i
   -1
@@ -457,6 +513,12 @@ proc cssPrevElem(el: HtmlNode): HtmlNode =
 proc cssPosition(el: HtmlNode, ofType, fromEnd: bool): int =
   if el.parent.isNil: return 1
   let par = el.parent
+  if cssPosDepth > 0 and par.kids.len > cssPosMinKids:
+    let info = cssPosOf(par)
+    let at = info.idx.getOrDefault(cssNodeId(el), -1)
+    if at >= 0:
+      if ofType: return (if fromEnd: info.tposEnd[at] else: info.tpos[at])
+      return (if fromEnd: info.posEnd[at] else: info.pos[at])
   var pos = 0
   if not fromEnd:
     for i in 0 ..< par.kids.len:
@@ -653,7 +715,7 @@ proc cssApplyTail(tail: seq[CssPseudo], xs: seq[HtmlNode]): seq[HtmlNode] =
     result = next
 
 # The members of `cands` (elements only, their order kept, no repeats) that `sel` selects.
-proc cssPickFrom(cands: seq[HtmlNode], sel: CssSel): seq[HtmlNode] =
+proc cssPickFromRaw(cands: seq[HtmlNode], sel: CssSel): seq[HtmlNode] =
   var chosen = initTable[int, bool]()
   for gi in 0 ..< sel.groups.len:
     let g = sel.groups[gi]
@@ -668,6 +730,13 @@ proc cssPickFrom(cands: seq[HtmlNode], sel: CssSel): seq[HtmlNode] =
     if chosen.getOrDefault(cssKey(x), false):
       result.add(x)
       chosen[cssKey(x)] = false
+
+proc cssPickFrom(cands: seq[HtmlNode], sel: CssSel): seq[HtmlNode] =
+  cssQueryBegin()
+  try:
+    result = cssPickFromRaw(cands, sel)
+  finally:
+    cssQueryEnd()
 
 # filterSel (`keepMatches`) / notSel: the nodes of `xs`, in list order, that `sel` selects / does not select. Only elements can match, so
 # notSel keeps the other nodes.
@@ -685,7 +754,7 @@ proc cssFilterNodes(xs: seq[HtmlNode], sel: CssSel, keepMatches: bool): seq[Html
 
 # ---- queries ----
 # The descendants of `root` (not `root` itself) that match, in document order; only the first one when `firstOnly`.
-proc cssSelectAll(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
+proc cssSelectAllRaw(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
   if sel.hasPos:
     var cands: seq[HtmlNode]
     var pst: seq[HtmlNode]
@@ -718,6 +787,13 @@ proc cssSelectAll(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
       while q >= 0:
         stack.add(x.kids[q])
         dec q
+
+proc cssSelectAll(root: HtmlNode, sel: CssSel, firstOnly: bool): seq[HtmlNode] =
+  cssQueryBegin()
+  try:
+    result = cssSelectAllRaw(root, sel, firstOnly)
+  finally:
+    cssQueryEnd()
 
 # NOTE(design): with a positional pseudo the "list" is the node alone: `:first`, `:last`, `:eq(0)` and `:even` hold, the others do not.
 proc cssMatches(el: HtmlNode, sel: CssSel): bool =

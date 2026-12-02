@@ -1,0 +1,25 @@
+let
+  nashPath = "/repos/nsh"
+
+proc runTest() =
+  !python3 run_tests.py --nash /home/bleamz/bin/nash
+
+proc checkSync() =
+  !python3 {nashPath}/tools/check_sync.py
+
+proc applyPatch(patch: string) =
+  var p = if patch.endsWith(".py"): patch else: patch & ".py"
+  var res = !?python3 {nashPath}/tools/{p} --dry-run
+  if res.code != 0:
+    echo res.output
+    return
+  !python3 {nashPath}/tools/{p}
+  !cp {nashPath}/nash {nashPath}/nash_backup
+  echo "Building ..."
+  res = !?{nashPath}/buildNash
+  if res.code != 0:
+    echo res.output
+    return
+  runTest()
+  checkSync()
+
