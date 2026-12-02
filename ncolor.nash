@@ -1,0 +1,39 @@
+
+type
+  AsciiColor = enum
+    acDefault = 0,
+    acBlack = 30,
+    acRed = 31,
+    acGreen = 32,
+    acYellow = 33,
+    acBlue = 34,
+    acMagenta = 35,
+    acCyan = 36,
+    acWhite = 37,
+    # สีโทนสว่าง (Bright / High Intensity)
+    acBrightBlack = 90,
+    acBrightRed = 91,
+    acBrightGreen = 92,
+    acBrightYellow = 93,
+    acBrightBlue = 94,
+    acBrightMagenta = 95,
+    acBrightCyan = 96,
+    acBrightWhite = 97
+
+proc acColor(s: string, fgColor: AsciiColor = acDefault, bgColor: AsciiColor = acDefault): string =
+  var codes: seq[string] = @[]
+
+  # จัดการสีตัวอักษร (Foreground)
+  if fgColor != acDefault:
+    codes.add($ord(fgColor))
+
+  # จัดการสีพื้นหลัง (Background จะมีรหัสมากกว่า Foreground อยู่ 10 เสมอ)
+  if bgColor != acDefault:
+    codes.add($(ord(bgColor) + 10))
+
+  # ถ้าไม่ได้กำหนดสีเลย ให้คืนค่าข้อความเดิมกลับไป
+  if codes.len == 0:
+    return s
+
+  # ประกอบร่าง ANSI Escape Code และปิดท้ายด้วย \e[0m เพื่อรีเซ็ตสี
+  result = "\e[" & codes.join(";") & "m" & s & "\e[0m"
