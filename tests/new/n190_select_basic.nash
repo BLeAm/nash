@@ -1,0 +1,24 @@
+# html-2-select: type, class, id, universal, groups
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><div id=d1 class='box wide'><p id=p1 class=a>one</p><p id=p2 class='b a'>two</p><span id=s1 class=a>three</span><p id=p3>four</p></div><ul id=u1 class=nav><li id=l1>x</li><li id=l2 class=a>y</li><li id=l3 data-n=3>z</li></ul></body></html>")
+echo "p => " & show(doc.select("p"))
+echo ".a => " & show(doc.select(".a"))
+echo "p.a => " & show(doc.select("p.a"))
+echo "p.b.a => " & show(doc.select("p.b.a"))
+echo "#p3 => " & show(doc.select("#p3"))
+echo "div#d1.box => " & show(doc.select("div#d1.box"))
+echo "span, li.a, #p3 => " & show(doc.select("span, li.a, #p3"))
+echo "P => " & show(doc.select("P"))
+echo "  p  ,  span  => " & show(doc.select("  p  ,  span "))
+echo ".wide.box => " & show(doc.select(".wide.box"))
+echo "li.nope => " & show(doc.select("li.nope"))
+echo "#nope => " & show(doc.select("#nope"))
+echo "* => " & $len(doc.select("*"))
+echo "p, p => " & $len(doc.select("p, p"))

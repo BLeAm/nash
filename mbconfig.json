@@ -5,6 +5,7 @@
 "exclude":[
   "./buildNash",
   "./code.txt",
+  "./scode.txt",
   "./result_overloading.txt",
   "./genInterface.nash",
   "./genInterface.js",

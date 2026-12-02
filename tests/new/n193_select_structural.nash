@@ -1,0 +1,35 @@
+# html-2-select: structural pseudo-classes
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><ul id=u1><li id=l1>1</li><li id=l2>2</li><li id=l3>3</li><li id=l4>4</li><li id=l5>5</li></ul><div id=d1><p id=p1>a</p><span id=s1>b</span><p id=p2>c</p><p id=p3></p></div><div id=d2></div><p id=pp></p></body></html>")
+echo "li:first-child => " & show(doc.select("li:first-child"))
+echo "li:last-child => " & show(doc.select("li:last-child"))
+echo "li:nth-child(2) => " & show(doc.select("li:nth-child(2)"))
+echo "li:nth-child(odd) => " & show(doc.select("li:nth-child(odd)"))
+echo "li:nth-child(even) => " & show(doc.select("li:nth-child(even)"))
+echo "li:nth-child(2n+1) => " & show(doc.select("li:nth-child(2n+1)"))
+echo "li:nth-child(-n+2) => " & show(doc.select("li:nth-child(-n+2)"))
+echo "li:nth-child(n+4) => " & show(doc.select("li:nth-child(n+4)"))
+echo "li:nth-last-child(2) => " & show(doc.select("li:nth-last-child(2)"))
+echo "li:nth-child(3n) => " & show(doc.select("li:nth-child(3n)"))
+echo "li:nth-child( 2n + 1 ) => " & show(doc.select("li:nth-child( 2n + 1 )"))
+echo "li:nth-child(0) => " & show(doc.select("li:nth-child(0)"))
+echo "p:first-of-type => " & show(doc.select("p:first-of-type"))
+echo "p:last-of-type => " & show(doc.select("p:last-of-type"))
+echo "p:nth-of-type(2) => " & show(doc.select("p:nth-of-type(2)"))
+echo "p:nth-last-of-type(1) => " & show(doc.select("p:nth-last-of-type(1)"))
+echo "span:only-of-type => " & show(doc.select("span:only-of-type"))
+echo "span:only-child => " & show(doc.select("span:only-child"))
+echo "p:only-child => " & show(doc.select("p:only-child"))
+echo "div > :first-child => " & show(doc.select("div > :first-child"))
+echo "div > :last-child => " & show(doc.select("div > :last-child"))
+echo ":empty => " & show(doc.select(":empty"))
+echo "div:empty => " & show(doc.select("div:empty"))
+echo ":root => " & show(doc.select(":root"))
+echo "ul > li:first-child + li => " & show(doc.select("ul > li:first-child + li"))

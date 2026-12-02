@@ -1,0 +1,5 @@
+# expect-error: ascending
+type
+  Bad = enum
+    ba = 5
+    bb = 3

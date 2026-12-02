@@ -1,0 +1,19 @@
+# a node has one parent: inserting an attached node MOVES it; parseHtmlFragment gives detached nodes
+var doc = parseHtml('<div id="a"><p>one</p><p>two</p></div><div id="b"></div>')
+var a = doc.selectFirst("#a")
+var b = doc.selectFirst("#b")
+var p1 = doc.select("p")[0]
+b.append(p1)
+echo doc
+echo p1.parent == b
+echo a.children().len
+var frag = parseHtmlFragment('<i>x</i>text<b>y</b>')
+echo frag.len
+echo isNil(frag[0].parent)
+b.prepend(frag)
+echo doc
+echo b.childNodes().len
+a.replaceWith(frag)
+echo doc
+echo outerHtml(a)
+echo isNil(a.parent)

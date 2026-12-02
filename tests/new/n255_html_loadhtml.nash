@@ -1,0 +1,15 @@
+# loadHtml: error paths of a URL (no network needed) and a file
+try:
+  #discard loadHtml("http://127.0.0.1:1/", 2)
+  loadHtml("http://127.0.0.1:1/", 2)
+except IOError as e:
+  echo e.msg.startsWith("loadHtml: curl")
+try:
+  #discard loadHtml("https://example.com", 0)
+  loadHtml("https://example.com", 0)
+except ValueError as e:
+  echo e.msg
+writeFile("n255_tmp.html", "<p>file</p>")
+echo loadHtml("n255_tmp.html").selectFirst("p").text
+echo loadHtml("n255_tmp.html", 5).selectFirst("p").text
+removeFile("n255_tmp.html")

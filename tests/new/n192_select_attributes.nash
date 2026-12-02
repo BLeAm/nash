@@ -1,0 +1,28 @@
+# html-2-select: attribute selectors
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><a id=a1 href='http://x.com/a' class=ext>1</a><a id=a2 href='https://y.org/b.pdf'>2</a><a id=a3 href='/local/c.PDF' lang=en-US>3</a><a id=a4 lang=en>4</a><a id=a5 data-t='one two three'>5</a><input id=i1 disabled><input id=i2 type=text value=''></body></html>")
+echo "[href] => " & show(doc.select("[href]"))
+echo "a[href^='http'] => " & show(doc.select("a[href^='http']"))
+echo "a[href^=\"https\"] => " & show(doc.select("a[href^=\"https\"]"))
+echo "a[href^=https] => " & show(doc.select("a[href^=https]"))
+echo "[href$='.pdf'] => " & show(doc.select("[href$='.pdf']"))
+echo "[href$='.pdf' i] => " & show(doc.select("[href$='.pdf' i]"))
+echo "[href*=local] => " & show(doc.select("[href*=local]"))
+echo "[lang|=en] => " & show(doc.select("[lang|=en]"))
+echo "[data-t~=two] => " & show(doc.select("[data-t~=two]"))
+echo "[data-t~='tw'] => " & show(doc.select("[data-t~='tw']"))
+echo "a[href!='http://x.com/a'] => " & show(doc.select("a[href!='http://x.com/a']"))
+echo "[disabled] => " & show(doc.select("[disabled]"))
+echo "[type=text] => " & show(doc.select("[type=text]"))
+echo "[value=''] => " & show(doc.select("[value='']"))
+echo "[href^=''] => " & show(doc.select("[href^='']"))
+echo "[ HREF = '/local/c.PDF' ] => " & show(doc.select("[ HREF = '/local/c.PDF' ]"))
+echo "[data-t='one two three'] => " & show(doc.select("[data-t='one two three']"))
+echo "a[class] => " & show(doc.select("a[class]"))

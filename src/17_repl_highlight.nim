@@ -63,6 +63,8 @@ proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
   of vkProcess:
     if v.vHandle.isNil: CMagenta & "<process>" & CReset
     else: CMagenta & "<process " & v.vHandle.cmd & ">" & CReset
+  of vkHtml:
+    CMagenta & htmlSummary(v.vHtml) & CReset
 
 proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
   if line.len == 0: return ""

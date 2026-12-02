@@ -1,0 +1,3 @@
+# expect-error: not supported inside :not(), :is() or :has()
+let doc = parseHtml('<ul><li>a</li><li>b</li></ul>')
+echo doc.select("li:not(:first)").len

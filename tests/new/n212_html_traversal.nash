@@ -1,0 +1,27 @@
+# siblings, parents, nextAll, prevAll, descendants, rootNode, indexInParent
+let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
+let two = doc.select("li")[1]
+echo texts(siblings(two)).join(",")
+echo texts(nextAll(two)).join(",")
+echo texts(prevAll(two)).join(",")
+let four = doc.select("li")[3]
+echo texts(prevAll(four)).join(",")
+echo texts(four.siblings()).join(",")
+var ps: seq[string] = @[]
+for a in parents(two):
+  ps.add(a.tag)
+echo ps.join(",")
+var qs: seq[string] = @[]
+for a in doc.select("li").parents():
+  qs.add(a.tag & "." & a.attr("class"))
+echo qs.join(",")
+echo descendants(doc.selectFirst("ul")).len
+echo descendants(doc).len
+echo descendants(@[doc.selectFirst("div"), doc.selectFirst("p")]).len
+echo siblings(doc).len
+echo nodeKind(rootNode(two))
+echo rootNode(two) == doc
+echo indexInParent(two)
+echo indexInParent(doc.selectFirst("p"))
+echo indexInParent(doc)
+echo indexInParent(childNodes(two)[0])

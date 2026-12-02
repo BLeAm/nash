@@ -50,3 +50,16 @@ fast-json
 fast-json-expected-fix
 docs-fast-json
 claude-native-times
+docs-html-plan
+html-1-dom
+docs-html1-done
+html-2-select
+docs-html2-done
+html-3-collections
+docs-html3-green
+html-4-mutate
+docs-html4-green
+html-5-polish
+claude-discard-eval
+claude-enum-values
+docs-html-deviations

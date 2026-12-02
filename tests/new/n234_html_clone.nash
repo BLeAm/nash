@@ -1,0 +1,14 @@
+# cloneNode: a detached copy, deep by default
+var src = parseHtml('<ul class="m"><li>x</li></ul>')
+var orig = src.selectFirst("ul")
+var copy = orig.cloneNode()
+var shallow = cloneNode(orig, deep = false)
+echo isNil(copy.parent)
+echo copy
+echo shallow
+copy.setAttr("class", "n")
+var li = copy.selectFirst("li")
+li.setText("y")
+echo orig
+echo copy
+echo copy == orig

@@ -1,0 +1,28 @@
+type
+  CResponse = object
+    text: string
+    statusCode: int
+
+proc httpGet(s:string): CResponse =
+  let
+    httpV = '--http1.1'
+    uagent = '-H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"'
+    accept = '-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"'
+    acceptLang = '-H "Accept-Language: en-US,en;q=0.9"'
+    acceptEncodeing = '-H "Accept-Encoding: gzip, deflate" --compressed'
+  var p = startProcess("curl", [
+    httpV,
+    '-L', 
+    uagent,
+    accept,
+    acceptLang,
+    acceptEncodeing,
+    s
+  ])
+  p.wait()
+  if p.exitCode != 0:
+    result.statusCode = 400
+    result.text = p.readStdoutAll
+  else:
+    result.statusCode = 200
+    result.text = p.readStdoutAll

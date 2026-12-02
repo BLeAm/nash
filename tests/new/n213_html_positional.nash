@@ -1,0 +1,43 @@
+# :eq :first :last :gt :lt :even :odd index the list of matches; see ARCHITECTURE.md 18.4
+let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
+proc names(xs: seq[HtmlNode]): string =
+  var r: seq[string] = @[]
+  for x in xs:
+    r.add(x.text)
+  return r.join(",")
+echo names(doc.select("li:first"))
+echo names(doc.select("li:last"))
+echo names(doc.select("li:eq(2)"))
+echo names(doc.select("li:eq(-1)"))
+echo doc.select("li:eq(9)").len
+echo names(doc.select("li:gt(3)"))
+echo names(doc.select("li:lt(2)"))
+echo names(doc.select("li:even"))
+echo names(doc.select("li:odd"))
+echo names(doc.select("li.x:first"))
+echo names(doc.select("li.x:last"))
+echo names(doc.select("li:not(.x):eq(1)"))
+echo names(doc.select("li:eq(1):not(.x)"))
+echo doc.select("li:eq(0):not(.x)").len
+echo names(doc.select("li:gt(0):lt(2)"))
+echo names(doc.select("ul.n li:first"))
+echo names(doc.select("ul li:last"))
+echo names(doc.select("li:first, li:last"))
+echo names(doc.select("p, li:last"))
+echo doc.select(":first")[0].tag
+echo doc.selectFirst("li:last").text
+echo doc.selectFirst("li:gt(1)").text
+let uls = doc.select("ul")
+echo names(uls.select("li:first"))
+echo names(uls.select("li:last"))
+echo names(uls.select("li:eq(1)"))
+let lis = doc.select("li")
+echo names(filterSel(lis, ":first"))
+echo names(filterSel(lis, ":even"))
+echo names(filterSel(lis, ".x:last"))
+echo names(notSel(lis, ":even"))
+let para = doc.selectFirst("p")
+echo matches(para, ":first")
+echo matches(para, ":eq(1)")
+echo matches(para, "p:last")
+echo para.closest("p:first").text

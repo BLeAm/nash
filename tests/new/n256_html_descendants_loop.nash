@@ -1,0 +1,8 @@
+# `for n in doc.descendants` works because descendants is a plain seq
+let doc = parseHtml("<div><p>a</p><p>b<i>c</i></p></div>")
+for n in doc.descendants:
+  echo n.tag
+var count = 0
+for n in doc.selectFirst("div").descendants:
+  if n.tag == "p": count += 1
+echo count

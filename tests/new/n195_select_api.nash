@@ -1,0 +1,38 @@
+# html-2-select: select on elements, selectFirst, matches, closest, non-element receivers
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><ul id=u1><li id=l1 class=a>x</li><li id=l2>y <b id=b1>bold</b></li><li id=l3 class=a>z</li></ul><div id=d1><p id=p1 class=a>one</p><p id=p2>two foo</p></div><div id=d2><span id=s1>nope</span></div></body></html>")
+let ul = doc.selectFirst("ul")
+echo show(ul.select("li"))
+echo show(ul.select("li b, p"))
+echo show(ul.select("body li"))
+echo show(ul.select("ul"))
+let miss = doc.selectFirst("table")
+if miss == nil:
+  echo "no table"
+echo doc.selectFirst("li.a").attr("id")
+echo doc.selectFirst("p").attr("id")
+let l = doc.selectFirst("#l2")
+echo l.matches("li")
+echo l.matches("li.a")
+echo l.matches("ul > li:nth-child(2)")
+echo l.matches("li, p")
+echo doc.matches("li")
+echo l.closest("ul").attr("id")
+echo l.closest("li").attr("id")
+echo l.closest("body").attr("id")
+echo l.closest("table") == nil
+let bt = doc.selectFirst("#b1").childNodes[0]
+echo len(bt.select("*"))
+echo bt.matches("*")
+echo bt.closest("li").attr("id")
+echo len(doc.select("li, li"))
+echo doc.select("li")[1].attr("id")
+echo len(select(doc, "p"))
+echo selectFirst(doc, css = "span").attr("id")

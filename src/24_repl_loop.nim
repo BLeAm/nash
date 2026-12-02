@@ -1,3 +1,28 @@
+const hostInfo = block:
+  "[" & hostOS & ":" & hostCPU & "]"
+const ccInfo = block:
+  when defined(gcc):
+    # -dumpfullversion จะได้เลขเต็มเช่น "13.3.0" (ถ้าใช้ -dumpversion ในบาง distro จะได้แค่เลขหน้าเช่น "13")
+    let ver = staticExec("gcc -dumpfullversion").strip()
+    "GCC " & ver
+  elif defined(clang):
+    # ดึงบรรทัดแรกแล้วตัดเอาเฉพาะส่วนเวอร์ชัน หรือใช้ -dumpversion
+    let ver = staticExec("clang -dumpversion").strip()
+    "Clang " & ver
+  elif defined(vcc):
+    # cl.exe จะพิมพ์เวอร์ชันออกทาง stderr เสมอ (2>&1)
+    let raw = staticExec("cl 2>&1").splitLines()[0].strip()
+    raw
+  elif defined(tcc):
+    staticExec("tcc -v").strip()
+  else:
+    "unknown-cc"
+const compiledAt  = block:
+  var
+      cDate = staticExec("date +%d-%b-%Y").strip
+      cTime = staticExec("date +%H:%M:%S~").strip
+      res = "(Compiled at: " & cDate & " " & cTime & ")"
+  res
 proc replLoop(tcIn: TypeChecker, vmIn: VM) =
   var tc = tcIn
   var vm = vmIn
@@ -11,8 +36,8 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
 
   if tty:
     ed.loadHistory()
-    echo CBold & CCyan & "Nash " & NashVersion & CReset &
-         " -- IPython-grade interactive scripting shell."
+    echo CBold & CYellow & "Nash " & NashVersion & CReset &
+         " -- A scripting interpreter that shamelessly tries to mimic Nim for the language and IPython for the REPL/interactive-shell. " & compiledAt & " " & hostInfo & " " & ccInfo
     echo CDim & "Type " & CReset & CMagenta & ":full_help" & CReset & CDim & " for interactive manual, " &
          CReset & CMagenta & "obj?" & CReset & CDim & " for introspection, " &
          CReset & CFgOrange & "!cmd {var}" & CReset & CDim & " for shell, " &
@@ -82,7 +107,7 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
         printWhosTable(tc, vm)
       of ":types":
         for name, t in tc.types:
-          if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "Rune", "DateTime", "Duration",
+          if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "HtmlNode", "Rune", "DateTime", "Duration",
                          "TimeInterval", "Timezone", "Month", "WeekDay"]:
             echo "  type ", CCyan & name & CReset, " = ", $t
       of ":procs":

@@ -1,5 +1,5 @@
 proc printUsage() =
-  echo "Nash " & NashVersion & " - Nim-style scripting shell"
+  echo "Nash " & NashVersion & " - Nim-style scripting language, IPython-style interactive shell.  " & hostInfo & " - " & ccInfo
   echo ""
   echo "Usage:"
   echo "  nash                       start the interactive IPython-style REPL"
@@ -25,7 +25,10 @@ proc main() =
   of "-h", "--help":
     printUsage()
   of "-v", "--version":
-    echo "Nash " & NashVersion
+    echo "Nash " & NashVersion & "   " & hostInfo & "  " & ccInfo
+    echo "" 
+    echo compiledAt
+    echo "Copyright (c) 2026 By BLeAmz"
   of "--check":
     if argv.len < 2:
       stderr.writeLine("nash: option --check requires a script path")

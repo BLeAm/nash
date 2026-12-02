@@ -1,0 +1,14 @@
+p => p#p1,p#p2,p#p3
+.a => p#p1,p#p2,span#s1,li#l2
+p.a => p#p1,p#p2
+p.b.a => p#p2
+#p3 => p#p3
+div#d1.box => div#d1
+span, li.a, #p3 => span#s1,p#p3,li#l2
+P => p#p1,p#p2,p#p3
+  p  ,  span  => p#p1,p#p2,span#s1,p#p3
+.wide.box => div#d1
+li.nope => -
+#nope => -
+* => 11
+p, p => 3

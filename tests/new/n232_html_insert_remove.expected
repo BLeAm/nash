@@ -1,0 +1,9 @@
+<ul><li>a</li><li>b</li><li>c</li></ul>
+<ul><li>a</li><li>b</li><li>d</li><li>c</li></ul>
+<ul><li>a</li><li>e</li><li>b</li><li>d</li><li>c</li></ul>
+<ul><li>a</li><li>e</li><li>b</li><li>f</li><li>c</li></ul>
+true
+<ul><li>a</li><li>b</li><li>f</li><li>c</li></ul>
+4
+<ul><li>a</li><li>b</li><li>f</li><li>c</li>&lt;!&gt;</ul>
+5

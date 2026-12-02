@@ -1,0 +1,13 @@
+5
+doctype
+comment
+4
+div
+main
+1
+true
+true
+t
+br
+after
+<!DOCTYPE html><!-- hi --><div id="main" data-x="1" hidden="">t</div><br>after

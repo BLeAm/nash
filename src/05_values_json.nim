@@ -3,6 +3,17 @@
 # ==============================================================================
 func hash(v: Val): Hash
 
+# CONTRACT(05->13): Val.vEnumOrd is the member INDEX; the Nim-visible ordinal (`ord`, `int`, JSON integers) is
+# enumOrdinal(type, index), which differs from the index only for enums declared with explicit values.
+func enumOrdinal(t: NType, idx: int): int =
+  if t.enumValues.len == 0: idx else: t.enumValues[idx]
+
+func enumIndexOfOrdinal(t: NType, o: int): int =
+  if t.enumValues.len == 0:
+    (if o >= 0 and o < t.enumMembers.len: o else: -1)
+  else:
+    t.enumValues.find(o)
+
 func `==`(a, b: Val): bool =
   if a.kind != b.kind: return false
   case a.kind
@@ -38,6 +49,7 @@ func `==`(a, b: Val): bool =
   of vkProc: system.`==`(cast[pointer](a.vProc), cast[pointer](b.vProc))
   of vkRegex: system.`==`(cast[pointer](a.vRegex), cast[pointer](b.vRegex))
   of vkProcess: system.`==`(cast[pointer](a.vHandle), cast[pointer](b.vHandle))
+  of vkHtml: system.`==`(cast[pointer](a.vHtml), cast[pointer](b.vHtml))
 
 func hash(v: Val): Hash =
   case v.kind
@@ -100,6 +112,7 @@ proc defaultVal(t: NType): Val =
   of tkProc: Val(kind: vkVoid)
   of tkRegex: Val(kind: vkRegex, vRegex: rxGet("", ""))
   of tkProcess: Val(kind: vkProcess, vHandle: nil)
+  of tkHtml: Val(kind: vkVoid)
 
 # The elements of a seq or a set as a seq (always a fresh seq for a set; callers must not mutate it).
 proc elemsOf(v: Val): seq[Val] =
@@ -224,6 +237,7 @@ proc valToStr(v: Val, quoteStrings = false): string =
   of vkProc: "<proc>"
   of vkRegex: "re\"" & v.vRegex.pattern & "\"" & (if v.vRegex.flags.len > 0: " (" & v.vRegex.flags & ")" else: "")
   of vkProcess: (if v.vHandle.isNil: "<process>" else: "<process " & v.vHandle.cmd & ">")
+  of vkHtml: htmlOuter(v.vHtml)
 
 # ---- high-performance direct JSON encoder (single buffer, slice-copy escaping, zero intermediate JsonNode) ----
 const jsonHexChars = "0123456789abcdef"
@@ -484,6 +498,7 @@ proc writeValJson(buf: var string, v: Val, pretty: bool, depth: int) =
   of vkProc: buf.add("\"<proc>\"")
   of vkRegex: writeEscapedJsonStr(buf, v.vRegex.pattern)
   of vkProcess: buf.add("\"<process>\"")
+  of vkHtml: writeEscapedJsonStr(buf, htmlOuter(v.vHtml))
 
 proc valToJsonStr(v: Val, pretty = false): string =
   result = newStringOfCap(128)
@@ -537,6 +552,8 @@ proc valToJsonNode(v: Val): JsonNode =
     result = newJString(v.vRegex.pattern)
   of vkProcess:
     result = newJString("<process>")
+  of vkHtml:
+    result = newJString(htmlOuter(v.vHtml))
 
 proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
   case t.kind
@@ -560,8 +577,8 @@ proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
       if idx < 0: rfail("Invalid enum value '" & jn.getStr() & "' for " & t.enumName, line)
       return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
     elif jn.kind == JInt:
-      let idx = int(jn.getBiggestInt())
-      if idx < 0 or idx >= t.enumMembers.len: rfail("Enum ordinal out of range for " & t.enumName, line)
+      let idx = t.enumIndexOfOrdinal(int(jn.getBiggestInt()))
+      if idx < 0: rfail("Enum ordinal out of range for " & t.enumName, line)
       return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
     rfail("JSON expected string or int for enum " & t.enumName, line)
   of tkSeq:
@@ -1017,8 +1034,8 @@ proc fjpParseTypedVal(p: var FastJsonParser, t: NType, depth = 0): Val =
       let saved = p.pos
       let (isFlt, iv, _) = p.fjpParseNumberToken()
       if not isFlt:
-        let idx = int(iv)
-        if idx < 0 or idx >= t.enumMembers.len:
+        let idx = t.enumIndexOfOrdinal(int(iv))
+        if idx < 0:
           rfail("Enum ordinal out of range for " & t.enumName, p.line)
         return Val(kind: vkEnum, vEnumOrd: idx, vEnumType: t)
       p.pos = saved

@@ -1,0 +1,16 @@
+3
+Name|Qty
+Apple|3
+Pear x|12
+H,H,X
+a,b,c
+a,d,e
+--
+H,X
+a,b,c
+d,e
+1
+outin|z
+2
+1|2/3
+fromHtmlTable: expected a <table> element, got <HtmlNode div (0 children)>

@@ -1,0 +1,25 @@
+let doc = parseHtml('<div id="a" class="x y">Hello <b>World</b>!</div><p>one<p>two')
+echo doc.children.len
+let d = doc.children[0]
+echo d.tag
+echo d.attr("id")
+echo d.attr("href", "none")
+echo d.hasAttr("class")
+echo d.classes.join(",")
+echo d.hasClass("y")
+echo d.hasClass("z")
+echo d.text
+echo d.innerHtml
+echo d.outerHtml
+echo doc.children[2].text
+echo doc.children[1].nextSibling.text
+echo isNil(d.parent)
+echo isNil(doc.parent)
+echo d.parent == doc
+echo doc.nodeKind
+echo d.nodeKind
+echo d.childNodes.len
+echo d.childNodes[0].nodeKind
+echo d.childNodes[0].text
+echo d.children[0].isElement()
+echo d.childNodes[0].isText()

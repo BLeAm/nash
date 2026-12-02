@@ -140,7 +140,8 @@ let (a, b) = (1, "x")     # tuple destructuring
   Types: int float bool string void | seq[T] | Table[K, V] | HashSet[T]
   (also OrderedSet[T], set[T]: one type, insertion order) | tuple[a: int,
   b: string] | object | enum | ref object | proc(x: int): int | JsonNode |
-  Regex | Process. User types: `type Name = ...` (also generic, see 6).
+  Regex | Process | HtmlNode. User types: `type Name = ...` (also generic,
+  see 6).
   Value semantics: `var b = a` copies a seq/Table/tuple/object. For sharing
   use `type Node = ref object` or newRef(x); isNil(r), deref(r).
   Conversions: int(x) float(x) bool(x) $x (to string) parseInt parseFloat
@@ -282,6 +283,33 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   .month .monthday .hour .minute .second .nanosecond .weekday .yearday
   .utcOffset (seconds WEST, as in Nim) .zone. echo dt prints ISO 8601.
 
+### HTML (HtmlNode)
+```
+let doc = parseHtml("<ul id=a><li class=x>One</li><li>Two</li></ul>")
+for li in doc.select("#a > li"): echo li.text         # CSS selector
+echo doc.selectFirst("li.x").attr("class")            # x
+var ul = doc.selectFirst("ul")
+ul.append(newElement("li"))                           # mutators need `var`
+let page = loadHtml("page.html")                      # a file ...
+let web = loadHtml("https://example.com", 10)         # ... or a URL (curl)
+let rows = fromHtmlTable(page.selectFirst("table"))   # seq[seq[string]]
+echo doc.htmlToJson                                   # the tree as JsonNode
+```
+  One reference type for every node (document, element, text, comment,
+  doctype); nil is allowed. parseHtml never fails (lenient, not the HTML5
+  algorithm). A query gives a plain seq[HtmlNode]: select selectFirst
+  matches closest filterSel notSel texts attrValues; traversal: children
+  parent siblings nextAll prevAll parents descendants. Selectors: type
+  #id .class [a=v] (also ^= $= *= ~= |= !=) and the combinators ` ` > + ~,
+  groups `a, b`, :not :is :has :contains :nth-child ... and the jQuery
+  :first :last :eq(n) :gt(n) :lt(n) :even :odd :header :input :checked
+  :disabled; a bad selector is a ValueError. Changing: setAttr removeAttr
+  addClass removeClass toggleClass setText setHtml remove append prepend
+  before after replaceWith cloneNode (a `var` receiver; an attached node
+  is moved). Building: newElement newText parseHtmlFragment. prettyHtml
+  is for reading. Table cells: colspan/rowspan fill every covered position
+  (fromHtmlTable(t, false): one entry per cell). A URL needs `curl`.
+
 ## 8. ERRORS AND EXCEPTIONS
 ```
 try:
@@ -416,6 +444,10 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   Date/time: zones are UTC, the machine's local zone (DST aware) and fixed
   offsets only (no named zones); ord(mMar) is 2 (Nim: 3), use monthNumber;
   assigning to a DateTime field does not update the derived fields.
+  HTML: no <html>/<head>/<body>/<tbody> is invented and misnested
+  formatting tags are not re-parented; entities are the HTML 4 names (and
+  &apos;) and need their `;`; `:hover` and pseudo-elements are errors;
+  loadHtml(url) shells out to curl (no cookies, headers or POST).
   Untyped lambdas cannot be inferred inside seq/table literals, object
   construction, case/if branches or as the body of another lambda: annotate
   the parameters there. Command-call syntax is not allowed inside a larger

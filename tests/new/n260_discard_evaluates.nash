@@ -1,0 +1,24 @@
+var counter = 0
+
+proc bump(): int =
+  counter += 1
+  echo "bump ", counter
+  counter
+
+proc raiseErr(): int =
+  raise newException(ValueError, "bad")
+  0
+
+discard bump()
+discard bump()
+echo counter
+
+try:
+  discard raiseErr()
+  echo "not reached"
+except ValueError:
+  echo "caught"
+
+if true:
+  discard
+echo "done"

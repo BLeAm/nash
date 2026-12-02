@@ -1,0 +1,25 @@
+# fromHtmlTable
+let doc = parseHtml('<table id=t><thead><tr><th>Name</th><th>Qty</th></tr></thead><tbody><tr><td>Apple</td><td> 3 </td></tr><tr><td>Pear <b>x</b></td><td>12</td></tr></tbody></table>')
+let rows = fromHtmlTable(doc.selectFirst("table"))
+echo rows.len
+echo rows[0].join("|")
+echo rows[1].join("|")
+echo rows[2].join("|")
+let sp = parseHtml('<table><tr><th colspan=2>H</th><th>X</th></tr><tr><td rowspan=2>a</td><td>b</td><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>')
+let t2 = sp.selectFirst("table")
+for r in fromHtmlTable(t2): echo r.join(",")
+echo "--"
+for r in fromHtmlTable(t2, false): echo r.join(",")
+let nt = parseHtml('<table><tr><td>out<table><tr><td>in</td></tr></table></td><td>z</td></tr></table>')
+let nrows = fromHtmlTable(nt.selectFirst("table"))
+echo nrows.len
+echo nrows[0].join("|")
+let loose = parseHtml('<table><tr><td>1<td>2<tr><td>3</table>')
+let lrows = fromHtmlTable(loose.selectFirst("table"))
+echo lrows.len
+echo lrows[0].join("|"), "/", lrows[1].join("|")
+try:
+  #discard fromHtmlTable(parseHtml("<div></div>").selectFirst("div"))
+  fromHtmlTable(parseHtml("<div></div>").selectFirst("div"))
+except ValueError as e:
+  echo e.msg

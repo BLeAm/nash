@@ -70,6 +70,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["JsonNode"] = tJson
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
+  result.types["HtmlNode"] = tHtml
   # NOTE(design): the date/time types are always visible (no import); see 04b_times.nim
   for tt in [tDateTime, tDuration, tTimeInterval, tTimezone, tMonth, tWeekDay]:
     result.types[(if tt.kind == tkEnum: tt.enumName else: tt.objName)] = tt
@@ -111,7 +112,7 @@ proc sameType(a, b: NType): bool =
   if a.kind != b.kind: return false
   if a.isRef != b.isRef: return false
   case a.kind
-  of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil: true
+  of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil, tkHtml: true
   of tkSeq: sameType(a.seqElem, b.seqElem)
   of tkTable: a.tabIsSet == b.tabIsSet and sameType(a.tabKey, b.tabKey) and sameType(a.tabVal, b.tabVal)
   of tkEnum: a.enumName == b.enumName

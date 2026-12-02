@@ -19,15 +19,29 @@ const
   JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
   ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",
                        "readStdoutAll", "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close"]
+  HtmlMethods = ["tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml",
+                 "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText",
+                 "select", "selectFirst", "matches", "closest",
+                 "siblings", "parents", "nextAll", "prevAll", "descendants", "rootNode", "indexInParent",
+                 "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove",
+                 "append", "prepend", "before", "after", "replaceWith", "cloneNode", "prettyHtml", "fromHtmlTable", "htmlToJson"]
+  # offered after a `seq[HtmlNode]` receiver, in addition to SeqMethods
+  HtmlSeqMethods = ["select", "selectFirst", "texts", "attrValues", "filterSel", "notSel",
+                    "siblings", "parents", "nextAll", "prevAll", "descendants",
+                    "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove", "htmlToJson"]
 
 proc methodsForType(t: NType): seq[string] =
   if t.isNil: return @[]
   case t.kind
   of tkStr: result = @StrMethods
-  of tkSeq: result = @SeqMethods
+  of tkSeq:
+    result = @SeqMethods
+    if not t.seqElem.isNil and t.seqElem.kind == tkHtml:
+      for m in HtmlSeqMethods: result.add(m)
   of tkTable: result = (if t.tabIsSet: @SetMethods else: @TabMethods)
   of tkJson: result = @JsonMethods
   of tkProcess: result = @ProcHandleMethods
+  of tkHtml: result = @HtmlMethods
   of tkTuple:
     result.add("len")
     for f in t.tupFields:

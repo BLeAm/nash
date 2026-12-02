@@ -2,7 +2,7 @@
 # 8. Runner, IPython-Style Interactive REPL & Command Line Interface
 # ==============================================================================
 const
-  NashVersion = "2.3"
+  NashVersion = "0.2.3"
   CReset    = "\x1b[0m"
   CBold     = "\x1b[1m"
   CDim      = "\x1b[2m"
@@ -29,7 +29,7 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
-    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune",
+    "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune", "HtmlNode",
     "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"
   ]
 
@@ -61,6 +61,11 @@ const
     "isSubset", "isStrictSubset", "mitems", "mpairs", "mvalues",
     "toRunes", "runes", "runeLen", "runeAt", "runeAtPos", "runeSubStr", "Rune", "isAlpha", "isUpper", "isLower",
     "isTitle", "isWhiteSpace", "isCombining", "validateUtf8",
+    "parseHtml", "loadHtml", "tag", "nodeKind", "attr", "hasAttr", "attrs", "classes", "hasClass", "text", "innerHtml", "outerHtml", "children", "childNodes", "parent", "nextSibling", "prevSibling", "isElement", "isText",
+    "select", "selectFirst", "matches", "closest",
+    "texts", "attrValues", "filterSel", "notSel", "siblings", "parents", "nextAll", "prevAll", "descendants", "rootNode", "indexInParent",
+    "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove",
+    "append", "prepend", "before", "after", "replaceWith", "newElement", "newText", "cloneNode", "parseHtmlFragment", "prettyHtml", "fromHtmlTable", "htmlToJson",
     "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso"
   ]
 
@@ -162,6 +167,60 @@ const BuiltinDocs = [
   BuiltinDoc(name: "fileMtime", sig: "fileMtime(path: string): int", category: "File I/O", desc: "Last modification time of a file as a Unix timestamp (seconds)."),
   BuiltinDoc(name: "walkDirRec", sig: "walkDirRec(dir: string, yieldDirs: bool = false): seq[string]", category: "File I/O", desc: "Recursively list files below `dir` (sorted); include directories when yieldDirs is true."),
   BuiltinDoc(name: "parseArgs", sig: "parseArgs(argv: seq[string] = args(), valueOpts: seq[string] = @[]): tuple[opts: Table[string, string], flags: seq[string], rest: seq[string]]", category: "OS/Env", desc: "Parse --key=value, --flag, -abc and positional arguments. Names listed in valueOpts take the next argument as value."),
+  BuiltinDoc(name: "parseHtml", sig: "parseHtml(s: string): HtmlNode", category: "HTML", desc: "Parse HTML text into a document node. Never fails: unclosed tags, stray end tags and bad attributes are tolerated."),
+  BuiltinDoc(name: "loadHtml", sig: "loadHtml(path: string, timeout: int = 30): HtmlNode", category: "HTML", desc: "Read an HTML file and parse it (see parseHtml). A path that starts with http:// or https:// is fetched with `curl` instead (redirects followed, at most `timeout` seconds, 50 MB, only http/https): a failed download is an IOError, a timeout outside 1..3600 a ValueError. curl must be on PATH."),
+  BuiltinDoc(name: "tag", sig: "tag(n: HtmlNode): string", category: "HTML", desc: "Lower-case element name; empty string for text, comment, doctype and document nodes."),
+  BuiltinDoc(name: "nodeKind", sig: "nodeKind(n: HtmlNode): string", category: "HTML", desc: "One of \"document\", \"element\", \"text\", \"comment\", \"doctype\"."),
+  BuiltinDoc(name: "attr", sig: "attr(n: HtmlNode, name: string, fallback: string = \"\"): string", category: "HTML", desc: "Attribute value (name is case-insensitive); `fallback` when the attribute is missing."),
+  BuiltinDoc(name: "hasAttr", sig: "hasAttr(n: HtmlNode, name: string): bool", category: "HTML", desc: "True when the element has the attribute (also for valueless attributes such as `hidden`)."),
+  BuiltinDoc(name: "attrs", sig: "attrs(n: HtmlNode): Table[string, string]", category: "HTML", desc: "Copy of all attributes in source order (names lower-case)."),
+  BuiltinDoc(name: "classes", sig: "classes(n: HtmlNode): seq[string]", category: "HTML", desc: "The whitespace-separated tokens of the class attribute."),
+  BuiltinDoc(name: "hasClass", sig: "hasClass(n: HtmlNode, cls: string): bool", category: "HTML", desc: "True when the class attribute contains the token `cls`."),
+  BuiltinDoc(name: "text", sig: "text(n: HtmlNode): string", category: "HTML", desc: "Text of all descendant text nodes (like jQuery .text()); a text or comment node gives its own content."),
+  BuiltinDoc(name: "innerHtml", sig: "innerHtml(n: HtmlNode): string", category: "HTML", desc: "HTML of the children of `n`."),
+  BuiltinDoc(name: "outerHtml", sig: "outerHtml(n: HtmlNode): string", category: "HTML", desc: "HTML of `n` itself (also what echo and $ print). Text and attribute values are re-escaped."),
+  BuiltinDoc(name: "children", sig: "children(n: HtmlNode): seq[HtmlNode]", category: "HTML", desc: "Child ELEMENTS of `n` in document order."),
+  BuiltinDoc(name: "childNodes", sig: "childNodes(n: HtmlNode): seq[HtmlNode]", category: "HTML", desc: "All child nodes of `n` (elements, text, comments)."),
+  BuiltinDoc(name: "parent", sig: "parent(n: HtmlNode): HtmlNode", category: "HTML", desc: "Parent node, nil for the document node or a detached node."),
+  BuiltinDoc(name: "nextSibling", sig: "nextSibling(n: HtmlNode): HtmlNode", category: "HTML", desc: "Next sibling ELEMENT, or nil."),
+  BuiltinDoc(name: "prevSibling", sig: "prevSibling(n: HtmlNode): HtmlNode", category: "HTML", desc: "Previous sibling ELEMENT, or nil."),
+  BuiltinDoc(name: "isElement", sig: "isElement(n: HtmlNode): bool", category: "HTML", desc: "True for element nodes."),
+  BuiltinDoc(name: "isText", sig: "isText(n: HtmlNode): bool", category: "HTML", desc: "True for text nodes."),
+  BuiltinDoc(name: "select", sig: "select(n: HtmlNode | seq[HtmlNode], css: string): seq[HtmlNode]", category: "HTML", desc: "All descendants of `n` (of every node of a list: merged, in document order, without repeats) that match the CSS selector, in document order (like querySelectorAll). Supports type, #id, .class, [attr] with = ~= |= ^= $= *= != and an i flag, combinators (space > + ~), groups (a, b), :first-child :last-child :only-child :nth-child() :nth-last-child() the -of-type forms :empty :root :not() :is() :has() :contains(), the jQuery list pseudo-classes :eq(n) :first :last :gt(n) :lt(n) :even :odd (only in the last part of the selector; they index the matches of that part, per receiver) and :header :input :checked :disabled. A bad selector raises ValueError."),
+  BuiltinDoc(name: "selectFirst", sig: "selectFirst(n: HtmlNode | seq[HtmlNode], css: string): HtmlNode", category: "HTML", desc: "The first descendant of `n` (for a list: the first match in document order) that matches the CSS selector, or nil (see select)."),
+  BuiltinDoc(name: "matches", sig: "matches(n: HtmlNode, css: string): bool", category: "HTML", desc: "True when the element `n` itself matches the CSS selector (false for text, comment and document nodes)."),
+  BuiltinDoc(name: "closest", sig: "closest(n: HtmlNode, css: string): HtmlNode", category: "HTML", desc: "The nearest element that matches the CSS selector, starting with `n` itself and walking up through its ancestors; nil when none does."),
+  BuiltinDoc(name: "texts", sig: "texts(xs: seq[HtmlNode]): seq[string]", category: "HTML", desc: "The text of every node of the list (see text), in list order."),
+  BuiltinDoc(name: "attrValues", sig: "attrValues(xs: seq[HtmlNode], name: string): seq[string]", category: "HTML", desc: "The value of the attribute `name` for every node of the list that has it; nodes without it are skipped."),
+  BuiltinDoc(name: "filterSel", sig: "filterSel(xs: seq[HtmlNode], css: string): seq[HtmlNode]", category: "HTML", desc: "The nodes of the list that match the CSS selector, in list order (jQuery .filter). A positional pseudo-class such as :first or :even counts within the list."),
+  BuiltinDoc(name: "notSel", sig: "notSel(xs: seq[HtmlNode], css: string): seq[HtmlNode]", category: "HTML", desc: "The nodes of the list that do NOT match the CSS selector, in list order (jQuery .not); nodes that are not elements are kept."),
+  BuiltinDoc(name: "siblings", sig: "siblings(n: HtmlNode | seq[HtmlNode]): seq[HtmlNode]", category: "HTML", desc: "The sibling ELEMENTS of `n`, without `n` itself, in document order. For a list: the siblings of every node, merged without repeats."),
+  BuiltinDoc(name: "parents", sig: "parents(n: HtmlNode | seq[HtmlNode]): seq[HtmlNode]", category: "HTML", desc: "The ancestor ELEMENTS of `n`, nearest first (the document node is not included). For a list: all ancestors without repeats, in reverse document order (like jQuery)."),
+  BuiltinDoc(name: "nextAll", sig: "nextAll(n: HtmlNode | seq[HtmlNode]): seq[HtmlNode]", category: "HTML", desc: "The following sibling ELEMENTS of `n` in document order. For a list: merged without repeats."),
+  BuiltinDoc(name: "prevAll", sig: "prevAll(n: HtmlNode | seq[HtmlNode]): seq[HtmlNode]", category: "HTML", desc: "The preceding sibling ELEMENTS of `n`, nearest first. For a list: merged without repeats, in reverse document order (like jQuery)."),
+  BuiltinDoc(name: "descendants", sig: "descendants(n: HtmlNode | seq[HtmlNode]): seq[HtmlNode]", category: "HTML", desc: "All descendant ELEMENTS of `n` in document order (`n` itself excluded). For a list: merged without repeats."),
+  BuiltinDoc(name: "rootNode", sig: "rootNode(n: HtmlNode): HtmlNode", category: "HTML", desc: "The top of the tree that contains `n`: the document node of a parsed page, or `n` itself when it has no parent."),
+  BuiltinDoc(name: "indexInParent", sig: "indexInParent(n: HtmlNode): int", category: "HTML", desc: "0-based position of the element `n` among the ELEMENT children of its parent; -1 for a node that is not an element or has no parent."),
+  BuiltinDoc(name: "setAttr", sig: "setAttr(n: var HtmlNode | var seq[HtmlNode], name: string, value: string)", category: "HTML", desc: "Set the attribute `name` (lower-cased) of an element, or of every element of a list, to `value`: an existing attribute keeps its place, a new one goes last. Needs a `var` receiver. A node that is not an element, or a name that is empty or holds white space, `=`, `<`, `>`, `/` or a quote, raises ValueError."),
+  BuiltinDoc(name: "removeAttr", sig: "removeAttr(n: var HtmlNode | var seq[HtmlNode], name: string)", category: "HTML", desc: "Remove the attribute `name` of an element or of every element of a list; nothing happens when it is absent. Needs a `var` receiver."),
+  BuiltinDoc(name: "addClass", sig: "addClass(n: var HtmlNode | var seq[HtmlNode], cls: string)", category: "HTML", desc: "Add the class names of `cls` (separated by white space) that the element does not have yet, at the end of its class attribute (created when missing). Needs a `var` receiver."),
+  BuiltinDoc(name: "removeClass", sig: "removeClass(n: var HtmlNode | var seq[HtmlNode], cls: string)", category: "HTML", desc: "Remove the class names of `cls`; the class attribute disappears when no class is left. Needs a `var` receiver."),
+  BuiltinDoc(name: "toggleClass", sig: "toggleClass(n: var HtmlNode | var seq[HtmlNode], cls: string)", category: "HTML", desc: "Toggle every class name of `cls`: remove it when the element has it, add it otherwise. Needs a `var` receiver."),
+  BuiltinDoc(name: "setText", sig: "setText(n: var HtmlNode | var seq[HtmlNode], text: string)", category: "HTML", desc: "Replace the content of an element or document node by ONE text node holding `text` (no child for an empty string); the text is escaped on output, never parsed as HTML. For a text, comment or doctype node it replaces the payload. A void element raises ValueError. Needs a `var` receiver."),
+  BuiltinDoc(name: "setHtml", sig: "setHtml(n: var HtmlNode | var seq[HtmlNode], html: string)", category: "HTML", desc: "Replace the content of an element (or document) by the nodes parsed from `html` (the parser of parseHtml); script, style, textarea and title take the string as one text node. A text or comment node and a void element raise ValueError. Needs a `var` receiver."),
+  BuiltinDoc(name: "remove", sig: "remove(n: var HtmlNode | var seq[HtmlNode])", category: "HTML", desc: "Take the node (every node of a list) out of its parent; it keeps its content and can be inserted again, a node without parent is left alone. Needs a `var` receiver."),
+  BuiltinDoc(name: "append", sig: "append(n: var HtmlNode, what: HtmlNode | seq[HtmlNode])", category: "HTML", desc: "Insert `what` as the LAST child(ren) of the element or document `n`. A node that already has a parent is MOVED. ValueError when `what` is `n` or one of its ancestors, is a document node, or when `n` is a void, text or comment node; a failing call changes nothing. Needs a `var` receiver."),
+  BuiltinDoc(name: "prepend", sig: "prepend(n: var HtmlNode, what: HtmlNode | seq[HtmlNode])", category: "HTML", desc: "Insert `what` as the FIRST child(ren) of `n`; same rules as append."),
+  BuiltinDoc(name: "before", sig: "before(n: var HtmlNode, what: HtmlNode | seq[HtmlNode])", category: "HTML", desc: "Insert `what` as sibling(s) right before `n` (ValueError when `n` has no parent or `what` is `n` itself); same moving and cycle rules as append."),
+  BuiltinDoc(name: "after", sig: "after(n: var HtmlNode, what: HtmlNode | seq[HtmlNode])", category: "HTML", desc: "Insert `what` as sibling(s) right after `n`; same rules as before."),
+  BuiltinDoc(name: "replaceWith", sig: "replaceWith(n: var HtmlNode, what: HtmlNode | seq[HtmlNode])", category: "HTML", desc: "Put `what` in the place of `n` in its parent and detach `n` (ValueError when `n` has no parent or `what` is `n` itself); same moving and cycle rules as append."),
+  BuiltinDoc(name: "newElement", sig: "newElement(tag: string): HtmlNode", category: "HTML", desc: "A new DETACHED element (no parent, no children). The tag is lower-cased and must be letters, digits and `-`, starting with a letter, else ValueError."),
+  BuiltinDoc(name: "newText", sig: "newText(text: string): HtmlNode", category: "HTML", desc: "A new detached text node holding `text` (escaped on output)."),
+  BuiltinDoc(name: "cloneNode", sig: "cloneNode(n: HtmlNode, deep: bool = true): HtmlNode", category: "HTML", desc: "A detached copy of `n` (no parent): with `deep` (default) the whole subtree is copied, otherwise only the node and its attributes."),
+  BuiltinDoc(name: "parseHtmlFragment", sig: "parseHtmlFragment(html: string): seq[HtmlNode]", category: "HTML", desc: "Parse `html` like parseHtml and return its top-level nodes, DETACHED (parent nil), ready for append, prepend, before, after and replaceWith."),
+  BuiltinDoc(name: "prettyHtml", sig: "prettyHtml(n: HtmlNode, indent: int = 2): string", category: "HTML", desc: "Indented HTML for reading: one node per line, children indented by `indent` spaces (negative: ValueError). White-space-only text is dropped, other text trimmed and collapsed; void elements, script, style, textarea, title and pre are written unchanged. It may render differently from the input."),
+  BuiltinDoc(name: "fromHtmlTable", sig: "fromHtmlTable(n: HtmlNode, expandSpans: bool = true): seq[seq[string]]", category: "HTML", desc: "Read a <table> element as rows of cell texts (text of each td/th, white space collapsed): the rows are its tr elements (also inside thead/tbody/tfoot; a nested table is part of its cell, not of the rows), header cells are ordinary cells of the first row. With expandSpans (default) a cell with colspan/rowspan fills every position it covers, like pandas.read_html; with false every cell gives exactly one entry. Any other node is a ValueError."),
+  BuiltinDoc(name: "htmlToJson", sig: "htmlToJson(n: HtmlNode | seq[HtmlNode]): JsonNode", category: "HTML", desc: "The tree below `n` as JSON: an element is {\"type\": \"element\", \"tag\", \"attrs\": {name: value}, \"children\": [...]}, text, comment and doctype nodes are {\"type\", \"text\"}, a document is {\"type\": \"document\", \"children\"}. A list gives a JSON array."),
   BuiltinDoc(name: "isNil", sig: "isNil(r: ref T): bool", category: "Ref", desc: "True when a `ref` value is nil."),
   BuiltinDoc(name: "newRef", sig: "newRef(x: T): ref T", category: "Ref", desc: "Wrap a seq, Table, tuple or object in a shared `ref` instance (reference semantics)."),
   BuiltinDoc(name: "deref", sig: "deref(r: ref T): T", category: "Ref", desc: "Return an independent value copy of what a `ref` points to."),

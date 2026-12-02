@@ -8,6 +8,8 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
   3. row syntax      : every BuiltinDoc row is one well-formed line with properly escaped quotes
   4. duplicate labels : no `of "name":` label appears twice inside checkBuiltinCall / evalBuiltin
                         (the Nim compiler also rejects it, but this names the culprit)
+  5. HTML wiring      : every BuiltinDocs row of category "HTML" is in NashBuiltinFuncs (src/16), and every row whose first
+                        parameter is an HtmlNode is in HtmlMethods (src/19), whose first parameter is a seq[HtmlNode] in HtmlSeqMethods
 Exit code 0 = everything in sync.
 """
 import re
@@ -76,6 +78,30 @@ def main():
         if n in seen:
             problems.append("duplicate label '%s' in evalBuiltin (13)" % n)
         seen.add(n)
+
+    comp = read("src/19_completion.nim")
+
+    def name_list(text, pattern):
+        mm = re.search(pattern, text, re.S)
+        return set(re.findall(r'"([^"]+)"', mm.group(1))) if mm else None
+
+    html_methods = name_list(comp, r"\bHtmlMethods = \[(.*?)\]")
+    html_seq_methods = name_list(comp, r"\bHtmlSeqMethods = \[(.*?)\]")
+    nash_funcs = name_list(docs, r"NashBuiltinFuncs = \[(.*?)\n  \]")
+    for what, found in (("HtmlMethods", html_methods), ("HtmlSeqMethods", html_seq_methods), ("NashBuiltinFuncs", nash_funcs)):
+        if found is None:
+            problems.append("%s not found (src/19_completion.nim / src/16_runner_docs.nim)" % what)
+    for n, sig, cat in re.findall(r'BuiltinDoc\(name: "([^"]+)", sig: "((?:[^"\\]|\\.)*)", category: "([^"]*)"', docs):
+        if cat != "HTML":
+            continue
+        if nash_funcs is not None and n not in nash_funcs:
+            problems.append("HTML builtin '%s' is missing from NashBuiltinFuncs (16)" % n)
+        fm = re.match(r"^[^(]+\(\w+: (?:var )?([^,)]+)", sig)
+        first = fm.group(1).strip() if fm else ""
+        if (first == "HtmlNode" or first.startswith("HtmlNode |")) and html_methods is not None and n not in html_methods:
+            problems.append("'%s' takes an HtmlNode but is missing from HtmlMethods (19)" % n)
+        if first == "seq[HtmlNode]" and html_seq_methods is not None and n not in html_seq_methods:
+            problems.append("'%s' takes a seq[HtmlNode] but is missing from HtmlSeqMethods (19)" % n)
 
     if problems:
         print("OUT OF SYNC:")

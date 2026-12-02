@@ -1,0 +1,14 @@
+# form pseudo-classes read the static attributes
+let f = parseHtml('<h1>t</h1><h6>s</h6><h7>no</h7><form><input type="text" name="a"><input type="checkbox" checked><input type="radio" name="r"><input type="CHECKBOX" checked><select><option selected>o1</option><option>o2</option></select><textarea disabled>t</textarea><button disabled>b</button><p disabled>x</p></form>')
+proc tagList(xs: seq[HtmlNode]): string =
+  var r: seq[string] = @[]
+  for x in xs:
+    r.add(x.tag)
+  return r.join(",")
+echo tagList(f.select(":header"))
+echo f.select(":input").len
+echo tagList(f.select(":checked"))
+echo tagList(f.select(":disabled"))
+echo f.select("input:checked").len
+echo f.select("option:checked")[0].text
+echo tagList(f.select("form :input:not(:disabled)"))

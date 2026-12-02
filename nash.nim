@@ -1,11 +1,14 @@
 import std/[os, osproc, tables, hashes, strutils, sequtils, terminal, json, streams, algorithm, times, monotimes]
 from std/posix import nil
 from std/unicode import nil
+import times
 
 # ---- source parts (textual `include`, order matters) ----
 include "src/01_diagnostics.nim"
 include "src/02_regex_engine.nim"
 include "src/03_process_handles.nim"
+include "src/03b_html_dom.nim"
+include "src/03c_css_select.nim"
 include "src/04_types_ast.nim"
 include "src/04b_times.nim"
 include "src/05_values_json.nim"

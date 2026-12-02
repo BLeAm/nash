@@ -1,0 +1,53 @@
+# every failing mutation raises a catchable ValueError and changes nothing
+var doc = parseHtml('<div><p>x</p></div>')
+var d = doc.selectFirst("div")
+var p = doc.selectFirst("p")
+try:
+  p.append(d)
+except e:
+  echo e.contains("own descendants")
+try:
+  d.append(d)
+except e:
+  echo "self"
+echo doc
+var br = newElement("br")
+try:
+  br.append(newElement("i"))
+except e:
+  echo e.contains("void element")
+try:
+  d.before(d)
+except e:
+  echo e.contains("next to itself")
+var lone = newElement("p")
+try:
+  lone.after(newElement("b"))
+except e:
+  echo e.contains("no parent")
+try:
+  d.append(doc)
+except e:
+  echo e.contains("document node")
+try:
+  d.setAttr("bad name", "x")
+except e:
+  echo e.contains("invalid attribute name")
+var t = newText("x")
+try:
+  t.setAttr("a", "b")
+except e:
+  echo e.contains("not an element")
+try:
+  br.setText("x")
+except e:
+  echo e.contains("void element")
+try:
+  t.setHtml("<b>x</b>")
+except e:
+  echo e.contains("not an element or a document")
+try:
+  var z = newElement("1x")
+except e:
+  echo e.contains("invalid tag name")
+echo doc

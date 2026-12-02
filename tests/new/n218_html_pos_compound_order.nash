@@ -1,0 +1,3 @@
+# expect-error: must be the last part of its compound selector
+let doc = parseHtml('<ul><li class="x">a</li></ul>')
+echo doc.select("li:first.x").len

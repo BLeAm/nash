@@ -112,7 +112,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     of tnEnum:
       if s.tdBody.tnEnumMembers.len == 0:
         cfail("TypeError", "Enum '" & s.tdName & "' must have at least one member", s.line, tc.curFile)
-      let et = NType(kind: tkEnum, enumName: s.tdName, enumMembers: s.tdBody.tnEnumMembers)
+      let et = NType(kind: tkEnum, enumName: s.tdName, enumMembers: s.tdBody.tnEnumMembers,
+                     enumValues: s.tdBody.tnEnumValues)
       tc.types[s.tdName] = et
       for idx, m in et.enumMembers:
         tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
@@ -642,5 +643,5 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if s.blockLabel.len > 0: tc.blockLabels.setLen(tc.blockLabels.len - 1)
     dec tc.blockDepth
   of skDiscard:
-    discard
+    if not s.discardExpr.isNil: discard tc.checkExpr(s.discardExpr)
 

@@ -1,0 +1,6 @@
+true
+<ul class="m"><li>x</li></ul>
+<ul class="m"></ul>
+<ul class="m"><li>x</li></ul>
+<ul class="n"><li>y</li></ul>
+false

@@ -1,0 +1,25 @@
+# html-2-select: combinators
+proc show(ns: seq[HtmlNode]): string =
+  var parts: seq[string] = @[]
+  for n in ns:
+    parts.add(n.tag & "#" & n.attr("id"))
+  if parts.len == 0:
+    result = "-"
+  else:
+    result = parts.join(",")
+let doc = parseHtml("<html><body id=b><div id=d1><section id=s1><p id=p1>a</p><p id=p2>b</p><span id=sp1>c</span></section><p id=p3>d</p></div><div id=d2><p id=p4>e</p></div></body></html>")
+echo "div p => " & show(doc.select("div p"))
+echo "div > p => " & show(doc.select("div > p"))
+echo "div > section > p => " & show(doc.select("div > section > p"))
+echo "p + p => " & show(doc.select("p + p"))
+echo "p + span => " & show(doc.select("p + span"))
+echo "p ~ span => " & show(doc.select("p ~ span"))
+echo "p ~ p => " & show(doc.select("p ~ p"))
+echo "section + p => " & show(doc.select("section + p"))
+echo "div p + p => " & show(doc.select("div p + p"))
+echo "body > div p ~ span => " & show(doc.select("body > div p ~ span"))
+echo "div   >   p => " & show(doc.select("div   >   p"))
+echo "div>p => " & show(doc.select("div>p"))
+echo "section ~ div => " & show(doc.select("section ~ div"))
+echo "p+p~span => " & show(doc.select("p+p~span"))
+echo "body div section p => " & show(doc.select("body div section p"))

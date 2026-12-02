@@ -1,0 +1,16 @@
+let d = parseHtml('<!DOCTYPE html><!-- hi --><DIV ID=main Data-X="1" hidden>t</span></DIV><br/>after')
+echo d.childNodes.len
+echo d.childNodes[0].nodeKind
+echo d.childNodes[1].nodeKind
+let c = d.childNodes[1]
+echo c.text.len
+let v = d.children[0]
+echo v.tag
+echo v.attr("id")
+echo v.attr("data-x")
+echo v.hasAttr("hidden")
+echo v.attr("hidden") == ""
+echo v.text
+echo d.children[1].tag
+echo d.childNodes[4].text
+echo d.outerHtml

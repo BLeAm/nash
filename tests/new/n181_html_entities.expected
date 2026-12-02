@@ -1,0 +1,5 @@
+a & b < c AB © &unknown;x
+<p>a &amp; b &lt; c AB © &amp;unknown;<br>x<img src="a.png" alt="q&quot;r"></p>
+script
+if (a<b && c) {}
+<script>if (a<b && c) {}</script>
