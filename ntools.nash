@@ -30,7 +30,7 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
     echo "Building ...".acColor(acCyan)
 
     res = !?{nashPath}/buildNash {new_nash_name}
-    if res.code != 0:
+    if res.code != 0 or res.output.contains(') Error:'):
       echo res.output
       echo "build is not completed".acColor(acRed)
       return

@@ -1,0 +1,12 @@
+import lib/mod4_public
+import lib/mod4_legacy
+
+echo publicProc(4)
+echo publicValue
+let p: mod4_public.PublicRecord = mod4_public.PublicRecord(id: 7)
+echo p.id
+
+echo legacyProc(5)
+echo legacyValue
+let old: mod4_legacy.LegacyRecord = mod4_legacy.LegacyRecord(value: 9)
+echo old.value

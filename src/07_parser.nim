@@ -159,13 +159,19 @@ proc parseTypeNode(p: var Parser): TypeNode =
     let vt = p.parseTypeNode()
     discard p.expect(tokRBracket)
     return TypeNode(line: ln, kind: tnTable, tnTabKey: kt, tnTabVal: vt)
+  var modName = ""
+  var baseName = name
+  if p.cur.kind == tokDot and p.cur.line == p.prevLine and p.peek().kind == tokIdent:
+    discard p.advance()
+    modName = name
+    baseName = p.advance().lexeme
   if p.cur.kind == tokLBracket and p.cur.line == p.prevLine:
     discard p.advance()
     var targs = @[p.parseTypeNode()]
     while p.match(tokComma): targs.add(p.parseTypeNode())
     discard p.expect(tokRBracket, "Expected ']' after the type arguments")
-    return TypeNode(line: ln, kind: tnNamed, tnName: name, tnArgs: targs)
-  TypeNode(line: ln, kind: tnNamed, tnName: name)
+    return TypeNode(line: ln, kind: tnNamed, tnModule: modName, tnName: baseName, tnArgs: targs)
+  TypeNode(line: ln, kind: tnNamed, tnModule: modName, tnName: baseName)
 
 # The '(' at token index `j` follows whitespace and its matching ')' is followed by '=>' (the head of `(x) => ...`).
 # CONTRACT(06->07): relies on Token.spBefore. Used by command-call syntax and by the postfix loop of parsePrimary,
@@ -556,7 +562,13 @@ proc parseBlock(p: var Parser): seq[Stmt] =
     result.add(p.parseStmt())
   result = applyDefers(result)
 
-proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
+proc parseExportMarker(p: var Parser): bool =
+  if p.cur.kind == tokOp and p.cur.lexeme == "*":
+    discard p.advance()
+    return true
+  false
+
+proc parseObjFieldList(p: var Parser, exported: var seq[bool]): seq[tuple[name: string, typ: TypeNode]] =
   discard p.expect(tokNewline)
   discard p.expect(tokIndent)
   while p.cur.kind notin {tokDedent, tokEof}:
@@ -564,10 +576,15 @@ proc parseObjFieldList(p: var Parser): seq[tuple[name: string, typ: TypeNode]] =
     if p.match(tokDiscard):
       discard p.match(tokNewline); continue
     var names = @[p.expect(tokIdent, "Expected field name").lexeme]
-    while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+    var marks = @[p.parseExportMarker()]
+    while p.match(tokComma):
+      names.add(p.expect(tokIdent).lexeme)
+      marks.add(p.parseExportMarker())
     discard p.expect(tokColon)
     let ft = p.parseTypeNode()
-    for n in names: result.add((n, ft))
+    for i, n in names:
+      result.add((n, ft))
+      exported.add(marks[i])
     discard p.match(tokNewline)
   discard p.expect(tokDedent)
 
@@ -596,6 +613,7 @@ proc parseEnumMember(p: var Parser, members: var seq[string], values: var seq[in
 proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   let ln = p.cur.line
   let name = p.expect(tokIdent, "Expected type name").lexeme
+  let exported = p.parseExportMarker()
   lastTypeGenerics = @[]
   if p.cur.kind == tokLBracket:
     discard p.advance()
@@ -625,7 +643,7 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
         if p.cur.kind == tokNewline: break
         p.parseEnumMember(members, values, explicit)
       discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skTypeDecl, tdName: name,
+    return Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported,
                 tdBody: TypeNode(line: ln, kind: tnEnum, tnEnumMembers: members,
                                  tnEnumValues: (if explicit: values else: @[])))
 
@@ -636,13 +654,15 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
       if not (p.cur.kind == tokNewline and p.peek().kind == tokIndent):
         # `type MyError = object of CatchableError` with no fields
         discard p.match(tokNewline)
-        return Stmt(line: ln, kind: skTypeDecl, tdName: name,
+        return Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported,
                     tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnParent: parentName,
-                                     tnCommonFields: @[], tnDiscName: "", tnDiscType: nil, tnBranches: @[]))
+                                     tnCommonFields: @[], tnCommonExported: @[],
+                                     tnDiscName: "", tnDiscType: nil, tnBranches: @[]))
     discard p.expect(tokNewline)
     discard p.expect(tokIndent)
     var
       common: seq[tuple[name: string, typ: TypeNode]]
+      commonExported: seq[bool]
       discName = ""
       discType: TypeNode = nil
       branches: seq[ObjBranchSyntax]
@@ -670,28 +690,40 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
               tags.add(tk.lexeme)
               if not p.match(tokComma): break
             discard p.expect(tokColon)
-            branches.add(ObjBranchSyntax(tags: tags, isElse: false, fields: p.parseObjFieldList()))
+            var branchExported: seq[bool]
+            let branchFields = p.parseObjFieldList(branchExported)
+            branches.add(ObjBranchSyntax(tags: tags, isElse: false, fields: branchFields,
+                                         fieldsExported: branchExported))
           elif p.match(tokElse):
             discard p.expect(tokColon)
-            branches.add(ObjBranchSyntax(tags: @[], isElse: true, fields: p.parseObjFieldList()))
+            var branchExported: seq[bool]
+            let branchFields = p.parseObjFieldList(branchExported)
+            branches.add(ObjBranchSyntax(tags: @[], isElse: true, fields: branchFields,
+                                         fieldsExported: branchExported))
           else:
             break
         if indentedCase: discard p.expect(tokDedent)
       else:
         var names = @[p.expect(tokIdent, "Expected field name").lexeme]
-        while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+        var marks = @[p.parseExportMarker()]
+        while p.match(tokComma):
+          names.add(p.expect(tokIdent).lexeme)
+          marks.add(p.parseExportMarker())
         discard p.expect(tokColon)
         let ft = p.parseTypeNode()
-        for n in names: common.add((n, ft))
+        for i, n in names:
+          common.add((n, ft))
+          commonExported.add(marks[i])
         discard p.match(tokNewline)
     discard p.expect(tokDedent)
-    return Stmt(line: ln, kind: skTypeDecl, tdName: name,
-                tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnParent: parentName, tnCommonFields: common,
+    return Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported,
+                tdBody: TypeNode(line: ln, kind: tnObject, isRef: refDecl, tnParent: parentName,
+                                 tnCommonFields: common, tnCommonExported: commonExported,
                                  tnDiscName: discName, tnDiscType: discType, tnBranches: branches))
 
   let tn = p.parseTypeNode()
   discard p.match(tokNewline)
-  Stmt(line: ln, kind: skTypeDecl, tdName: name, tdBody: tn)
+  Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported, tdBody: tn)
 
 proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   let ln = p.cur.line
@@ -706,6 +738,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
   names.add(p.expect(tokIdent, "Expected variable name").lexeme)
+  let exported = p.parseExportMarker()
   var tn: TypeNode = nil
   var init: Expr = nil
   if p.match(tokColon): tn = p.parseTypeNode()
@@ -713,7 +746,15 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   if tn.isNil and init.isNil:
     cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
   discard p.match(tokNewline)
-  Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varType: tn, varInit: init)
+  Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varExported: @[exported],
+       varType: tn, varInit: init)
+
+# `Name` or `mod.Name` after `except`; the checker (11) rewrites the qualified form to the plain type name.
+proc parseExcTypeTail(p: var Parser, first: string): string =
+  result = first
+  if p.cur.kind == tokDot:
+    discard p.advance()
+    result.add("." & p.expect(tokIdent, "Expected exception type after '.'").lexeme)
 
 proc parseImportItem(p: var Parser): string =
   if p.cur.kind == tokStr: return p.advance().lexeme
@@ -893,8 +934,9 @@ proc parseStmt(p: var Parser): Stmt =
         if p.cur.kind == tokColon and not first[0].isUpperAscii():
           bVar = first                         # legacy form `except e:`  (e is the message string)
         else:
-          bTypes.add(first)
-          while p.match(tokComma): bTypes.add(p.expect(tokIdent, "Expected exception type").lexeme)
+          bTypes.add(p.parseExcTypeTail(first))
+          while p.match(tokComma):
+            bTypes.add(p.parseExcTypeTail(p.expect(tokIdent, "Expected exception type").lexeme))
           if p.cur.kind == tokIdent and p.cur.lexeme == "as":
             discard p.advance()
             bVar = p.expect(tokIdent).lexeme
@@ -933,6 +975,7 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     let name = (if p.cur.kind in {tokOp, tokDollar, tokCaret}: p.advance().lexeme
                 else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme)
+    let exported = p.parseExportMarker()
     var gNames: seq[string]
     var gCons: seq[seq[string]]
     if p.cur.kind == tokLBracket:
@@ -961,7 +1004,8 @@ proc parseStmt(p: var Parser): Stmt =
     if gNames.len > 0:
       genId = genericSources.len
       genericSources.add(p.toks[procStartPos ..< p.pos])
-    return Stmt(line: ln, kind: skProc, procName: name, procParams: params, procRet: ret, procBody: body,
+    return Stmt(line: ln, kind: skProc, procName: name, procExported: exported,
+                procParams: params, procRet: ret, procBody: body,
                 procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl,
                 procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId)
 

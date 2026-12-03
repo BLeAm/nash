@@ -1,0 +1,12 @@
+proc publicProc*(x: int): int = x + 1
+proc privateProc(x: int): int = x + 2
+
+var publicValue* = 40
+var privateValue = 99
+
+type
+  PublicRecord* = object
+    id*: int
+    secret: int
+  HiddenRecord = object
+    value: int

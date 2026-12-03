@@ -1,0 +1,15 @@
+import lib/qbox
+
+let qFactor = 99
+
+proc qLabel(v: int): string = "n=" & $v
+
+var b: qbox.QBox[int] = qbox.QBox[int](value: 5)
+echo b.value
+let t = qbox.QTagged[string](item: "hi", origin: qbox.qOrigin())
+echo t.item
+echo t.origin.y
+echo qbox.qScale(b.value)
+echo qbox.qDescribe(3)
+echo qbox.qShift(qbox.qOrigin(), 1)
+echo qFactor

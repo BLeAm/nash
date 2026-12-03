@@ -1,0 +1,3 @@
+# expect-error: Unknown type 'Nope' in module 'qshapes'
+import lib/qshapes
+var x: qshapes.Nope

@@ -38,7 +38,7 @@ var
       if config.include.len > 0:
         config.include
       else:
-        walkDirRec(".").filter((e:string) => not(
+        var res = walkDirRec(".").filter((e:string) => not(
           e in config.exclude 
             or 
           e.endsWith(".bak")
@@ -48,9 +48,8 @@ var
           e.startsWith("./tests/")
             or
           e.endsWith(".py")
-            or
-          not($$"file {e}".contains("text")) #is text file
-        ))
+        )).join(" ")
+        shOut(&"blibs/fobin {res}").split(" ")
 proc writeHeader(rfile:string, config:Config) =
   writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var

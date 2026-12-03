@@ -9,6 +9,8 @@ type
     isEnumConst: bool
     slot: int
     ownerProcId: int
+    isExported: bool
+    ownerFile: string
 
   # NOTE(design): one ModuleInfo per compiled file (section 19.2). No new TypeKind/ValKind (R9): module
   # symbols keep their flat global slots in vm.globals; ModuleInfo only controls compile-time visibility.
@@ -17,9 +19,10 @@ type
     shortName: string                    # splitFile(absPath).name
     scope: TypeScope                     # the module's top level (== tc.globalScope while it is checked)
     exports: TypeScope                   # filled by mod-4-export-star (nil until then)
-    types: Table[string, NType]          # mod-3; until then types stay in tc.types
-    genericTypes: Table[string, Stmt]    # mod-3; until then tc.genericTypes
-    genericProcs: Table[string, seq[Stmt]]   # mod-3; until then tc.genericProcs
+    types: Table[string, NType]          # exported types declared by this module (for `mod.T`); tc.types stays global
+    genericTypes: Table[string, Stmt]    # exported generic types; tc.genericTypes stays global
+    genericProcs: Table[string, seq[Stmt]]   # exported generic procs
+    mixinFrom: ModuleInfo                # non-nil only while a generic of this module is instantiated for another
     convs: seq[tuple[name: string, info: SymInfo]]   # mod-3; until then tc.convs
     hasStarExports: bool                 # mod-4
     activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
@@ -196,7 +199,7 @@ proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
   if not root.isNil and not root.homeModule.isNil:
     let imps = root.homeModule.activeImports
     for i in countdown(imps.high, 0):
-      let ms = imps[i].modInfo.scope
+      let ms = imps[i].modInfo.exportScope()
       if name in ms.syms and imps[i].importAllows(name): return (true, ms.syms[name])
   (false, SymInfo())
 
@@ -229,7 +232,7 @@ proc sameType(a, b: NType): bool =
 
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
-proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
+proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int, tmpl: Stmt = nil): NType
 
 proc newSetType(elem: NType): NType =
   NType(kind: tkTable, tabKey: elem, tabVal: tBool, tabIsSet: true)
@@ -245,10 +248,41 @@ proc isSeqLike(t: NType): bool =
 proc elemOf(t: NType): NType =
   if t.kind == tkSeq: t.seqElem else: t.tabKey
 
+# CONTRACT(mod-3->mod-4): qualified type lookup reads module tables populated with exported declarations only.
+proc lookupModuleType(mods: seq[ModuleInfo], name: string): (bool, NType) =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].types: return (true, mods[i].types[name])
+  (false, NType(nil))
+
+proc lookupModuleGenericType(mods: seq[ModuleInfo], name: string): Stmt =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].genericTypes: return mods[i].genericTypes[name]
+  nil
+
+# NOTE(design): in a type position a value symbol cannot be meant, so a local named like the module does not shadow it.
+proc resolveQualifiedType(tc: TypeChecker, modName, name: string, targs: seq[NType], line: int): NType =
+  let mods = tc.curModule.moduleAliases.getOrDefault(modName)
+  if mods.len == 0:
+    cfail("TypeError", "Unknown module '" & modName & "' in type '" & modName & "." & name & "'", line, tc.curFile)
+  let tmpl = lookupModuleGenericType(mods, name)
+  if targs.len > 0:
+    if tmpl.isNil:
+      cfail("TypeError", "Module '" & modName & "' has no generic type '" & name & "'", line, tc.curFile)
+    return tc.instantiateGenericType(name, targs, line, tmpl)
+  let (ok, t) = lookupModuleType(mods, name)
+  if ok: return t
+  if not tmpl.isNil:
+    cfail("TypeError", "Generic type '" & modName & "." & name & "' needs type arguments", line, tc.curFile)
+  cfail("TypeError", "Unknown type '" & name & "' in module '" & modName & "'", line, tc.curFile)
+
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
   if tn.isNil: return tVoid
   case tn.kind
   of tnNamed:
+    if tn.tnModule.len > 0:
+      var qargs: seq[NType]
+      for a in tn.tnArgs: qargs.add(tc.resolveType(a))
+      return tc.resolveQualifiedType(tn.tnModule, tn.tnName, qargs, tn.line)
     if tn.tnArgs.len > 0:
       var targs: seq[NType]
       for a in tn.tnArgs: targs.add(tc.resolveType(a))

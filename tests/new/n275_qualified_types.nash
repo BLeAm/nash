@@ -1,0 +1,14 @@
+import lib/qshapes
+
+proc shiftPt(p: qshapes.QPoint, d: int): qshapes.QPoint =
+  qshapes.QPoint(x: p.x + d, y: p.y + d)
+
+var a: qshapes.QPoint = qshapes.QPoint(x: 1, y: 2)
+let b = shiftPt(a, 10)
+echo b.x
+echo b.y
+echo qshapes.qSum(b)
+var pts: seq[qshapes.QPoint] = @[a, b]
+echo pts.len
+let k: qshapes.QKind = qshapes.QKind.qkBig
+echo k == qshapes.qkBig

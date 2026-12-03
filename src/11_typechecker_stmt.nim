@@ -19,9 +19,17 @@ proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
 
 # Checks one `except` branch; returns the (isGlobal, slot) of its variable.
 # Legacy `except e:` (no type) keeps `e` as the message string; `except T as e:` binds a `ref T`.
-proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
+proc checkExcBranch(tc: TypeChecker, types: var seq[string], varName: string,
                     body: seq[Stmt], line: int): (bool, int) =
   var vt = tc.types["Exception"]
+  # INVARIANT: the VM matches exceptions by plain type name, so `mod.Err` must not survive checking
+  for i in 0 ..< types.len:
+    let dot = types[i].find('.')
+    if dot < 0: continue
+    let qt = tc.resolveQualifiedType(types[i][0 ..< dot], types[i][dot + 1 .. ^1], @[], line)
+    if not isExcType(qt):
+      cfail("TypeError", "'" & types[i] & "' is not an exception type", line, tc.curFile)
+    types[i] = qt.objName
   for tn in types:
     if tn notin tc.types or not isExcType(tc.types[tn]):
       cfail("TypeError", "'" & tn & "' is not an exception type", line, tc.curFile)
@@ -61,6 +69,61 @@ proc mutIterParts(e: Expr): (string, Expr) =
   ("", nil)
 
 proc checkStmtInner(tc: TypeChecker, s: Stmt)
+
+proc moduleHasStarExports(stmts: seq[Stmt]): bool =
+  for st in stmts:
+    case st.kind
+    of skGroup:
+      if moduleHasStarExports(st.grpStmts): return true
+    of skVar:
+      for flag in st.varExported:
+        if flag: return true
+    of skProc:
+      if st.procExported: return true
+    of skTypeDecl:
+      if st.tdExported: return true
+      if st.tdBody.kind == tnObject:
+        for flag in st.tdBody.tnCommonExported:
+          if flag: return true
+        for branch in st.tdBody.tnBranches:
+          for flag in branch.fieldsExported:
+            if flag: return true
+    else:
+      discard
+  false
+
+proc shouldExport(tc: TypeChecker, marked: bool): bool {.inline.} =
+  not tc.curModule.hasStarExports or marked
+
+proc markSymbolExported(tc: TypeChecker, name: string, exported: bool) =
+  if tc.curProcId != 0 or tc.scope != tc.globalScope: return
+  if name in tc.scope.syms:
+    var info = tc.scope.syms[name]
+    info.isExported = exported
+    info.ownerFile = tc.curFile
+    tc.scope.syms[name] = info
+    if name in tc.scope.overloads:
+      var overloads = tc.scope.overloads[name]
+      for i in 0 ..< overloads.len:
+        if overloads[i].slot == info.slot:
+          overloads[i].isExported = exported
+          overloads[i].ownerFile = tc.curFile
+      tc.scope.overloads[name] = overloads
+
+proc buildModuleExports(m: ModuleInfo) =
+  let ex = newScope()
+  for name, info in m.scope.syms:
+    if not m.hasStarExports or info.isExported:
+      ex.syms[name] = info
+  for name, items in m.scope.overloads:
+    var visible: seq[SymInfo]
+    for info in items:
+      if not m.hasStarExports or info.isExported:
+        visible.add(info)
+    if visible.len > 0:
+      ex.overloads[name] = visible
+      ex.syms[name] = visible[^1]
+  m.exports = ex
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
   inc tc.stmtDepth
@@ -112,7 +175,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       tc.scope = m.scope
       try:
         let subStmts = parseProgram(readFile(absPath), absPath)
+        m.hasStarExports = moduleHasStarExports(subStmts)
         for st in subStmts: tc.checkStmt(st)
+        m.buildModuleExports()
         s.impCompiled.add((absPath, subStmts))
       finally:
         tc.scope = savedScope
@@ -126,6 +191,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
   of skTypeDecl:
     if s.tdGenericParams.len > 0:
       tc.genericTypes[s.tdName] = s            # instantiated on demand (Box[int] ...)
+      if tc.shouldExport(s.tdExported):
+        tc.curModule.genericTypes[s.tdName] = s
       return
     case s.tdBody.kind
     of tnEnum:
@@ -135,7 +202,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
                      enumValues: s.tdBody.tnEnumValues)
       tc.types[s.tdName] = et
       for idx, m in et.enumMembers:
-        tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
+        tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true,
+                                   slot: idx, isExported: tc.shouldExport(s.tdExported), ownerFile: tc.curFile)
     of tnObject:
       let objT = NType(kind: tkObject, objName: s.tdName, isRef: s.tdBody.isRef)
       tc.types[s.tdName] = objT       # registered early so `ref object` types can refer to themselves
@@ -153,10 +221,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         for pf in pt.objFields:
           fields.add(pf)
           seen[pf.name] = true
-      for cf in s.tdBody.tnCommonFields:
+      for i, cf in s.tdBody.tnCommonFields:
         if cf.name in seen: cfail("TypeError", "Duplicate field '" & cf.name & "'", s.line, tc.curFile)
         seen[cf.name] = true
-        fields.add(ObjectFieldDef(name: cf.name, typ: tc.resolveType(cf.typ)))
+        let marked = i < s.tdBody.tnCommonExported.len and s.tdBody.tnCommonExported[i]
+        fields.add(ObjectFieldDef(name: cf.name, typ: tc.resolveType(cf.typ),
+                                  isPrivate: tc.curModule.hasStarExports and not marked,
+                                  ownerFile: tc.curFile))
       var dType: NType = nil
       let dName = s.tdBody.tnDiscName
       if dName.len > 0:
@@ -165,18 +236,22 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         dType = tc.resolveType(s.tdBody.tnDiscType)
         if dType.kind notin {tkEnum, tkInt, tkBool}:
           cfail("TypeError", "Case object discriminator must be enum, int, or bool", s.line, tc.curFile)
-        fields.add(ObjectFieldDef(name: dName, typ: dType))
+        fields.add(ObjectFieldDef(name: dName, typ: dType,
+                                  isPrivate: tc.curModule.hasStarExports, ownerFile: tc.curFile))
         for br in s.tdBody.tnBranches:
           if not br.isElse and dType.kind == tkEnum:
             for tg in br.tags:
               if tg notin dType.enumMembers:
                 cfail("TypeError", "'" & tg & "' is not a member of enum '" & dType.enumName & "'", s.line, tc.curFile)
-          for bf in br.fields:
+          for bi, bf in br.fields:
             if bf.name in seen:
               cfail("TypeError", "Duplicate field '" & bf.name & "' in object '" & s.tdName & "'", s.line, tc.curFile)
             seen[bf.name] = true
+            let marked = bi < br.fieldsExported.len and br.fieldsExported[bi]
             fields.add(ObjectFieldDef(name: bf.name, typ: tc.resolveType(bf.typ),
-                                      discField: dName, discTags: br.tags, isElse: br.isElse))
+                                      discField: dName, discTags: br.tags, isElse: br.isElse,
+                                      isPrivate: tc.curModule.hasStarExports and not marked,
+                                      ownerFile: tc.curFile))
       objT.discName = dName
       objT.discType = dType
       objT.objFields = fields
@@ -186,6 +261,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
             cfail("TypeError", "Object '" & s.tdName & "' cannot contain itself; declare it as 'ref object'", s.line, tc.curFile)
     else:
       tc.types[s.tdName] = tc.resolveType(s.tdBody)
+    # top-level declarations only; generic instances ("Box[int]") are not members of a module
+    if tc.curProcId == 0 and tc.scope == tc.globalScope and '[' notin s.tdName and tc.shouldExport(s.tdExported):
+      tc.curModule.types[s.tdName] = tc.types[s.tdName]
 
   of skVar:
     s.varIsGlobal = @[]
@@ -196,6 +274,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         cfail("TypeError", "Tuple unpacking expects tuple of " & $s.varNames.len & " elements, got " & $it, s.line, tc.curFile)
       for i, nm in s.varNames:
         let (isG, sl) = tc.allocVarSlot(nm, it.tupFields[i].typ, not s.varIsLet)
+        tc.markSymbolExported(nm, false)
         s.varIsGlobal.add(isG)
         s.varSlots.add(sl)
     else:
@@ -217,6 +296,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
             cfail("TypeError", "Variable '" & nm & "' declared as " & $declT & ", got " & $initT, s.line, tc.curFile)
       s.varResolvedType = declT
       let (isG, sl) = tc.allocVarSlot(nm, declT, not s.varIsLet)
+      let marked = s.varExported.len > 0 and s.varExported[0]
+      tc.markSymbolExported(nm, tc.shouldExport(marked))
       s.varIsGlobal.add(isG)
       s.varSlots.add(sl)
 
@@ -527,7 +608,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       var tmplList = tc.genericProcs.getOrDefault(s.procName)
       tmplList.add(s)
       tc.genericProcs[s.procName] = tmplList   # type-checked when instantiated
-      if not tc.curModule.isNil:
+      if not tc.curModule.isNil and tc.shouldExport(s.procExported):
         var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
         mList.add(s)
         tc.curModule.genericProcs[s.procName] = mList
@@ -562,6 +643,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     let (isG, pSlot) = tc.declareProcSym(s.procName, fnT)
     s.procIsGlobal = isG
     s.procSlot = pSlot
+    tc.markSymbolExported(s.procName, tc.shouldExport(s.procExported))
     # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
     # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
     let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())

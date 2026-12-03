@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 48** (2026-12-03). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 50** (2026-12-04). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -45,7 +45,9 @@ rev 44 = docs only: HTML 5 entity names without `;` and `:nth-child(an+b of S)` 
 rev 45 = REPL line & block editors track physical wrapped rows across soft-wrapped input lines (with VT100 delayed-wrap resolution) and clip ghost hints to the remaining columns of the current row (18, 20, 23; section 13); (187 tests passed - green;in sync: 45 lexer words, 242 builtins typed, 248);
 rev 46 = docs only: roadmap and 10-round patch plan for the Nim-grade module / import / namespace / export system (14.9, 15, 19); no source change;
 rev 47 = modules round 1 `mod-1-isolation`: every imported file is type-checked in its own `ModuleInfo` scope; `lookupSym` / `collectProcCandidates` search the local scope chain first, then the direct `activeImports`; `TcSnapshot` mirrors `globalScope`, `modules`, `curModule` and the main module's imports (08, 10, 11, 16, 21; 19.6); tests n270–n271 (189 tests green);
-rev 48 = modules round 2 `mod-2-qualified-exp`: qualified module access `mod.sym`, `mod.proc(args)`, `mod.generic[T](args)`, `mod.EnumType.member`, and `mod.var` assignment/mutation lowered in place to bound `ekIdent`/`ekCall` nodes (08, 10, 11; 19.6); tests n272–n274 (not yet run by the maintainer).
+rev 48 = modules round 2 `mod-2-qualified-exp`: qualified module access `mod.sym`, `mod.proc(args)`, `mod.generic[T](args)`, `mod.EnumType.member`, and `mod.var` assignment/mutation lowered in place to bound `ekIdent`/`ekCall` nodes (08, 10, 11; 19.6); tests n272–n274 (all green);
+rev 49 = modules round 3 `mod-3-qualified-type`: qualified types `mod.T` / `mod.Box[T]`, constructors `mod.Obj(...)`, `of mod.T`, `except mod.Err`, generic instantiation in the home module (04, 07, 08, 10, 11; 19.6); tests n275–n277b (196 tests all green);
+rev 50 = modules round 4 `mod-4-export-star`: opt-in strict visibility from `*` declarations, module export scopes for qualified/unqualified symbols, exported type/generic tables, and private object-field checks (04, 07, 08, 10, 11; 19.6); tests n278–n281 added (200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows).
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -753,7 +755,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 | Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
 | HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | done (rev 40, 184 tests green, status: 18.6) |
-| Nim-grade modules, `import`/`from`/`include`/`export` & namespaces (patches `mod-1-isolation` … `mod-10-polish`, plan in section 19) | Claude / Gemini | master | 04, 06, 07, 08, 10, 11, 14, 15, 16, 17, 19, 21, 22, 24 | in progress: round 2/10 delivered (rev 48; status: 19.6) |
+| Nim-grade modules, `import`/`from`/`include`/`export` & namespaces (patches `mod-1-isolation` … `mod-10-polish`, plan in section 19) | Claude / Gemini | master | 04, 06, 07, 08, 10, 11, 14, 15, 16, 17, 19, 21, 22, 24 | in progress: round 3/10 delivered (rev 49; status: 19.6) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -1241,8 +1243,10 @@ Each round is sized so an AI assistant can read the needed files, write the patc
 | plan | `docs-modules-plan` | delivered (rev 46) | — | this section (architecture + 10-round plan) |
 | 1 | `mod-1-isolation` | done (rev 47, base `d6bb966`) — (189 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows, green) | n270–n271 | Files: `08, 10, 11, 16, 21, ARCHITECTURE.md`; `ModuleInfo`/`ImportBinding`, `TypeScope.homeModule`, `tc.modules`/`tc.curModule`; lookup = local chain → direct imports (see notes below) |
 | 2 | `mod-2-qualified-exp` | done (rev 48, base `d6bb966`) — (192 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows, green) | n272–n274 | Files: `08, 10, 11, ARCHITECTURE.md`; `exportScope`, `isLocalSym`, `lookupModuleAlias`, `lookupQualifiedSym`, `collectModuleProcCandidates`, `collectModuleGenericProcs`; `mod.sym` / `mod.proc(...)` / `mod.fn[T](...)` / `mod.Enum.member` / `mod.var = ...` rewritten in place (see notes below) |
-| 3 | `mod-3-qualified-types` | planned | n275–n277 | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md` |
-| 4 | `mod-4-export-star` | planned | n278–n281 | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md` |
+| 3 | `mod-3-qualified-type` | done(by Claude) (rev 49, base `d0c2100`) — (196 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows
+, green) | n275–n277, n277b | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; `TypeNode.tnModule`, `ModuleInfo.types`/`genericTypes`/`mixinFrom`, `resolveQualifiedType`, `enterHome`/`leaveHome` (see notes below) |
+| 4 | `mod-4-export-star` | done(by ChatGPT) (rev 50, base `d0c2100`; 200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows
+, green) | n278–n281 | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; opt-in strict exports, filtered module scopes/type tables, private object fields |
 | 5 | `mod-5-import-syntax` | planned | n282–n286 | Files: `04, 06, 07, 08, 10, 11, ARCHITECTURE.md` (run `check_sync.py`) |
 | 6 | `mod-6-ambiguity-overloads` | planned | n287–n290 | Files: `08, 10, 11, ARCHITECTURE.md` |
 | 7 | `mod-7-include-export` | planned | n291–n294 | Files: `07, 08, 11, 15, ARCHITECTURE.md` |
@@ -1263,6 +1267,18 @@ Each round is sized so an AI assistant can read the needed files, write the patc
 * `ModuleInfo.genericProcs` is now populated alongside `tc.genericProcs` in `skProc` (11), and `collectModuleGenericProcs(mods, name)` (10) selects generic proc templates belonging to `mods` for `mod.fn(...)` and `mod.fn[T](...)`.
 * Qualified variable reads/writes (`mod.x`, `mod.x = v`, `mod.x += 1`, `for x in mod.xs.mitems`), enum members (`mod.member` and `mod.EnumType.member`, including in `case` pattern tags via `staticLiteralTag`), proc/overload/iterator calls (`mod.f(a, k = v)`), and explicit generic calls (`mod.f[T](x)`) are all rewritten in place into bound `ekIdent`/`ekCall` nodes — the VM needed no changes.
 * Next is Round 3 (`mod-3-qualified-types`): regenerate `interfaces.txt` first (new helpers in `08` and `10`), then provide `04, 07, 08, 10, 11, ARCHITECTURE.md`.
+
+**Round 3 notes (rev 49).**
+* `mod.T` reads `ModuleInfo.types` / `genericTypes`, filled by `skTypeDecl` (11). `mod-4` must apply `*` visibility in `lookupModuleType` / `lookupModuleGenericType` (08), which do not use `exportScope`.
+* `tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs` are still global: unqualified type names are visible across modules, and two modules must not declare types of the same name (`sameType` compares names; generic instances are cached by `Name[args]`). This deviates from 19.2 item 2; `mod-6` has to resolve it.
+* A generic type or proc of another module is checked in that module's context (`enterHome` / `leaveHome`, 10). Its body may still call procs and operators of the instantiating module (`ModuleInfo.mixinFrom`, `collectProcCandidates`), but not its variables or constants. Generic proc instances are declared in the home module's scope.
+* Qualified forms are rewritten to plain type names (constructor, `of`, `newException`, `except`): the VM is unchanged.
+* Not done: `object of mod.Parent` (the parser still expects a plain parent name).
+* No new `TypeChecker` / `TypeScope` fields, so `TcSnapshot` (21) is unchanged.
+* Round 4 (`mod-4-export-star`) pre-scans a module's top-level AST for any `*` marker before type-checking it; this is necessary because a later marker makes earlier unmarked declarations private too. `ModuleInfo.exports` filters both symbol and overload tables; `ModuleInfo.types`, `genericTypes`, and `genericProcs` hold only exported qualified entries in strict modules. Local module scopes and the checker's global type registry retain private declarations for the defining module's own checks.
+* Object-field privacy is recorded on `ObjectFieldDef` with the defining file path. Both field reads and named-field construction reject private fields from another file. Discriminator fields are private in strict modules because the current syntax has no export marker on the discriminator declaration.
+* `lookupSym` and `collectProcCandidates` now consult `exportScope()` for unqualified imports; qualified type lookup already uses the module type tables, which Round 4 now filters. The global unqualified type registry remains as noted above and is still a Round 6 concern.
+* Next is Round 5 (`mod-5-import-syntax`): regenerate `interfaces.txt`, then provide `04, 06, 07, 08, 10, 11, ARCHITECTURE.md`.
 
 ### 19.7 How to continue in a fresh chat (AI Hand-off Protocol)
 

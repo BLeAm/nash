@@ -24,6 +24,8 @@ type
     discField: string
     discTags: seq[string]
     isElse: bool
+    isPrivate: bool
+    ownerFile: string
 
   ProcParamType = object
     name: string
@@ -70,12 +72,14 @@ type
     tags: seq[string]
     isElse: bool
     fields: seq[tuple[name: string, typ: TypeNode]]
+    fieldsExported: seq[bool]
 
   TypeNode = ref object
     line: int
     isRef: bool
     case kind: TypeNodeKind
     of tnNamed:
+      tnModule: string            # `mod.Name` / `mod.Box[T]`; "" when unqualified
       tnName: string
       tnArgs: seq[TypeNode]       # Box[int, string]
     of tnSeq:
@@ -90,6 +94,7 @@ type
       tnEnumValues: seq[int]      # one per member when any member has `= <int>`, else empty
     of tnObject:
       tnCommonFields: seq[tuple[name: string, typ: TypeNode]]
+      tnCommonExported: seq[bool]
       tnDiscName: string
       tnDiscType: TypeNode
       tnBranches: seq[ObjBranchSyntax]
@@ -219,6 +224,7 @@ type
     of skVar:
       varIsLet: bool
       varNames: seq[string]
+      varExported: seq[bool]
       varIsGlobal: seq[bool]
       varSlots: seq[int]
       varType: TypeNode
@@ -226,6 +232,7 @@ type
       varInit: Expr
     of skTypeDecl:
       tdName: string
+      tdExported: bool
       tdBody: TypeNode
       tdGenericParams: seq[string]
     of skAssign:
@@ -260,6 +267,7 @@ type
       caseElse: seq[Stmt]
     of skProc:
       procName: string
+      procExported: bool
       procId: int
       procSlot: int
       procIsGlobal: bool
