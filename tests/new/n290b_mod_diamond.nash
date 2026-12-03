@@ -1,0 +1,9 @@
+# the base module is imported directly AND through mod6_dia_mid: one ModuleInfo, one set of globals, no ambiguity
+import lib/mod6_dia_base
+import lib/mod6_dia_mid
+
+echo bump()
+echo bumpTwice()
+echo hits
+let q = mod6_dia_base.hits
+echo q

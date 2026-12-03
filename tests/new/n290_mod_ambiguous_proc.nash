@@ -1,0 +1,6 @@
+# expect-error: ambiguous call to 'twiceOf'
+import lib/mod6_sig_a
+import lib/mod6_sig_b
+
+let r = twiceOf(4)
+echo r

@@ -201,6 +201,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       tc.bindImportItem(m, item, s.line)
 
   of skTypeDecl:
+    if tc.curProcId == 0 and tc.scope == tc.globalScope and '[' notin s.tdName:
+      tc.curModule.ownTypeNames[s.tdName] = true     # a type of this module shadows imported types of that name
     if s.tdGenericParams.len > 0:
       tc.genericTypes[s.tdName] = s            # instantiated on demand (Box[int] ...)
       if tc.shouldExport(s.tdExported):

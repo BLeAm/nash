@@ -25,6 +25,7 @@ type
     mixinFrom: ModuleInfo                # non-nil only while a generic of this module is instantiated for another
     convs: seq[tuple[name: string, info: SymInfo]]   # mod-3; until then tc.convs
     hasStarExports: bool                 # mod-4
+    ownTypeNames: Table[string, bool]    # mod-6: every type (also generic / private) declared at this module's top level
     activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
     moduleAliases: Table[string, seq[ModuleInfo]]   # alias/shortName -> modules (used from mod-2)
 
@@ -237,7 +238,8 @@ proc lookupQualifiedSym(tc: TypeChecker, mods: seq[ModuleInfo], name: string): (
   (false, SymInfo())
 
 # INVARIANT: lookup funnel (19.2) — the local scope chain first, then the DIRECT imports of the module that owns
-# the chain's root scope (not transitive). Until mod-6 a later import wins over an earlier one (old behaviour).
+# the chain's root scope (not transitive). When several imports provide the name the LAST import is returned;
+# unqualified uses report that conflict first (checkAmbiguousSym / checkAmbiguousType, mod-6).
 proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
   var cur = s
   var root: TypeScope = nil
@@ -251,6 +253,69 @@ proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
       let ms = imps[i].modInfo.exportScope()
       if name in ms.syms and imps[i].importAllows(name): return (true, ms.syms[name])
   (false, SymInfo())
+
+# CONTRACT(mod-6): identity of an imported symbol. Global slots are unique in the whole compilation, so one
+# declaration reached through two modules (diamond import, later re-export) is ONE symbol, never an ambiguity.
+proc sameSymbolIdentity(a, b: SymInfo): bool =
+  if a.isEnumConst or b.isEnumConst:
+    return a.isEnumConst and b.isEnumConst and a.slot == b.slot and a.typ == b.typ
+  a.isGlobal and b.isGlobal and a.slot == b.slot
+
+proc symIsProc(i: SymInfo): bool =
+  not i.typ.isNil and i.typ.kind == tkProc and not i.isEnumConst
+
+# The distinct symbols called `name` that the direct imports of the module owning scope `s` provide (import filters
+# applied, local declarations not considered), in import order, each with the alias to qualify it by.
+proc importedSymMatches(s: TypeScope, name: string): seq[tuple[alias: string, info: SymInfo]] =
+  var root = s
+  while not root.isNil and not root.parent.isNil: root = root.parent
+  if root.isNil or root.homeModule.isNil: return
+  for b in root.homeModule.activeImports:
+    if not b.importAllows(name): continue
+    let ms = b.modInfo.exportScope()
+    if name notin ms.syms: continue
+    let info = ms.syms[name]
+    var dup = false
+    for o in result:
+      if sameSymbolIdentity(o.info, info): dup = true
+    if not dup: result.add((alias: b.alias, info: info))
+
+proc ambiguityMsg(what, name, aliasA, aliasB: string): string =
+  "Ambiguous " & what & " '" & name & "' (imported from both '" & aliasA & "' and '" & aliasB &
+    "'); qualify it as '" & aliasA & "." & name & "' or '" & aliasB & "." & name & "'"
+
+# Unqualified use of a value `name`: an error when it is not declared locally and two direct imports provide different
+# non-proc symbols of that name (procs merge into one overload set instead, see collectProcCandidates in 10).
+proc checkAmbiguousSym(tc: TypeChecker, name: string, line: int) =
+  if tc.scope.isLocalSym(name): return
+  let ms = importedSymMatches(tc.scope, name)
+  if ms.len < 2: return
+  for x in ms:
+    if x.info.symIsProc: return
+  cfail("TypeError", ambiguityMsg("identifier", name, ms[0].alias, ms[1].alias), line, tc.curFile)
+
+# Unqualified use of a type `name` (also a generic type): an error when the current module does not declare it itself
+# and two direct imports export different types of that name. NOTE(design): tc.types stays ONE global registry, so
+# this only detects the clash (19.6, round 6 notes).
+proc checkAmbiguousType(tc: TypeChecker, name: string, line: int) =
+  if tc.curModule.isNil or name in tc.curModule.ownTypeNames: return
+  var seenT: seq[NType]
+  var seenG: seq[Stmt]
+  var aliases: seq[string]
+  for b in tc.curModule.activeImports:
+    if not b.importAllows(name): continue
+    if name in b.modInfo.types:
+      let t = b.modInfo.types[name]
+      if t notin seenT:
+        seenT.add(t)
+        aliases.add(b.alias)
+    elif name in b.modInfo.genericTypes:
+      let g = b.modInfo.genericTypes[name]
+      if g notin seenG:
+        seenG.add(g)
+        aliases.add(b.alias)
+  if aliases.len >= 2:
+    cfail("TypeError", ambiguityMsg("type", name, aliases[0], aliases[1]), line, tc.curFile)
 
 proc sameType(a, b: NType): bool =
   if a.isNil or b.isNil: return a.isNil and b.isNil
@@ -332,6 +397,7 @@ proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
       var qargs: seq[NType]
       for a in tn.tnArgs: qargs.add(tc.resolveType(a))
       return tc.resolveQualifiedType(tn.tnModule, tn.tnName, qargs, tn.line)
+    tc.checkAmbiguousType(tn.tnName, tn.line)
     if tn.tnArgs.len > 0:
       var targs: seq[NType]
       for a in tn.tnArgs: targs.add(tc.resolveType(a))

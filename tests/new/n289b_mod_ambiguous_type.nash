@@ -1,0 +1,6 @@
+# expect-error: Ambiguous type 'Item'
+import lib/mod6_ty_a
+import lib/mod6_ty_b
+
+proc itemKind(i: Item): int = 1
+echo 1

@@ -1,0 +1,6 @@
+# expect-error: Ambiguous identifier 'shared'
+import lib/mod6_conf_a
+import lib/mod6_conf_b
+
+let y = shared
+echo y

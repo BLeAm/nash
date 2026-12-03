@@ -1,0 +1,5 @@
+import mod6_dia_base
+
+proc bumpTwice(): int =
+  let a = bump()
+  result = a + bump()

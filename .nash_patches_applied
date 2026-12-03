@@ -70,3 +70,4 @@ mod-2-qualified-exp
 mod-3-qualified-type
 mod-4-export-star
 mod-5-import-syntax
+mod-6-ambiguity-overloads

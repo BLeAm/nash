@@ -1,0 +1,5 @@
+var hits = 0
+
+proc bump(): int =
+  hits += 1
+  result = hits

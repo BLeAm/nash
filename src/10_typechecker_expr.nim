@@ -79,6 +79,9 @@ proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
   # INVARIANT: lookup funnel (19.2) — imported procs come after every local one; a local proc with the same
   # signature shadows the imported one (sigKey de-duplication). Imported non-procs never hide procs.
   if root.isNil or root.homeModule.isNil: return
+  # NOTE(design): an imported proc is dropped only when it is the same declaration (global slot) or when a LOCAL proc
+  # has its signature; equal signatures from two modules both stay and tie in overloadScore ("ambiguous call").
+  let nLocal = result.len
   let imps = root.homeModule.activeImports
   for i in countdown(imps.high, 0):
     if not imps[i].importAllows(name): continue
@@ -89,8 +92,9 @@ proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
     for c in here:
       if c.typ.isNil or c.typ.kind != tkProc or c.isEnumConst: continue
       var dup = false
-      for o in result:
-        if sigKey(o.typ) == sigKey(c.typ): dup = true
+      for oi, o in result:
+        if o.isGlobal and c.isGlobal and o.slot == c.slot: dup = true
+        elif oi < nLocal and sigKey(o.typ) == sigKey(c.typ): dup = true
       if not dup: result.add(c)
   # NOTE(design): like Nim's open symbols, a generic body may call procs/operators of the module that
   # instantiates it (variables and constants of that module stay invisible).
@@ -537,7 +541,7 @@ proc collectModuleProcCandidates(mods: seq[ModuleInfo], name: string): seq[SymIn
       if c.typ.isNil or c.typ.kind != tkProc or c.isEnumConst: continue
       var dup = false
       for o in result:
-        if sigKey(o.typ) == sigKey(c.typ): dup = true
+        if o.isGlobal and c.isGlobal and o.slot == c.slot: dup = true
       if not dup: result.add(c)
 
 # Generic proc templates called `name` declared in `mods`.
@@ -1005,6 +1009,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     let (ok, info) = tc.scope.lookupSym(e.identName)
     if not ok:
       cfail("TypeError", "Undeclared identifier '" & e.identName & "'", e.line, tc.curFile)
+    # mod-6: only the first visit reports a conflict between imports; a node rewritten from `m.x` is already bound
+    # (typ set) and a re-check must not raise for it.
+    if e.typ.isNil: tc.checkAmbiguousSym(e.identName, e.line)
     tc.bindIdent(e, info)
   of ekShell:
     if tc.curIsFunc:
