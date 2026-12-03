@@ -72,3 +72,4 @@ mod-4-export-star
 mod-5-import-syntax
 mod-6-ambiguity-overloads
 mod-7-include-export
+mod-8-search-paths

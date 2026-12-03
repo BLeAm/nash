@@ -1,0 +1,4 @@
+import inner295
+import prec295
+proc outer295Sum(): int = inner295Val() + 1
+proc outer295Which(): string = prec295Which()

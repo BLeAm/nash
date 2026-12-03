@@ -1,0 +1,4 @@
+# `import pkg296` finds lib/pkg296/pkg296.nash; the package imports a sibling file of its own directory
+import pkg296
+echo pkg296Name()
+echo pkg296Twice(21)

@@ -1,0 +1,3 @@
+import helper296
+proc pkg296Name(): string = "pkg296"
+proc pkg296Twice(x: int): int = helper296Double(x)

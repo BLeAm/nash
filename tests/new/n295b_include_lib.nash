@@ -1,0 +1,3 @@
+# include uses the same search order as import
+include inc295
+echo inc295Val()

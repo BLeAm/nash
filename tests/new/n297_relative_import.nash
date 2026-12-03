@@ -1,0 +1,3 @@
+# deep297 imports "../sibling297" and "./leaf297": both are resolved against deep297's own directory
+import lib/rel297/deep/deep297
+echo deep297Sum()

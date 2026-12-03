@@ -14,18 +14,53 @@ proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int)
         cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)
   tc.addImportBinding(m, item)
 
+# Files that `raw` can name inside `dir` (an empty `dir` means `raw` is already a full path): `raw.nash`, `raw.nsh`,
+# then the package form `raw/<last component>.nash|.nsh` when `raw` is a directory. A name with an explicit extension is one file.
+proc importCandidatesIn(dir, raw: string): seq[string] =
+  let stem = if dir.len == 0: raw else: dir / raw
+  if raw.endsWith(".nash") or raw.endsWith(".nsh"): return @[stem]
+  result = @[stem & ".nash", stem & ".nsh"]
+  let last = extractFilename(raw)
+  if last.len > 0 and dirExists(stem):
+    result.add(stem / (last & ".nash"))
+    result.add(stem / (last & ".nsh"))
+
+proc addSearchDir(dirs: var seq[string], d: string) =
+  if d.len == 0: return
+  let n = normalizedPath(absolutePath(d))
+  if n notin dirs: dirs.add(n)
+
+# NOTE(design): search order of 19.4 for a plain name (`foo`, `lib/foo`): the importing file's directory (the working
+# directory when there is no current file, as in the REPL), its `lib/`, the working directory, the `NASH_PATH` entries, then
+# `std/` and `lib/` next to the nash binary. A directory is searched once even if two steps name it.
+proc importSearchDirs(tc: TypeChecker): seq[string] =
+  let base = if tc.dirStack.len > 0: tc.dirStack[^1] else: getCurrentDir()
+  addSearchDir(result, base)
+  addSearchDir(result, base / "lib")
+  addSearchDir(result, getCurrentDir())
+  for d in getEnv("NASH_PATH").split(PathSep):
+    addSearchDir(result, d)
+  for sub in ["std", "lib"]:
+    let d = getAppDir() / sub
+    if dirExists(d): addSearchDir(result, d)
+
+# CONTRACT(11->importers): `import`, `include`, `export` and the `*` pre-scan all resolve through here. The result is
+# normalised (no `..`, no `./`) because the absolute path is the key of tc.modules / tc.loadedModules / tc.loadingStack.
+# `./x` and `../x` are looked up only relative to the importing file; an absolute path is used as is.
 proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
-  var fileNames: seq[string]
-  if raw.endsWith(".nash") or raw.endsWith(".nsh"): fileNames = @[raw]
-  else: fileNames = @[raw & ".nash", raw & ".nsh"]
-  var candidates: seq[string]
-  for fname in fileNames:
-    if tc.dirStack.len > 0:
-      candidates.add(tc.dirStack[^1] / fname)
-    candidates.add(getCurrentDir() / fname)
-  for c in candidates:
-    if fileExists(c): return absolutePath(c)
-  cfail("ImportError", "Module not found: '" & raw & "'", line, tc.curFile)
+  let isAbs = isAbsolute(raw)
+  let isRel = raw.startsWith("./") or raw.startsWith("../")
+  var dirs: seq[string]
+  if isAbs: dirs = @[""]
+  elif isRel: addSearchDir(dirs, if tc.dirStack.len > 0: tc.dirStack[^1] else: getCurrentDir())
+  else: dirs = tc.importSearchDirs()
+  for d in dirs:
+    for c in importCandidatesIn(d, raw):
+      if fileExists(c): return normalizedPath(absolutePath(c))
+  var msg = "Module not found: '" & raw & "' (searched: " & (if isAbs: "absolute path" else: dirs.join(", "))
+  if not isAbs and not isRel and getEnv("NASH_PATH").len == 0: msg.add("; NASH_PATH is not set")
+  msg.add(")")
+  cfail("ImportError", msg, line, tc.curFile)
 
 # Checks one `except` branch; returns the (isGlobal, slot) of its variable.
 # Legacy `except e:` (no type) keeps `e` as the message string; `except T as e:` binds a `ref T`.
