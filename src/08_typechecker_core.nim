@@ -91,13 +91,62 @@ proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
       for idx, mem in tt.enumMembers:
         sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
 
-# Registers `m` as a direct import of the module being checked (idempotent; diamond imports share one ModuleInfo).
-proc addImportBinding(tc: TypeChecker, m: ModuleInfo) =
+# Unions the unqualified visibility of a repeated import of one module into its existing binding (Nim semantics).
+proc mergeImportFilter(b: var ImportBinding, nb: ImportBinding) =
+  if nb.isNilImport: return
+  if b.isNilImport:
+    b.isNilImport = false
+    b.isFrom = nb.isFrom
+    b.allowed = nb.allowed
+    b.excluded = nb.excluded
+    return
+  let oldSel = b.allowed.len > 0
+  let newSel = nb.allowed.len > 0
+  if oldSel and newSel:
+    for n in nb.allowed:
+      if n notin b.allowed: b.allowed.add(n)
+  elif oldSel:
+    var ex: seq[string]
+    for n in nb.excluded:
+      if n notin b.allowed: ex.add(n)
+    b.allowed = @[]
+    b.excluded = ex
+    b.isFrom = false
+  elif newSel:
+    var ex: seq[string]
+    for n in b.excluded:
+      if n notin nb.allowed: ex.add(n)
+    b.excluded = ex
+  else:
+    var ex: seq[string]
+    for n in b.excluded:
+      if n in nb.excluded: ex.add(n)
+    b.excluded = ex
+
+# Registers `m` as a direct import of the module being checked (one binding per module; diamond imports share one ModuleInfo).
+# NOTE(design): `import M as A` registers only `A` for qualified access (Nim); filters come from the ImportItem kind (19.3).
+proc addImportBinding(tc: TypeChecker, m: ModuleInfo, item = ImportItem()) =
   if tc.curModule.isNil or m == tc.curModule: return
-  for b in tc.curModule.activeImports:
-    if b.modInfo == m: return
-  tc.curModule.activeImports.add(ImportBinding(modInfo: m, alias: m.shortName))
-  tc.curModule.moduleAliases.mgetOrPut(m.shortName, @[]).add(m)
+  let alias = if item.alias.len > 0: item.alias else: m.shortName
+  var nb = ImportBinding(modInfo: m, alias: alias)
+  case item.kind
+  of 1:
+    nb.excluded = item.names
+  of 2:
+    nb.isFrom = true
+    nb.allowed = item.names
+  of 3:
+    nb.isFrom = true
+    nb.isNilImport = true
+  else:
+    discard
+  if m notin tc.curModule.moduleAliases.getOrDefault(alias):
+    tc.curModule.moduleAliases.mgetOrPut(alias, @[]).add(m)
+  for i in 0 ..< tc.curModule.activeImports.len:
+    if tc.curModule.activeImports[i].modInfo == m:
+      mergeImportFilter(tc.curModule.activeImports[i], nb)
+      return
+  tc.curModule.activeImports.add(nb)
 
 # Names the main script's module (runner, 16).
 proc registerMainModule(tc: TypeChecker, absPath: string) =

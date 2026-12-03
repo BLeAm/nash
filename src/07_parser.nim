@@ -763,6 +763,18 @@ proc parseImportItem(p: var Parser): string =
     discard p.advance()
     result.add("/" & p.expect(tokIdent, "Expected module name after '/'").lexeme)
 
+# One `path [as alias]` of an import-family statement (19.3).
+proc parseImportPathAlias(p: var Parser): ImportItem =
+  result.path = p.parseImportItem()
+  if p.cur.kind == tokIdent and p.cur.lexeme == "as":
+    discard p.advance()
+    result.alias = p.expect(tokIdent, "Expected module alias after 'as'").lexeme
+
+proc parseImportNames(p: var Parser, after: string): seq[string] =
+  result.add(p.expect(tokIdent, "Expected symbol name after '" & after & "'").lexeme)
+  while p.match(tokComma):
+    result.add(p.expect(tokIdent, "Expected symbol name after ','").lexeme)
+
 proc parseSingleTypeDecl(p: var Parser): Stmt =
   result = p.parseSingleTypeDeclBody()
   result.tdGenericParams = lastTypeGenerics
@@ -807,12 +819,36 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, kind: ekShell, shMode: smBoth,
                 shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true)))
   of tokImport:
-    discard p.advance()
-    var paths = @[p.parseImportItem()]
-    while p.match(tokComma):
-      paths.add(p.parseImportItem())
+    # NOTE(design): `from`/`include`/`export` share tokImport (R9); the lexeme tells them apart.
+    let kw = p.advance().lexeme
+    if kw == "include" or kw == "export":
+      cfail("ParseError", "'" & kw & "' statements are not supported yet", ln, p.file)
+    var items: seq[ImportItem]
+    if kw == "from":
+      var item = p.parseImportPathAlias()
+      if p.cur.kind != tokImport or p.cur.lexeme != "import":
+        cfail("ParseError", "Expected 'import' after 'from " & item.path & "'", p.cur.line, p.file)
+      discard p.advance()
+      if p.match(tokNil):
+        item.kind = 3
+      else:
+        item.kind = 2
+        item.names = p.parseImportNames("import")
+      items.add(item)
+    else:
+      items.add(p.parseImportPathAlias())
+      if p.match(tokExcept):
+        items[0].kind = 1
+        items[0].names = p.parseImportNames("except")
+      else:
+        while p.match(tokComma):
+          items.add(p.parseImportPathAlias())
+        if p.cur.kind == tokExcept:
+          cfail("ParseError", "'except' after 'import' needs a single module", p.cur.line, p.file)
     discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skImport, impRawPaths: paths)
+    var paths: seq[string]
+    for it in items: paths.add(it.path)
+    return Stmt(line: ln, kind: skImport, impRawPaths: paths, impItems: items)
 
   of tokVar, tokLet, tokConst:
     let isLet = p.advance().kind in {tokLet, tokConst}

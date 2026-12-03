@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'baseVal'
+from lib/msyn import twice
+echo baseVal

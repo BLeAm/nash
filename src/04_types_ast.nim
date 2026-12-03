@@ -211,6 +211,14 @@ type
     val: Expr
     hiVal: Expr
 
+  # CONTRACT(07->11): one entry per path of an import-family statement (19.3); kind 0 import, 1 import-except,
+  # 2 from-import names, 3 from-import nil, 4 include, 5 export (4/5 reserved for mod-7).
+  ImportItem = object
+    path: string                         # raw path as written (`lib/math` or a string literal)
+    alias: string                        # `as alias`, "" when absent
+    kind: int
+    names: seq[string]                   # the `except` list (1, 5) or the imported names (2)
+
   StmtKind = enum
     skVar, skTypeDecl, skAssign, skExpr, skEcho,
     skIf, skWhile, skFor, skCase, skProc,
@@ -298,6 +306,7 @@ type
       raiseExpr: Expr
     of skImport:
       impRawPaths: seq[string]
+      impItems: seq[ImportItem]          # mod-5; impItems[i] describes impRawPaths[i]
       impCompiled: seq[tuple[path: string, stmts: seq[Stmt]]]
     of skReturn:
       retExpr: Expr

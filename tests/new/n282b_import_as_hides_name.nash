@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'msyn'
+import lib/msyn as mm
+echo msyn.baseVal

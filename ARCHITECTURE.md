@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 50** (2026-12-04). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 51** (2026-12-04). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -47,7 +47,8 @@ rev 46 = docs only: roadmap and 10-round patch plan for the Nim-grade module / i
 rev 47 = modules round 1 `mod-1-isolation`: every imported file is type-checked in its own `ModuleInfo` scope; `lookupSym` / `collectProcCandidates` search the local scope chain first, then the direct `activeImports`; `TcSnapshot` mirrors `globalScope`, `modules`, `curModule` and the main module's imports (08, 10, 11, 16, 21; 19.6); tests n270–n271 (189 tests green);
 rev 48 = modules round 2 `mod-2-qualified-exp`: qualified module access `mod.sym`, `mod.proc(args)`, `mod.generic[T](args)`, `mod.EnumType.member`, and `mod.var` assignment/mutation lowered in place to bound `ekIdent`/`ekCall` nodes (08, 10, 11; 19.6); tests n272–n274 (all green);
 rev 49 = modules round 3 `mod-3-qualified-type`: qualified types `mod.T` / `mod.Box[T]`, constructors `mod.Obj(...)`, `of mod.T`, `except mod.Err`, generic instantiation in the home module (04, 07, 08, 10, 11; 19.6); tests n275–n277b (196 tests all green);
-rev 50 = modules round 4 `mod-4-export-star`: opt-in strict visibility from `*` declarations, module export scopes for qualified/unqualified symbols, exported type/generic tables, and private object-field checks (04, 07, 08, 10, 11; 19.6); tests n278–n281 added (200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows).
+rev 50 = modules round 4 `mod-4-export-star`: opt-in strict visibility from `*` declarations, module export scopes for qualified/unqualified symbols, exported type/generic tables, and private object-field checks (04, 07, 08, 10, 11; 19.6); tests n278–n281 added (200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows);
+rev 51 = modules round 5 mod-5-import-syntax: `import M as A`, `import M except a, b`, `from M [as A] import a, b`, `from M [as A] import nil`; `from`/`include`/`export` lexed as `tokImport` (`include`/`export` are a ParseError until mod-7); `ImportItem` + `Stmt.impItems`; filtered and merged `ImportBinding`s (04, 06, 07, 08, 11; 19.6); tests n282–n286 done, (209 tests passed, in sync: 48 lexer words, 242 builtins typed, 248 documented rows).
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -1247,7 +1248,7 @@ Each round is sized so an AI assistant can read the needed files, write the patc
 , green) | n275–n277, n277b | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; `TypeNode.tnModule`, `ModuleInfo.types`/`genericTypes`/`mixinFrom`, `resolveQualifiedType`, `enterHome`/`leaveHome` (see notes below) |
 | 4 | `mod-4-export-star` | done(by ChatGPT) (rev 50, base `d0c2100`; 200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows
 , green) | n278–n281 | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; opt-in strict exports, filtered module scopes/type tables, private object fields |
-| 5 | `mod-5-import-syntax` | planned | n282–n286 | Files: `04, 06, 07, 08, 10, 11, ARCHITECTURE.md` (run `check_sync.py`) |
+| 5 | `mod-5-import-syntax` | done (rev 51, base `06718bb`), (209 tests passed, in sync: 48 lexer words, 242 builtins typed, 248 documented rows) | n282–n286, n282b, n286b–n286d | Files: `04, 06, 07, 08, 11, ARCHITECTURE.md` (10 unchanged: unqualified lookups already go through `importAllows`); `ImportItem` (19.3) + `Stmt.impItems` (parallel to `impRawPaths`), `parseImportPathAlias`/`parseImportNames`, `addImportBinding(tc, m, item = ImportItem())` + `mergeImportFilter` (a repeated import of one module unions its unqualified visibility), `bindImportItem` (unknown name in `from M import` → ImportError); `import M as A` registers only `A` for qualified access; `from`/`include`/`export` are keywords now (`include`/`export` → ParseError until mod-7); known gap: unqualified *types* and generic procs are not filtered yet (`tc.types`/`tc.genericProcs` stay global) |
 | 6 | `mod-6-ambiguity-overloads` | planned | n287–n290 | Files: `08, 10, 11, ARCHITECTURE.md` |
 | 7 | `mod-7-include-export` | planned | n291–n294 | Files: `07, 08, 11, 15, ARCHITECTURE.md` |
 | 8 | `mod-8-search-paths` | planned | n295–n297 | Files: `11, ARCHITECTURE.md` |

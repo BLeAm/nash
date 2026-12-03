@@ -1,0 +1,7 @@
+from lib/msyn as ms import nil
+echo ms.baseVal
+echo ms.twice(6)
+from lib/msyn import thrice
+echo thrice(5)
+echo msyn.hidden
+echo ms.hidden

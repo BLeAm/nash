@@ -22,7 +22,7 @@ type
 
 # CONTRACT(06->17,19): single source of truth for highlighting/completion. nashKeywordList must contain EXACTLY the
 # words that `tokenize` (below) turns into a keyword/operator token; `python3 tools/check_sync.py` verifies it.
-const nashKeywordList = ["var", "let", "const", "type", "enum", "tuple", "object", "case", "of", "if", "elif", "else", "while", "for", "in", "notin", "proc", "iterator", "func", "converter", "return", "yield", "break", "continue", "discard", "echo", "block", "nil", "defer", "try", "except", "finally", "raise", "import", "and", "or", "not", "div", "mod", "xor", "shl", "shr", "ashr", "true", "false"]
+const nashKeywordList = ["var", "let", "const", "type", "enum", "tuple", "object", "case", "of", "if", "elif", "else", "while", "for", "in", "notin", "proc", "iterator", "func", "converter", "return", "yield", "break", "continue", "discard", "echo", "block", "nil", "defer", "try", "except", "finally", "raise", "import", "from", "include", "export", "and", "or", "not", "div", "mod", "xor", "shl", "shr", "ashr", "true", "false"]
 const nashWordOperatorList = ["and", "or", "not", "xor", "shl", "shr", "ashr", "div", "mod", "in", "notin", "of"]
 
 # All reserved words (including the word operators and true/false).
@@ -488,7 +488,7 @@ proc tokenize(src: string, file = ""): seq[Token] =
         of "except": tokExcept
         of "finally": tokFinally
         of "raise": tokRaise
-        of "import": tokImport
+        of "import", "from", "include", "export": tokImport
         of "and": tokAnd
         of "or": tokOr
         of "not": tokNot

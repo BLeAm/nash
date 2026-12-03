@@ -4,6 +4,16 @@ proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
   for st in stmts: tc.checkStmt(st)
   tc.scope = saved
 
+# Binds module `m` for one ImportItem; every name of `from M import a, b` must be exported by M.
+proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int) =
+  if item.kind == 2:
+    let es = m.exportScope()
+    for name in item.names:
+      if name notin es.syms and name notin es.overloads and name notin m.types and
+          name notin m.genericTypes and name notin m.genericProcs:
+        cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)
+  tc.addImportBinding(m, item)
+
 proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
   var fileNames: seq[string]
   if raw.endsWith(".nash") or raw.endsWith(".nsh"): fileNames = @[raw]
@@ -150,12 +160,14 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if tc.curProcId != 0:
       cfail("ImportError", "'import' is only allowed at top level", s.line, tc.curFile)
     s.impCompiled = @[]
-    for raw in s.impRawPaths:
+    for idx, raw in s.impRawPaths:
+      # CONTRACT(07->11): statements built outside the parser may omit impItems (plain import then).
+      let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
       let absPath = tc.resolveImportPath(raw, s.line)
       if absPath in tc.loadingStack:
         cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
       if absPath in tc.modules:              # already compiled (diamond / repeated import): bind only
-        tc.addImportBinding(tc.modules[absPath])
+        tc.bindImportItem(tc.modules[absPath], item, s.line)
         continue
       if absPath in tc.loadedModules: continue
       tc.loadedModules[absPath] = true
@@ -186,7 +198,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         tc.curFile = savedFile
       discard tc.dirStack.pop()
       discard tc.loadingStack.pop()
-      tc.addImportBinding(m)
+      tc.bindImportItem(m, item, s.line)
 
   of skTypeDecl:
     if s.tdGenericParams.len > 0:
