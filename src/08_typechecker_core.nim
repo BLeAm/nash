@@ -10,7 +10,31 @@ type
     slot: int
     ownerProcId: int
 
+  # NOTE(design): one ModuleInfo per compiled file (section 19.2). No new TypeKind/ValKind (R9): module
+  # symbols keep their flat global slots in vm.globals; ModuleInfo only controls compile-time visibility.
+  ModuleInfo = ref object
+    absPath: string                      # "" for the REPL / an unnamed main script
+    shortName: string                    # splitFile(absPath).name
+    scope: TypeScope                     # the module's top level (== tc.globalScope while it is checked)
+    exports: TypeScope                   # filled by mod-4-export-star (nil until then)
+    types: Table[string, NType]          # mod-3; until then types stay in tc.types
+    genericTypes: Table[string, Stmt]    # mod-3; until then tc.genericTypes
+    genericProcs: Table[string, seq[Stmt]]   # mod-3; until then tc.genericProcs
+    convs: seq[tuple[name: string, info: SymInfo]]   # mod-3; until then tc.convs
+    hasStarExports: bool                 # mod-4
+    activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
+    moduleAliases: Table[string, seq[ModuleInfo]]   # alias/shortName -> modules (used from mod-2)
+
+  ImportBinding = object
+    modInfo: ModuleInfo
+    alias: string
+    isFrom: bool                         # mod-5: `from M import ...`
+    allowed: seq[string]                 # mod-5: `from M import a, b`
+    excluded: seq[string]                # mod-5: `import M except a, b`
+    isNilImport: bool                    # mod-5: `from M import nil`
+
   TypeScope = ref object
+    homeModule: ModuleInfo   # INVARIANT: set only on a module's top-level scope (root of every scope chain); nil elsewhere
     syms: Table[string, SymInfo]
     overloads: Table[string, seq[SymInfo]]   # every proc of that name declared in THIS scope
     parent: TypeScope
@@ -44,9 +68,40 @@ type
     dirStack: seq[string]
     loadedModules: Table[string, bool]
     loadingStack: seq[string]
+    modules: Table[string, ModuleInfo]   # every compiled module by absPath (19.2)
+    curModule: ModuleInfo                # INVARIANT: never nil; curModule.scope == globalScope
 
 proc newScope(parent: TypeScope = nil): TypeScope =
   TypeScope(syms: initTable[string, SymInfo](), overloads: initTable[string, seq[SymInfo]](), parent: parent)
+
+# A fresh module context. Without `scope` a new top-level scope is made and seeded with the built-in
+# date/time enum constants (same as newTypeChecker's global scope).
+proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
+  let sc = if scope.isNil: newScope() else: scope
+  result = ModuleInfo(absPath: absPath,
+                      shortName: (if absPath.len > 0: splitFile(absPath).name else: ""),
+                      scope: sc,
+                      genericProcs: initTable[string, seq[Stmt]]())
+  sc.homeModule = result
+  if scope.isNil:
+    for tt in [tMonth, tWeekDay]:
+      for idx, mem in tt.enumMembers:
+        sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
+
+# Registers `m` as a direct import of the module being checked (idempotent; diamond imports share one ModuleInfo).
+proc addImportBinding(tc: TypeChecker, m: ModuleInfo) =
+  if tc.curModule.isNil or m == tc.curModule: return
+  for b in tc.curModule.activeImports:
+    if b.modInfo == m: return
+  tc.curModule.activeImports.add(ImportBinding(modInfo: m, alias: m.shortName))
+  tc.curModule.moduleAliases.mgetOrPut(m.shortName, @[]).add(m)
+
+# Names the main script's module (runner, 16).
+proc registerMainModule(tc: TypeChecker, absPath: string) =
+  if absPath.len == 0 or tc.curModule.isNil: return
+  tc.curModule.absPath = absPath
+  tc.curModule.shortName = splitFile(absPath).name
+  tc.modules[absPath] = tc.curModule
 
 proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   let g = newScope()
@@ -62,6 +117,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     genericTypes: initTable[string, Stmt](),
     genericProcs: initTable[string, seq[Stmt]]()
   )
+  result.curModule = newModuleInfo("", g)   # g is seeded with the date/time enum constants below
   result.types["int"] = tInt
   result.types["float"] = tFloat
   result.types["bool"] = tBool
@@ -97,11 +153,51 @@ proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bo
     tc.scope.syms[name] = SymInfo(typ: typ, mutable: mutable, isGlobal: false, slot: s, ownerProcId: tc.curProcId)
     return (false, s)
 
-proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
+# CONTRACT(mod-5): the import filters live here so later rounds do not touch the lookup funnel again.
+proc importAllows(b: ImportBinding, name: string): bool =
+  if b.isNilImport: return false
+  if b.allowed.len > 0 and name notin b.allowed: return false
+  name notin b.excluded
+
+# CONTRACT(mod-2->mod-4): exported scope of module `m` (`m.exports` once mod-4 fills it, `m.scope` until then).
+proc exportScope(m: ModuleInfo): TypeScope {.inline.} =
+  if not m.exports.isNil: m.exports else: m.scope
+
+# True if `name` is bound in the local scope chain of `s` (without searching imported modules).
+proc isLocalSym(s: TypeScope, name: string): bool =
   var cur = s
   while not cur.isNil:
-    if name in cur.syms: return (true, cur.syms[name])
+    if name in cur.syms: return true
     cur = cur.parent
+  false
+
+# Returns the modules bound to `alias` in the current module when `alias` is not shadowed by a local symbol.
+proc lookupModuleAlias(tc: TypeChecker, alias: string): seq[ModuleInfo] =
+  if tc.curModule.isNil or alias notin tc.curModule.moduleAliases: return @[]
+  if tc.scope.isLocalSym(alias): return @[]
+  tc.curModule.moduleAliases[alias]
+
+# Looks up symbol `name` inside the modules bound to `alias` (later import under the same alias wins).
+proc lookupQualifiedSym(tc: TypeChecker, mods: seq[ModuleInfo], name: string): (bool, SymInfo) =
+  for i in countdown(mods.high, 0):
+    let es = mods[i].exportScope()
+    if name in es.syms: return (true, es.syms[name])
+  (false, SymInfo())
+
+# INVARIANT: lookup funnel (19.2) — the local scope chain first, then the DIRECT imports of the module that owns
+# the chain's root scope (not transitive). Until mod-6 a later import wins over an earlier one (old behaviour).
+proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
+  var cur = s
+  var root: TypeScope = nil
+  while not cur.isNil:
+    if name in cur.syms: return (true, cur.syms[name])
+    root = cur
+    cur = cur.parent
+  if not root.isNil and not root.homeModule.isNil:
+    let imps = root.homeModule.activeImports
+    for i in countdown(imps.high, 0):
+      let ms = imps[i].modInfo.scope
+      if name in ms.syms and imps[i].importAllows(name): return (true, ms.syms[name])
   (false, SymInfo())
 
 proc sameType(a, b: NType): bool =
@@ -210,6 +306,11 @@ proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
     if tt.kind == tkJson or tt.isRef: return true
     tc.isMutableLVal(e.idxTarget)
   of ekDot:
+    if e.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.identName)
+      if mods.len > 0:
+        let (ok, info) = tc.lookupQualifiedSym(mods, e.dotField)
+        return ok and info.mutable and not info.isEnumConst
     if tc.checkExpr(e.dotTarget).isRef: return true
     tc.isMutableLVal(e.dotTarget)
   else:

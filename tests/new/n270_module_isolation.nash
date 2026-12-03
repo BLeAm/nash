@@ -1,0 +1,5 @@
+# expect-error: Undeclared identifier 'secret'
+# mod-1-isolation: an imported module is checked in its own scope, not in the importer's global scope
+let secret = 42
+import lib/n270_mod
+echo leaked()

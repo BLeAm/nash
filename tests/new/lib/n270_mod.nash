@@ -1,0 +1,3 @@
+# helper for n270 (never run directly): `secret` exists only in the importer
+proc leaked(): int =
+  return secret

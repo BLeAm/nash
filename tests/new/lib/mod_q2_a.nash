@@ -1,0 +1,25 @@
+var counter = 10
+let tag = "modA"
+
+type
+  Tone = enum
+    tnLow, tnMid, tnHigh
+
+proc bump(delta: int = 1): int =
+  counter += delta
+  counter
+
+proc combine(a: int, b: int): int =
+  a + b + counter
+
+proc combine(a: string, b: string): string =
+  tag & ":" & a & "-" & b
+
+proc pickFirst[T](xs: seq[T]): T =
+  xs[0]
+
+iterator upto(n: int): int =
+  var i = 1
+  while i <= n:
+    yield i * 10
+    i += 1

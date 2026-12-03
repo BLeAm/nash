@@ -91,18 +91,37 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       let absPath = tc.resolveImportPath(raw, s.line)
       if absPath in tc.loadingStack:
         cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
+      if absPath in tc.modules:              # already compiled (diamond / repeated import): bind only
+        tc.addImportBinding(tc.modules[absPath])
+        continue
       if absPath in tc.loadedModules: continue
       tc.loadedModules[absPath] = true
       tc.loadingStack.add(absPath)
       tc.dirStack.add(parentDir(absPath))
+      # INVARIANT: an imported file is checked in its own top-level scope (19.2); it sees only its own
+      # declarations, the builtins and its own imports — never the importer's symbols.
+      let m = newModuleInfo(absPath)
+      tc.modules[absPath] = m
       let savedFile = tc.curFile
+      let savedModule = tc.curModule
+      let savedGlobal = tc.globalScope
+      let savedScope = tc.scope
       tc.curFile = absPath
-      let subStmts = parseProgram(readFile(absPath), absPath)
-      for st in subStmts: tc.checkStmt(st)
-      s.impCompiled.add((absPath, subStmts))
-      tc.curFile = savedFile
+      tc.curModule = m
+      tc.globalScope = m.scope
+      tc.scope = m.scope
+      try:
+        let subStmts = parseProgram(readFile(absPath), absPath)
+        for st in subStmts: tc.checkStmt(st)
+        s.impCompiled.add((absPath, subStmts))
+      finally:
+        tc.scope = savedScope
+        tc.globalScope = savedGlobal
+        tc.curModule = savedModule
+        tc.curFile = savedFile
       discard tc.dirStack.pop()
       discard tc.loadingStack.pop()
+      tc.addImportBinding(m)
 
   of skTypeDecl:
     if s.tdGenericParams.len > 0:
@@ -508,6 +527,10 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       var tmplList = tc.genericProcs.getOrDefault(s.procName)
       tmplList.add(s)
       tc.genericProcs[s.procName] = tmplList   # type-checked when instantiated
+      if not tc.curModule.isNil:
+        var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
+        mList.add(s)
+        tc.curModule.genericProcs[s.procName] = mList
       return
     var pTypes: seq[ProcParamType]
     var seenDefault = false

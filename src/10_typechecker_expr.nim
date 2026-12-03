@@ -9,6 +9,18 @@ proc staticLiteralTag(tc: TypeChecker, e: Expr): (bool, string) =
       let et = tc.types[e.dotTarget.identName]
       if et.kind == tkEnum and e.dotField in et.enumMembers:
         return (true, e.dotField)
+    if e.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.identName)
+      if mods.len > 0:
+        let (ok, info) = tc.lookupQualifiedSym(mods, e.dotField)
+        if ok and info.typ.kind == tkEnum and e.dotField in info.typ.enumMembers:
+          return (true, e.dotField)
+    if e.dotTarget.kind == ekDot and e.dotTarget.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.dotTarget.identName)
+      if mods.len > 0 and e.dotTarget.dotField in tc.types:
+        let et = tc.types[e.dotTarget.dotField]
+        if et.kind == tkEnum and e.dotField in et.enumMembers:
+          return (true, e.dotField)
   of ekInt: return (true, $e.intVal)
   of ekBool: return (true, $e.boolVal)
   else: discard
@@ -38,6 +50,7 @@ proc sigKey(t: NType): string =
 # Every proc called `name` visible from the current scope (inner scopes first).
 proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
   var cur = tc.scope
+  var root: TypeScope = nil
   while not cur.isNil:
     var here: seq[SymInfo]
     if name in cur.overloads: here = cur.overloads[name]
@@ -50,7 +63,24 @@ proc collectProcCandidates(tc: TypeChecker, name: string): seq[SymInfo] =
       for o in result:
         if sigKey(o.typ) == sigKey(c.typ): dup = true
       if not dup: result.add(c)
+    root = cur
     cur = cur.parent
+  # INVARIANT: lookup funnel (19.2) — imported procs come after every local one; a local proc with the same
+  # signature shadows the imported one (sigKey de-duplication). Imported non-procs never hide procs.
+  if root.isNil or root.homeModule.isNil: return
+  let imps = root.homeModule.activeImports
+  for i in countdown(imps.high, 0):
+    if not imps[i].importAllows(name): continue
+    let ms = imps[i].modInfo.scope
+    var here: seq[SymInfo]
+    if name in ms.overloads: here = ms.overloads[name]
+    elif name in ms.syms: here = @[ms.syms[name]]
+    for c in here:
+      if c.typ.isNil or c.typ.kind != tkProc or c.isEnumConst: continue
+      var dup = false
+      for o in result:
+        if sigKey(o.typ) == sigKey(c.typ): dup = true
+      if not dup: result.add(c)
 
 # Higher = better match: exact parameter types beat `any`/nil, unused default parameters cost a point.
 proc overloadScore(fnT: NType, args: seq[Expr]): int =
@@ -423,10 +453,32 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
   tc.pendingInst.add(fresh)
   tc.globalScope.syms[fresh.procName]
 
+# Every exported proc called `name` in `mods` (used by qualified calls `mod.f(...)`).
+proc collectModuleProcCandidates(mods: seq[ModuleInfo], name: string): seq[SymInfo] =
+  for i in countdown(mods.high, 0):
+    let es = mods[i].exportScope()
+    var here: seq[SymInfo]
+    if name in es.overloads: here = es.overloads[name]
+    elif name in es.syms: here = @[es.syms[name]]
+    for c in here:
+      if c.typ.isNil or c.typ.kind != tkProc or c.isEnumConst: continue
+      var dup = false
+      for o in result:
+        if sigKey(o.typ) == sigKey(c.typ): dup = true
+      if not dup: result.add(c)
+
+# Generic proc templates called `name` declared in `mods`.
+proc collectModuleGenericProcs(mods: seq[ModuleInfo], name: string): seq[Stmt] =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].genericProcs:
+      for tmpl in mods[i].genericProcs[name]:
+        result.add(tmpl)
+
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
-                     named: seq[tuple[name: string, val: Expr]] = @[]): (bool, NType) =
-  let cands = tc.collectProcCandidates(name)
-  let tmpls = tc.genericProcs.getOrDefault(name)
+                     named: seq[tuple[name: string, val: Expr]] = @[],
+                     mods: seq[ModuleInfo] = @[]): (bool, NType) =
+  let cands = if mods.len > 0: collectModuleProcCandidates(mods, name) else: tc.collectProcCandidates(name)
+  let tmpls = if mods.len > 0: collectModuleGenericProcs(mods, name) else: tc.genericProcs.getOrDefault(name)
   if cands.len == 0 and tmpls.len == 0: return (false, nil)
   var accepted: seq[SymInfo]
   var acceptedGen: seq[GenCand]
@@ -1138,6 +1190,49 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       cfail("TypeError", "Slice bounds must be int", e.line, tc.curFile)
     e.typ = tt
   of ekDot:
+    if e.dotTarget.kind == ekDot and e.dotTarget.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.dotTarget.identName)
+      if mods.len > 0 and e.dotTarget.dotField in tc.types:
+        let et = tc.types[e.dotTarget.dotField]
+        if et.kind == tkEnum:
+          let idx = et.enumMembers.find(e.dotField)
+          if idx < 0:
+            cfail("TypeError", "'" & e.dotField & "' is not a member of enum '" & et.enumName & "'", e.line, tc.curFile)
+          let idNode = Expr(line: e.line, kind: ekIdent, identName: e.dotField)
+          tc.bindIdent(idNode, SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true, slot: idx))
+          e[] = idNode[]
+          return e.typ
+    if e.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.identName)
+      if mods.len > 0:
+        let mname = e.dotTarget.identName
+        let fname = e.dotField
+        let (ok, info) = tc.lookupQualifiedSym(mods, fname)
+        if ok:
+          let cands = collectModuleProcCandidates(mods, fname)
+          if cands.len <= 1 and (info.typ.isNil or info.typ.kind != tkProc or info.isEnumConst):
+            let idNode = Expr(line: e.line, kind: ekIdent, identName: fname)
+            tc.bindIdent(idNode, info)
+            e[] = idNode[]
+            return e.typ
+          # Zero-arg parenthesis-less call `mod.procName` or first-class proc value `let fn = mod.procName`
+          let (uOk, _) = tc.userProcAccepts(fname, @[], e.line, @[], mods)
+          if uOk:
+            let dotCopy = Expr(line: e.line, kind: ekDot, dotTarget: e.dotTarget, dotField: fname)
+            let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
+            e[] = callNode[]
+            return tc.checkExpr(e)
+          let idNode = Expr(line: e.line, kind: ekIdent, identName: fname)
+          tc.bindIdent(idNode, info)
+          e[] = idNode[]
+          return e.typ
+        let (uOk, _) = tc.userProcAccepts(fname, @[], e.line, @[], mods)
+        if uOk:
+          let dotCopy = Expr(line: e.line, kind: ekDot, dotTarget: e.dotTarget, dotField: fname)
+          let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
+          e[] = callNode[]
+          return tc.checkExpr(e)
+        cfail("TypeError", "Undeclared identifier '" & fname & "' in module '" & mname & "'", e.line, tc.curFile)
     if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
       let et = tc.types[e.dotTarget.identName]
       if et.kind == tkEnum:
@@ -1282,6 +1377,21 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     tc.curLocalCount = savedLocalCount
     e.typ = NType(kind: tkProc, procParams: pTypes, procRet: retT)
   of ekCall:
+    # explicit instantiation on a qualified callee:  mod.Box[int](...)   mod.first[int](xs)
+    if e.callTarget.kind == ekIndex and e.callTarget.idxTarget.kind == ekDot and
+       e.callTarget.idxTarget.dotTarget.kind == ekIdent:
+      let qmods = tc.lookupModuleAlias(e.callTarget.idxTarget.dotTarget.identName)
+      if qmods.len > 0:
+        let gname = e.callTarget.idxTarget.dotField
+        if gname in tc.genericTypes:
+          let gtargs = tc.typeArgsFromExpr(e.callTarget.idxExpr)
+          let gt = tc.instantiateGenericType(gname, gtargs, e.line)
+          e.callTarget = Expr(line: e.line, kind: ekIdent, identName: gt.objName)
+        elif collectModuleGenericProcs(qmods, gname).len > 0:
+          tc.explicitName = gname
+          tc.explicitTypeArgs = tc.typeArgsFromExpr(e.callTarget.idxExpr)
+          e.callTarget = Expr(line: e.line, kind: ekDot,
+                              dotTarget: e.callTarget.idxTarget.dotTarget, dotField: gname)
     # explicit instantiation:  Box[int](...)   newBox[int](x)   Pair[int, string](...)
     if e.callTarget.kind == ekIndex and e.callTarget.idxTarget.kind == ekIdent:
       let gname = e.callTarget.idxTarget.identName
@@ -1338,6 +1448,57 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     if e.callTarget.kind == ekDot:
       let recv = e.callTarget.dotTarget
       let mname = e.callTarget.dotField
+      if recv.kind == ekIdent:
+        let mods = tc.lookupModuleAlias(recv.identName)
+        if mods.len > 0:
+          let modAlias = recv.identName
+          let (userOk, userT) = tc.userProcAccepts(mname, e.callArgs, e.line, e.callNamed, mods)
+          if userOk:
+            if hasNamed:
+              e.callArgs = lastCandArgs
+              e.callNamed = @[]
+            let uIdent = Expr(line: e.line, kind: ekIdent, identName: mname)
+            tc.bindIdent(uIdent, lastCandInfo)
+            tc.applyArgConversions(lastCandInfo.typ, e.callArgs)
+            e.callTarget = uIdent
+            e.callUser = true
+            e.typ = userT
+            return e.typ
+          let overloadSet = collectModuleProcCandidates(mods, mname)
+          let modGens = collectModuleGenericProcs(mods, mname)
+          if hasNamed and overloadSet.len == 1 and modGens.len == 0:
+            let oargs = tc.arrangeNamedArgs(overloadSet[0].typ.procParams, e.callArgs, e.callNamed, e.line,
+                                            "'" & modAlias & "." & mname & "'")
+            tc.checkProcCallSig(overloadSet[0].typ, oargs, e.line, "'" & modAlias & "." & mname & "'")
+          if overloadSet.len > 1:
+            var sigs: seq[string]
+            for c in overloadSet: sigs.add($c.typ)
+            cfail("TypeError", "No overload of '" & modAlias & "." & mname &
+                  "' accepts these arguments; candidates: " & sigs.join(", "), e.line, tc.curFile)
+          if overloadSet.len == 1:
+            tc.checkProcCallSig(overloadSet[0].typ, e.callArgs, e.line, "'" & modAlias & "." & mname & "'")
+          let (okSym, symInfo) = tc.lookupQualifiedSym(mods, mname)
+          if okSym and not symInfo.typ.isNil and symInfo.typ.kind == tkProc and not symInfo.isEnumConst:
+            let uIdent = Expr(line: e.line, kind: ekIdent, identName: mname)
+            tc.bindIdent(uIdent, symInfo)
+            e.callTarget = uIdent
+            if hasNamed:
+              e.callArgs = tc.arrangeNamedArgs(symInfo.typ.procParams, e.callArgs, e.callNamed, e.line, "proc")
+              e.callNamed = @[]
+            tc.checkProcCallSig(symInfo.typ, e.callArgs, e.line, "proc")
+            if tc.curIsFunc and not symInfo.typ.procIsPure:
+              cfail("TypeError", "a 'func' can only call other funcs (this call may have side effects)",
+                    e.line, tc.curFile)
+            tc.applyArgConversions(symInfo.typ, e.callArgs)
+            e.typ = symInfo.typ.procRet
+            return e.typ
+          if modGens.len > 0:
+            cfail("TypeError", "No instantiation of generic proc '" & modAlias & "." & mname &
+                  "' accepts these arguments", e.line, tc.curFile)
+          if okSym:
+            cfail("TypeError", "Cannot call non-proc value '" & modAlias & "." & mname & "' of type '" &
+                  $symInfo.typ & "'", e.line, tc.curFile)
+          cfail("TypeError", "Undeclared proc '" & mname & "' in module '" & modAlias & "'", e.line, tc.curFile)
       let recvT = tc.checkExpr(recv)
       var isFieldProc = false
       if recvT.kind == tkObject:

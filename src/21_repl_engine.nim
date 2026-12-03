@@ -32,6 +32,11 @@ type
     dirStack: seq[string]
     loadedModules: Table[string, bool]
     loadingStack: seq[string]
+    globalScope: TypeScope # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    modules: Table[string, ModuleInfo] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    curModule: ModuleInfo # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    activeImports: seq[ImportBinding] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
+    moduleAliases: Table[string, seq[ModuleInfo]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
 
 proc snapshot(tc: TypeChecker): TcSnapshot =
   TcSnapshot(
@@ -63,11 +68,23 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curFile: tc.curFile,
     dirStack: tc.dirStack,
     loadedModules: tc.loadedModules,
-    loadingStack: tc.loadingStack
+    loadingStack: tc.loadingStack,
+    globalScope: tc.globalScope, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    modules: tc.modules, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    curModule: tc.curModule, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    activeImports: tc.curModule.activeImports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    moduleAliases: tc.curModule.moduleAliases # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
   )
 
 proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.scope = s.scope
+  # INVARIANT: globalScope / curModule are restored BEFORE globalScope's tables below
+  tc.globalScope = s.globalScope # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.modules = s.modules # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.curModule = s.curModule # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  if not tc.curModule.isNil:
+    tc.curModule.activeImports = s.activeImports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable seq
+    tc.curModule.moduleAliases = s.moduleAliases # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
   tc.globalScope.syms = s.globalSyms
   tc.types = s.types
   tc.nextGlobalSlot = s.nextGlobalSlot

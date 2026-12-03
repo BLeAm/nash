@@ -471,6 +471,7 @@ proc runScript(src, path: string, scriptArgs: seq[string]): int =
   if absPath.len > 0:
     tc.loadedModules[absPath] = true
     tc.loadingStack.add(absPath)
+  tc.registerMainModule(absPath)
   let vm = newVM(tc, scriptArgs)
   try:
     runInto(tc, vm, src, absPath)
@@ -492,6 +493,7 @@ proc checkScript(src, path: string): int =
   if absPath.len > 0:
     tc.loadedModules[absPath] = true
     tc.loadingStack.add(absPath)
+  tc.registerMainModule(absPath)
   tc.curFile = absPath
   try:
     let stmts = parseProgram(src, absPath)

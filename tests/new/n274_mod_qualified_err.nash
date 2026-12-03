@@ -1,0 +1,4 @@
+# expect-error: Undeclared identifier 'nonExistent' in module 'mod_q2_a'
+import lib/mod_q2_a
+
+echo mod_q2_a.nonExistent

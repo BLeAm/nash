@@ -1,0 +1,14 @@
+# helper for n271 (never run directly)
+var counter = 1
+
+proc describe(): string =
+  return "mod"
+
+proc report(): string =
+  return describe()
+
+proc getCounter(): int =
+  return counter
+
+proc bump() =
+  counter = counter + 1

@@ -65,3 +65,5 @@ claude-enum-values
 docs-html-deviations
 repl-line-wrap
 docs-modules-plan
+mod-1-isolation
+mod-2-qualified-exp
