@@ -19,7 +19,10 @@ type
 let
   argv = parseArgs()
   config_name = try: argv.opts["config"] except: "mbconfig.json"
-  config = fromJson(readFile(config_name), Config)
+  config = try:
+    fromJson(readFile(config_name), Config)
+  except:
+    Config(output:"result.txt")
   rfile = try:
     argv.opts["o"]
   except:
@@ -51,8 +54,20 @@ var
 proc writeHeader(rfile:string, config:Config) =
   writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var
-    branch = !git branch --show-current
-    ghash = !git rev-parse --short HEAD
+    branch = block:
+      var res: string
+      try:
+        res = !git branch --show-current
+      except:
+        res = ""
+      res
+    ghash = block:
+      var res:string
+      try:
+        res = !git rev-parse --short HEAD
+      except:
+        res = ""
+      res
   appendFile(rfile, &"#branch: {branch}\n#hash:{ghash}\n")
 
 proc writeMainList(list: seq[FileModel]) =
@@ -60,7 +75,8 @@ proc writeMainList(list: seq[FileModel]) =
     var
       rfile = block:
         var tmp = rfile.splitFile
-        &"{tmp.name}_{i+1}of{list.len}{tmp.ext}"
+        let prefix = if tmp.dir.len > 0: &"{tmp.dir}/" else: ""
+        &"{prefix}{tmp.name}_{i+1}of{list.len}{tmp.ext}"
 
     writeHeader(rfile,config)
     appendFile(rfile,
@@ -70,7 +86,7 @@ proc writeMainList(list: seq[FileModel]) =
     echo "Wrote: " & rfile
 
 if "check" in argv.flags:
-  echo files.join("\n - ")
+  echo " - " & files.join("\n - ")
   echo &"\n Including {files.len} file(s) and will write to: {rfile}"
   quit(0)
 let
@@ -99,7 +115,7 @@ elif split_part > 0:
 
 
 writeHeader(rfile, config)
-appendFile(rfile,&"\n#files:{files.join(', ')}\n")
+appendFile(rfile,&"\n#files: {files.join(', ')}\n")
 for f in files:
   let
     header = &"\n#========== begin - {f} ============\n"
