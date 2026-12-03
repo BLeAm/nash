@@ -229,9 +229,13 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
       if sig.kind != sigNone: return sig
 
   of skImport:
+    # CONTRACT(11->15): an `include` statement (impItems kind 4) runs its statements in place each time it is
+    # executed; imported modules run once per file.
+    let isInclude = s.impItems.len > 0 and s.impItems[0].kind == 4
     for item in s.impCompiled:
-      if item.path in vm.executedModules: continue
-      vm.executedModules[item.path] = true
+      if not isInclude:
+        if item.path in vm.executedModules: continue
+        vm.executedModules[item.path] = true
       for st in item.stmts:
         let sig = vm.execStmt(0, nil, st)
         if sig.kind != sigNone: return sig

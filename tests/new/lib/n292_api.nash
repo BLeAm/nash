@@ -1,0 +1,3 @@
+import n292_core
+export n292_core
+proc apiTwice*(x: int): int = coreAdd(x, x)

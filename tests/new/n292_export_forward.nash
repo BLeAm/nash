@@ -1,0 +1,4 @@
+import lib/n292_api
+echo apiTwice(4)
+echo coreAdd(2, 3)
+echo n292_api.coreAdd(10, 1)

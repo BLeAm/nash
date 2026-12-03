@@ -133,6 +133,31 @@ proc buildModuleExports(m: ModuleInfo) =
     if visible.len > 0:
       ex.overloads[name] = visible
       ex.syms[name] = visible[^1]
+  # CONTRACT(mod-7): `export M` forwards M's export scope and its qualified type tables; a symbol of the exporter
+  # itself wins over a forwarded value of the same name, procs of one name merge (identity = global slot).
+  for rx in m.reexports:
+    let src = rx.modInfo
+    let se = src.exportScope()
+    for name, items in se.overloads:
+      if name in rx.excluded: continue
+      var merged = ex.overloads.getOrDefault(name)
+      for info in items:
+        var dup = false
+        for o in merged:
+          if o.isGlobal == info.isGlobal and o.slot == info.slot: dup = true
+        if not dup: merged.add(info)
+      if merged.len > 0:
+        ex.overloads[name] = merged
+        if name notin ex.syms: ex.syms[name] = merged[^1]
+    for name, info in se.syms:
+      if name in rx.excluded or name in ex.syms: continue
+      ex.syms[name] = info
+    for name, t in src.types:
+      if name notin rx.excluded and name notin m.types: m.types[name] = t
+    for name, g in src.genericTypes:
+      if name notin rx.excluded and name notin m.genericTypes: m.genericTypes[name] = g
+    for name, gp in src.genericProcs:
+      if name notin rx.excluded and name notin m.genericProcs: m.genericProcs[name] = gp
   m.exports = ex
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
@@ -150,6 +175,74 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     grp.add(orig)
     s[] = Stmt(line: s.line, kind: skGroup, grpStmts: grp)[]
 
+# mod-7: like moduleHasStarExports, but also looks into the files the statements `include` (textual inclusion: a `*`
+# marker there makes the including module strict as well). Needs tc.dirStack to be the including module's directory.
+proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[string]): bool =
+  for st in stmts:
+    case st.kind
+    of skGroup:
+      if tc.includedHasStarExports(st.grpStmts, seen): return true
+    of skImport:
+      for imp in st.impItems:
+        if imp.kind != 4: continue
+        let absPath = tc.resolveImportPath(imp.path, st.line)
+        if absPath in seen: continue      # a cycle is reported by includeFile when the statement is checked
+        seen.add(absPath)
+        let sub = parseProgram(readFile(absPath), absPath)
+        tc.dirStack.add(parentDir(absPath))
+        try:
+          if moduleHasStarExports(sub) or tc.includedHasStarExports(sub, seen): return true
+        finally:
+          discard tc.dirStack.pop()
+    else:
+      discard
+  false
+
+# CONTRACT(mod-7): `include` is textual. The file is checked in the CURRENT scope and module (so it shares private
+# symbols) and its statements are stored in `s.impCompiled`; the VM (15) runs them in place at every execution.
+# NOTE(design): tc.curFile stays the including module's file: ownerFile of private object fields is compared with it
+# (19.2 item 3), so the included declarations belong to the including module.
+proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
+  let absPath = tc.resolveImportPath(raw, line)
+  if absPath in tc.loadingStack:
+    cfail("ImportError", "Circular include detected: " & absPath, line, tc.curFile)
+  let subStmts = parseProgram(readFile(absPath), absPath)
+  tc.loadingStack.add(absPath)
+  tc.dirStack.add(parentDir(absPath))
+  try:
+    for st in subStmts: tc.checkStmt(st)
+  finally:
+    discard tc.dirStack.pop()
+    discard tc.loadingStack.pop()
+  s.impCompiled.add((absPath, subStmts))
+
+# `export M [except a, b]`: M must already be imported by the current module (as an alias, a short name or a path).
+# Nothing runs at execution time: the module's statements were executed by its `import`.
+proc exportModule(tc: TypeChecker, item: ImportItem, line: int) =
+  let key = item.path
+  var targets: seq[ModuleInfo]
+  let plain = '/' notin key and not key.endsWith(".nash") and not key.endsWith(".nsh")
+  if plain and key in tc.curModule.moduleAliases:
+    targets = tc.curModule.moduleAliases[key]
+  else:
+    let absPath = tc.resolveImportPath(key, line)
+    for b in tc.curModule.activeImports:
+      if b.modInfo.absPath == absPath: targets.add(b.modInfo)
+  if targets.len == 0:
+    cfail("ImportError", "Cannot export '" & key & "': the module is not imported here", line, tc.curFile)
+  for t in targets:
+    var found = false
+    for i in 0 ..< tc.curModule.reexports.len:
+      if tc.curModule.reexports[i].modInfo == t:
+        found = true
+        # a repeated export of one module unions its visibility: keep only the names excluded by both
+        var ex: seq[string]
+        for n in tc.curModule.reexports[i].excluded:
+          if n in item.names: ex.add(n)
+        tc.curModule.reexports[i].excluded = ex
+    if not found:
+      tc.curModule.reexports.add(ReExport(modInfo: t, excluded: item.names))
+
 proc checkStmtInner(tc: TypeChecker, s: Stmt) =
   ensureExcTypes(tc)
   case s.kind
@@ -163,6 +256,12 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     for idx, raw in s.impRawPaths:
       # CONTRACT(07->11): statements built outside the parser may omit impItems (plain import then).
       let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
+      if item.kind == 4:
+        tc.includeFile(s, raw, s.line)
+        continue
+      if item.kind == 5:
+        tc.exportModule(item, s.line)
+        continue
       let absPath = tc.resolveImportPath(raw, s.line)
       if absPath in tc.loadingStack:
         cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
@@ -188,6 +287,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       try:
         let subStmts = parseProgram(readFile(absPath), absPath)
         m.hasStarExports = moduleHasStarExports(subStmts)
+        if not m.hasStarExports:
+          var seenIncludes: seq[string]
+          m.hasStarExports = tc.includedHasStarExports(subStmts, seenIncludes)
         for st in subStmts: tc.checkStmt(st)
         m.buildModuleExports()
         s.impCompiled.add((absPath, subStmts))

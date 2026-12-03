@@ -1,0 +1,5 @@
+var counter = 10
+proc bump(): int =
+  counter += 1
+  counter
+let greeting = "hi"

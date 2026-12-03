@@ -1,0 +1,2 @@
+proc secret(x: int): int = x * 2
+proc shown*(x: int): int = secret(x) + 1

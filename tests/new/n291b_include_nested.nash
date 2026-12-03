@@ -1,0 +1,3 @@
+import lib/n291b_mod
+echo viaMod(3)
+echo shown(3)

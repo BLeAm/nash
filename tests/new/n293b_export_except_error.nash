@@ -1,0 +1,3 @@
+# expect-error: low
+import lib/n293_wrap
+echo low("ABC")

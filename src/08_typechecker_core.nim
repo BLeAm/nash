@@ -28,6 +28,12 @@ type
     ownTypeNames: Table[string, bool]    # mod-6: every type (also generic / private) declared at this module's top level
     activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
     moduleAliases: Table[string, seq[ModuleInfo]]   # alias/shortName -> modules (used from mod-2)
+    reexports: seq[ReExport]             # mod-7: `export M [except ...]` statements of this module
+
+  # mod-7: one `export M [except a, b]`; buildModuleExports (11) merges M's exports into the exports of the exporter.
+  ReExport = object
+    modInfo: ModuleInfo
+    excluded: seq[string]
 
   ImportBinding = object
     modInfo: ModuleInfo

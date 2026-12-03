@@ -821,10 +821,27 @@ proc parseStmt(p: var Parser): Stmt =
   of tokImport:
     # NOTE(design): `from`/`include`/`export` share tokImport (R9); the lexeme tells them apart.
     let kw = p.advance().lexeme
-    if kw == "include" or kw == "export":
-      cfail("ParseError", "'" & kw & "' statements are not supported yet", ln, p.file)
     var items: seq[ImportItem]
-    if kw == "from":
+    if kw == "include":
+      # `include a, "b/c"`: textual inclusion, one item (kind 4) per file; no alias
+      items.add(ImportItem(path: p.parseImportItem(), kind: 4))
+      while p.match(tokComma):
+        items.add(ImportItem(path: p.parseImportItem(), kind: 4))
+      if p.cur.kind == tokIdent and p.cur.lexeme == "as":
+        cfail("ParseError", "'include' does not accept 'as'", p.cur.line, p.file)
+    elif kw == "export":
+      # `export M [except a, b]` or `export M, N`: re-export of imported modules (kind 5); no alias
+      items.add(ImportItem(path: p.parseImportItem(), kind: 5))
+      if p.match(tokExcept):
+        items[0].names = p.parseImportNames("except")
+      else:
+        while p.match(tokComma):
+          items.add(ImportItem(path: p.parseImportItem(), kind: 5))
+        if p.cur.kind == tokExcept:
+          cfail("ParseError", "'except' after 'export' needs a single module", p.cur.line, p.file)
+      if p.cur.kind == tokIdent and p.cur.lexeme == "as":
+        cfail("ParseError", "'export' does not accept 'as'", p.cur.line, p.file)
+    elif kw == "from":
       var item = p.parseImportPathAlias()
       if p.cur.kind != tokImport or p.cur.lexeme != "import":
         cfail("ParseError", "Expected 'import' after 'from " & item.path & "'", p.cur.line, p.file)
