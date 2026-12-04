@@ -32,6 +32,12 @@ type
     dirStack: seq[string]
     loadedModules: Table[string, bool]
     loadingStack: seq[string]
+    globalScope: TypeScope # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    modules: Table[string, ModuleInfo] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    curModule: ModuleInfo # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    activeImports: seq[ImportBinding] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
+    moduleAliases: Table[string, seq[ModuleInfo]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curReexports: seq[ReExport] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
 
 proc snapshot(tc: TypeChecker): TcSnapshot =
   TcSnapshot(
@@ -63,11 +69,25 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curFile: tc.curFile,
     dirStack: tc.dirStack,
     loadedModules: tc.loadedModules,
-    loadingStack: tc.loadingStack
+    loadingStack: tc.loadingStack,
+    globalScope: tc.globalScope, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    modules: tc.modules, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    curModule: tc.curModule, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    activeImports: tc.curModule.activeImports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    moduleAliases: tc.curModule.moduleAliases, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curReexports: tc.curModule.reexports # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
   )
 
 proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.scope = s.scope
+  # INVARIANT: globalScope / curModule are restored BEFORE globalScope's tables below
+  tc.globalScope = s.globalScope # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.modules = s.modules # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.curModule = s.curModule # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  if not tc.curModule.isNil:
+    tc.curModule.activeImports = s.activeImports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable seq
+    tc.curModule.moduleAliases = s.moduleAliases # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.reexports = s.curReexports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable seq
   tc.globalScope.syms = s.globalSyms
   tc.types = s.types
   tc.nextGlobalSlot = s.nextGlobalSlot
@@ -201,6 +221,9 @@ proc printReplHelp() =
   echo "  " & CMagenta & ":whos  / %whos" & CReset & "   Display formatted table of all variables, types, and values"
   echo "  " & CMagenta & ":procs / %procs" & CReset & "  List all user-defined procedures and signatures"
   echo "  " & CMagenta & ":types / %types" & CReset & "  List all user-defined types (enums, objects, aliases)"
+  echo "  " & CMagenta & ":modules / %modules" & CReset & "  List loaded modules, their aliases and export counts"
+  echo "  " & CMagenta & "?mod  /  ?mod.sym" & CReset & "   Inspect an imported module (file, exports) or one of its members"
+  echo "  " & CMagenta & ":complete <line>" & CReset & "   Print the Tab completions of a line (quote it to keep trailing spaces)"
   echo "  " & CMagenta & ":type <expr>" & CReset & "     Show the static type of an expression without running it"
   echo "  " & CMagenta & ":time <stmt>" & CReset & "     Measure execution time of a statement or expression"
   echo "  " & CMagenta & ":timeit <expr>" & CReset & "   Benchmark an expression with automatic loop scaling"
@@ -212,6 +235,168 @@ proc printReplHelp() =
   echo "  " & CMagenta & ":reset" & CReset & "           Reset all variables, types, and state"
   echo "  " & CMagenta & ":q / :quit" & CReset & "       Exit the REPL"
 
+proc isPlainIdent(s: string): bool =
+  if s.len == 0 or s[0] in {'0'..'9'}: return false
+  for c in s:
+    if c notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return false
+  true
+
+proc typeKindTag(t: NType): string =
+  if t.isNil: return ""
+  case t.kind
+  of tkEnum: " (enum)"
+  of tkObject: " (object)"
+  else: ""
+
+proc printMemberLine(label: string, items: seq[string]) =
+  if items.len == 0: return
+  var xs = items
+  xs.sort()
+  echo "  " & CCyan & alignLeft(label, 14) & CReset & xs.join(", ")
+
+# The aliases under which the current module sees `m` (qualified access), sorted.
+proc moduleAliasNames(tc: TypeChecker, m: ModuleInfo): seq[string] =
+  if tc.curModule.isNil: return @[]
+  for alias, mods in tc.curModule.moduleAliases:
+    for x in mods:
+      if x == m and alias notin result: result.add(alias)
+  result.sort()
+
+# Import filters of the current module for `m`, e.g. "from: a, b", "qualified only", "except: x".
+proc moduleBindingNotes(tc: TypeChecker, m: ModuleInfo): string =
+  var notes: seq[string]
+  if not tc.curModule.isNil:
+    for b in tc.curModule.activeImports:
+      if b.modInfo != m: continue
+      if b.isNilImport: notes.add("qualified only")
+      elif b.allowed.len > 0: notes.add("from: " & b.allowed.join(", "))
+      elif b.excluded.len > 0: notes.add("except: " & b.excluded.join(", "))
+  if m.hasStarExports: notes.add("strict (*)")
+  if m.reexports.len > 0: notes.add("re-exports " & $m.reexports.len)
+  notes.join("; ")
+
+proc printModulesTable(tc: TypeChecker) =
+  type ModRow = tuple[name, alias, count, notes, path: string]
+  var rows: seq[ModRow]
+  for key, m in tc.modules:
+    if m.isNil or m == tc.curModule: continue
+    if not tc.curModule.isNil and m.absPath == tc.curModule.absPath: continue
+    let aliases = moduleAliasNames(tc, m)
+    let notes = moduleBindingNotes(tc, m)
+    let shown = if aliases.len > 0: aliases.join(", ") else: "-"
+    let noteText = if aliases.len > 0: notes
+                   elif notes.len > 0: "indirect; " & notes
+                   else: "indirect"
+    rows.add((m.shortName, shown, $moduleMemberNames(@[m]).len, noteText, (if m.absPath.len > 0: m.absPath else: key)))
+  if rows.len == 0:
+    echo CDim & "No modules loaded in this session." & CReset
+  else:
+    rows.sort(proc(a, b: ModRow): int = cmp(a.path, b.path))
+    var wName = 14
+    var wAlias = 16
+    var wNotes = 24
+    for r in rows:
+      wName = max(wName, r.name.len + 2)
+      wAlias = max(wAlias, r.alias.len + 2)
+      wNotes = max(wNotes, r.notes.len + 2)
+    echo CBold & alignLeft("Module", wName) & alignLeft("Imported as", wAlias) & alignLeft("Exports", 9) &
+         alignLeft("Notes", wNotes) & "Path" & CReset
+    echo CDim & "-".repeat(wName + wAlias + 9 + wNotes + 4) & CReset
+    for r in rows:
+      echo CBold & alignLeft(r.name, wName) & CReset & CMagenta & alignLeft(r.alias, wAlias) & CReset &
+           alignLeft(r.count, 9) & CDim & alignLeft(r.notes, wNotes) & CReset & r.path
+  if not tc.curModule.isNil and tc.curModule.reexports.len > 0:
+    var names: seq[string]
+    for rx in tc.curModule.reexports:
+      if not rx.modInfo.isNil: names.add(rx.modInfo.shortName)
+    echo CDim & "This session re-exports: " & names.join(", ") & CReset
+
+proc printTypeInfo(name: string, t: NType) =
+  echo CBold & CCyan & "Type:" & CReset & "       " & CBold & CCyan & name & CReset
+  case t.kind
+  of tkEnum:
+    echo CBold & CCyan & "Kind:" & CReset & "       enum"
+    echo CBold & CCyan & "Members:" & CReset & "    " & t.enumMembers.join(", ")
+  of tkObject:
+    echo CBold & CCyan & "Kind:" & CReset & "       object"
+    echo CBold & CCyan & "Fields:" & CReset
+    for fd in t.objFields:
+      if fd.isPrivate: continue
+      echo "  " & CCyan & fd.name & CReset & ": " & $fd.typ
+  else:
+    echo CBold & CCyan & "Definition:" & CReset & " " & $t
+
+# `?alias`: file, import filters and the exported names of a module, grouped.
+proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
+  for m in mods:
+    if m.isNil: continue
+    echo CBold & CCyan & "Module:" & CReset & "     " & CUnder & CBold & CCyan & alias & CReset &
+         (if m.shortName != alias: CDim & "  (" & m.shortName & ")" & CReset else: "")
+    echo CBold & CCyan & "File:" & CReset & "       " & m.absPath
+    let notes = moduleBindingNotes(tc, m)
+    if notes.len > 0:
+      echo CBold & CCyan & "Import:" & CReset & "     " & notes
+    echo CBold & CCyan & "Exports:" & CReset & "    " & $moduleMemberNames(@[m]).len & " name(s)"
+    var procs, vars, enumVals, types, genTypes, genProcs, reex: seq[string]
+    let ex = exportScope(m)
+    if not ex.isNil:
+      for name, info in ex.syms:
+        if name.startsWith("_for_t") or (info.isEnumConst and $info.typ in ["Month", "WeekDay"]): continue
+        if info.isEnumConst: enumVals.add(name)
+        elif info.typ.kind == tkProc: procs.add(name)
+        else: vars.add(name & (if info.mutable: " (var)" else: " (let)"))
+      for name, _ in ex.overloads:
+        if name notin procs and not name.startsWith("_for_t"): procs.add(name)
+    for name, t in m.types: types.add(name & typeKindTag(t))
+    for name, _ in m.genericTypes: genTypes.add(name)
+    for name, _ in m.genericProcs: genProcs.add(name)
+    for rx in m.reexports:
+      if not rx.modInfo.isNil: reex.add(rx.modInfo.shortName)
+    printMemberLine("procs", procs)
+    printMemberLine("variables", vars)
+    printMemberLine("enum values", enumVals)
+    printMemberLine("types", types)
+    printMemberLine("generic types", genTypes)
+    printMemberLine("generic procs", genProcs)
+    printMemberLine("re-exports", reex)
+
+# `?alias.member`: true when something was printed.
+proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: seq[ModuleInfo]): bool =
+  let qn = alias & "." & member
+  let cands = collectModuleProcCandidates(mods, member)
+  if cands.len > 0:
+    result = true
+    echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & qn & CReset
+    for c in cands:
+      echo CBold & CCyan & "Signature:" & CReset & "  " & $c.typ
+  else:
+    let (ok, info) = tc.lookupQualifiedSym(mods, member)
+    if ok:
+      result = true
+      if info.isEnumConst:
+        echo CBold & CCyan & "Enum Value:" & CReset & " " & CMagenta & qn & CReset &
+             " (ord = " & $info.slot & ", type = " & $info.typ & ")"
+      elif info.typ.kind == tkProc:
+        echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & qn & CReset
+        echo CBold & CCyan & "Signature:" & CReset & "  " & $info.typ
+      else:
+        let vStr = if info.slot < vm.globals.len: valToColorStr(vm.globals[info.slot], true) else: "<uninit>"
+        echo CBold & CCyan & "Variable:" & CReset & "   " &
+             (if info.mutable: "var " else: "let ") & CBold & qn & CReset
+        echo CBold & CCyan & "Type:" & CReset & "       " & CCyan & $info.typ & CReset
+        echo CBold & CCyan & "Value:" & CReset & "      " & vStr
+  let (tok, t) = lookupModuleType(mods, member)
+  if tok and not t.isNil:
+    result = true
+    printTypeInfo(qn, t)
+  if not lookupModuleGenericType(mods, member).isNil:
+    result = true
+    echo CBold & CCyan & "Generic type:" & CReset & " " & qn
+  let gps = collectModuleGenericProcs(mods, member)
+  if gps.len > 0:
+    result = true
+    echo CBold & CCyan & "Generic proc:" & CReset & " " & qn & CDim & "  (" & $gps.len & " template(s))" & CReset
+
 proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
   let name = rawTarget.strip()
   if name.len == 0:
@@ -219,6 +404,21 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
     return
 
   var foundAny = false
+
+  # `?alias` / `?alias.member` of an imported module
+  if isPlainIdent(name):
+    let mods = tc.lookupModuleAlias(name)
+    if mods.len > 0:
+      inspectModule(tc, name, mods)
+      foundAny = true
+  else:
+    let dot = name.find('.')
+    if dot > 0 and isPlainIdent(name[0 ..< dot]) and isPlainIdent(name[dot + 1 .. ^1]):
+      let mods = tc.lookupModuleAlias(name[0 ..< dot])
+      if mods.len > 0:
+        if not inspectModuleMember(tc, vm, name[0 ..< dot], name[dot + 1 .. ^1], mods):
+          stderr.writeLine(CRed & "Module '" & name[0 ..< dot] & "' does not export '" & name[dot + 1 .. ^1] & "'." & CReset)
+        return
 
   for doc in BuiltinDocs:
     if doc.name == name:

@@ -1,0 +1,4 @@
+# helper of tests/repl/n299 (never run directly), used with `:load`
+import m299ok
+export ok
+import m299missing2

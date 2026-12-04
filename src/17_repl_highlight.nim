@@ -156,6 +156,8 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
         result.add(CBold & CBlue & word & CReset)
       elif word in ["true", "false", "result"]:
         result.add(CMagenta & word & CReset)
+      elif not tc.isNil and not tc.curModule.isNil and word in tc.curModule.moduleAliases:
+        result.add(CUnder & CCyan & word & CReset)
       elif word in NashBuiltinTypes or (not tc.isNil and word in tc.types):
         result.add(CCyan & word & CReset)
       elif word in NashBuiltinFuncs or (not tc.isNil and word in procRegistry):

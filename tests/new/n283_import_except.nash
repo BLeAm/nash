@@ -1,0 +1,7 @@
+import lib/msyn except hidden, thrice
+echo twice(3)
+echo baseVal
+echo msyn.hidden
+echo msyn.thrice(2)
+let hidden = 7
+echo hidden

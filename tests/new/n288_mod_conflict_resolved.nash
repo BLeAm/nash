@@ -1,0 +1,17 @@
+# `shared` is exported by three modules: `except`, `from .. import`, qualification and a local declaration
+# each resolve the conflict
+import lib/mod6_conf_a
+import lib/mod6_conf_b except shared
+from lib/mod6_conf_c import onlyC
+
+echo shared
+echo onlyC
+let qb = mod6_conf_b.shared
+echo qb
+let qc = mod6_conf_c.shared
+echo qc
+
+let shared = 99
+echo shared
+let qa = mod6_conf_a.shared
+echo qa

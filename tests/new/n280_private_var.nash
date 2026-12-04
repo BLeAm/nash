@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'privateValue'
+import lib/mod4_public
+echo privateValue

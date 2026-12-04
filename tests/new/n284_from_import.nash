@@ -1,0 +1,5 @@
+from lib/msyn import twice, baseVal
+echo twice(21)
+echo baseVal
+echo msyn.thrice(3)
+echo msyn.hidden

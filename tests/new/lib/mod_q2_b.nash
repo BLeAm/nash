@@ -1,0 +1,5 @@
+var counter = 100
+let tag = "modB"
+
+proc combine(a: int, b: int): int =
+  a * b + counter

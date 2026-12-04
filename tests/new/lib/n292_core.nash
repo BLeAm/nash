@@ -1,0 +1,1 @@
+proc coreAdd*(a, b: int): int = a + b

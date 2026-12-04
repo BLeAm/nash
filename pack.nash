@@ -1,14 +1,15 @@
 #!/usr/bin/env nash
-"""
--o: ชื่อ file output
---check: แค่เช็ค ไม่ write จริง
---size-limit: กำหนดขนาดไฟล์ output ไม่เกินเท่าไหร่ (KB)
---split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
-"""
+#"""
+#-o: ชื่อ file output
+#--check: แค่เช็ค ไม่ write จริง
+#--size-limit: กำหนดขนาดไฟล์ output ไม่เกินเท่าไหร่ (KB)
+#--split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
+#--config:config.json
+#"""
 type
   Config = object
     prelude: string
-    include: seq[string]
+    `include`: seq[string]
     exclude: seq[string]
     output: string
 
@@ -35,10 +36,10 @@ var
     if argv.rest.len > 0:
       argv.rest
     else:
-      if config.include.len > 0:
-        config.include
+      if config.`include`.len > 0:
+        config.`include`
       else:
-        walkDirRec(".").filter((e:string) => not(
+        var res = walkDirRec(".").filter((e:string) => not(
           e in config.exclude 
             or 
           e.endsWith(".bak")
@@ -48,9 +49,8 @@ var
           e.startsWith("./tests/")
             or
           e.endsWith(".py")
-            or
-          not($$"file {e}".contains("text")) #is text file
-        ))
+        )).join(" ")
+        shOut(&"blibs/fobin {res}").split(" ")
 proc writeHeader(rfile:string, config:Config) =
   writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var

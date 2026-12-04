@@ -1,0 +1,32 @@
+# procs with one name from two modules form ONE overload set (calls, UFCS, operators);
+# a local proc of the same signature shadows the imported one; qualified calls still reach one module
+import lib/mod6_geo
+import lib/mod6_money
+
+let v = Vec(x: 2, y: 3)
+let m = Money(cents: 250)
+
+echo areaOf(v)
+echo areaOf(4)
+echo labelOf(v)
+echo labelOf(m)
+
+echo v.labelOf()
+echo m.labelOf()
+echo v.areaOf()
+
+let w = v + v
+echo labelOf(w)
+let total = m + Money(cents: 50)
+echo labelOf(total)
+
+let qg = mod6_geo.labelOf(v)
+echo qg
+let qm = mod6_money.areaOf(5)
+echo qm
+
+proc labelOf(a: Vec): string = "local vec"
+echo labelOf(v)
+echo labelOf(m)
+let qg2 = mod6_geo.labelOf(v)
+echo qg2

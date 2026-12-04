@@ -4,24 +4,77 @@ proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
   for st in stmts: tc.checkStmt(st)
   tc.scope = saved
 
+# Binds module `m` for one ImportItem; every name of `from M import a, b` must be exported by M.
+proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int) =
+  if item.kind == 2:
+    let es = m.exportScope()
+    for name in item.names:
+      if name notin es.syms and name notin es.overloads and name notin m.types and
+          name notin m.genericTypes and name notin m.genericProcs:
+        cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)
+  tc.addImportBinding(m, item)
+
+# Files that `raw` can name inside `dir` (an empty `dir` means `raw` is already a full path): `raw.nash`, `raw.nsh`,
+# then the package form `raw/<last component>.nash|.nsh` when `raw` is a directory. A name with an explicit extension is one file.
+proc importCandidatesIn(dir, raw: string): seq[string] =
+  let stem = if dir.len == 0: raw else: dir / raw
+  if raw.endsWith(".nash") or raw.endsWith(".nsh"): return @[stem]
+  result = @[stem & ".nash", stem & ".nsh"]
+  let last = extractFilename(raw)
+  if last.len > 0 and dirExists(stem):
+    result.add(stem / (last & ".nash"))
+    result.add(stem / (last & ".nsh"))
+
+proc addSearchDir(dirs: var seq[string], d: string) =
+  if d.len == 0: return
+  let n = normalizedPath(absolutePath(d))
+  if n notin dirs: dirs.add(n)
+
+# NOTE(design): search order of 19.4 for a plain name (`foo`, `lib/foo`): the importing file's directory (the working
+# directory when there is no current file, as in the REPL), its `lib/`, the working directory, the `NASH_PATH` entries, then
+# `std/` and `lib/` next to the nash binary. A directory is searched once even if two steps name it.
+proc importSearchDirs(tc: TypeChecker): seq[string] =
+  let base = if tc.dirStack.len > 0: tc.dirStack[^1] else: getCurrentDir()
+  addSearchDir(result, base)
+  addSearchDir(result, base / "lib")
+  addSearchDir(result, getCurrentDir())
+  for d in getEnv("NASH_PATH").split(PathSep):
+    addSearchDir(result, d)
+  for sub in ["std", "lib"]:
+    let d = getAppDir() / sub
+    if dirExists(d): addSearchDir(result, d)
+
+# CONTRACT(11->importers): `import`, `include`, `export` and the `*` pre-scan all resolve through here. The result is
+# normalised (no `..`, no `./`) because the absolute path is the key of tc.modules / tc.loadedModules / tc.loadingStack.
+# `./x` and `../x` are looked up only relative to the importing file; an absolute path is used as is.
 proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
-  var fileNames: seq[string]
-  if raw.endsWith(".nash") or raw.endsWith(".nsh"): fileNames = @[raw]
-  else: fileNames = @[raw & ".nash", raw & ".nsh"]
-  var candidates: seq[string]
-  for fname in fileNames:
-    if tc.dirStack.len > 0:
-      candidates.add(tc.dirStack[^1] / fname)
-    candidates.add(getCurrentDir() / fname)
-  for c in candidates:
-    if fileExists(c): return absolutePath(c)
-  cfail("ImportError", "Module not found: '" & raw & "'", line, tc.curFile)
+  let isAbs = isAbsolute(raw)
+  let isRel = raw.startsWith("./") or raw.startsWith("../")
+  var dirs: seq[string]
+  if isAbs: dirs = @[""]
+  elif isRel: addSearchDir(dirs, if tc.dirStack.len > 0: tc.dirStack[^1] else: getCurrentDir())
+  else: dirs = tc.importSearchDirs()
+  for d in dirs:
+    for c in importCandidatesIn(d, raw):
+      if fileExists(c): return normalizedPath(absolutePath(c))
+  var msg = "Module not found: '" & raw & "' (searched: " & (if isAbs: "absolute path" else: dirs.join(", "))
+  if not isAbs and not isRel and getEnv("NASH_PATH").len == 0: msg.add("; NASH_PATH is not set")
+  msg.add(")")
+  cfail("ImportError", msg, line, tc.curFile)
 
 # Checks one `except` branch; returns the (isGlobal, slot) of its variable.
 # Legacy `except e:` (no type) keeps `e` as the message string; `except T as e:` binds a `ref T`.
-proc checkExcBranch(tc: TypeChecker, types: seq[string], varName: string,
+proc checkExcBranch(tc: TypeChecker, types: var seq[string], varName: string,
                     body: seq[Stmt], line: int): (bool, int) =
   var vt = tc.types["Exception"]
+  # INVARIANT: the VM matches exceptions by plain type name, so `mod.Err` must not survive checking
+  for i in 0 ..< types.len:
+    let dot = types[i].find('.')
+    if dot < 0: continue
+    let qt = tc.resolveQualifiedType(types[i][0 ..< dot], types[i][dot + 1 .. ^1], @[], line)
+    if not isExcType(qt):
+      cfail("TypeError", "'" & types[i] & "' is not an exception type", line, tc.curFile)
+    types[i] = qt.objName
   for tn in types:
     if tn notin tc.types or not isExcType(tc.types[tn]):
       cfail("TypeError", "'" & tn & "' is not an exception type", line, tc.curFile)
@@ -62,6 +115,86 @@ proc mutIterParts(e: Expr): (string, Expr) =
 
 proc checkStmtInner(tc: TypeChecker, s: Stmt)
 
+proc moduleHasStarExports(stmts: seq[Stmt]): bool =
+  for st in stmts:
+    case st.kind
+    of skGroup:
+      if moduleHasStarExports(st.grpStmts): return true
+    of skVar:
+      for flag in st.varExported:
+        if flag: return true
+    of skProc:
+      if st.procExported: return true
+    of skTypeDecl:
+      if st.tdExported: return true
+      if st.tdBody.kind == tnObject:
+        for flag in st.tdBody.tnCommonExported:
+          if flag: return true
+        for branch in st.tdBody.tnBranches:
+          for flag in branch.fieldsExported:
+            if flag: return true
+    else:
+      discard
+  false
+
+proc shouldExport(tc: TypeChecker, marked: bool): bool {.inline.} =
+  not tc.curModule.hasStarExports or marked
+
+proc markSymbolExported(tc: TypeChecker, name: string, exported: bool) =
+  if tc.curProcId != 0 or tc.scope != tc.globalScope: return
+  if name in tc.scope.syms:
+    var info = tc.scope.syms[name]
+    info.isExported = exported
+    info.ownerFile = tc.curFile
+    tc.scope.syms[name] = info
+    if name in tc.scope.overloads:
+      var overloads = tc.scope.overloads[name]
+      for i in 0 ..< overloads.len:
+        if overloads[i].slot == info.slot:
+          overloads[i].isExported = exported
+          overloads[i].ownerFile = tc.curFile
+      tc.scope.overloads[name] = overloads
+
+proc buildModuleExports(m: ModuleInfo) =
+  let ex = newScope()
+  for name, info in m.scope.syms:
+    if not m.hasStarExports or info.isExported:
+      ex.syms[name] = info
+  for name, items in m.scope.overloads:
+    var visible: seq[SymInfo]
+    for info in items:
+      if not m.hasStarExports or info.isExported:
+        visible.add(info)
+    if visible.len > 0:
+      ex.overloads[name] = visible
+      ex.syms[name] = visible[^1]
+  # CONTRACT(mod-7): `export M` forwards M's export scope and its qualified type tables; a symbol of the exporter
+  # itself wins over a forwarded value of the same name, procs of one name merge (identity = global slot).
+  for rx in m.reexports:
+    let src = rx.modInfo
+    let se = src.exportScope()
+    for name, items in se.overloads:
+      if name in rx.excluded: continue
+      var merged = ex.overloads.getOrDefault(name)
+      for info in items:
+        var dup = false
+        for o in merged:
+          if o.isGlobal == info.isGlobal and o.slot == info.slot: dup = true
+        if not dup: merged.add(info)
+      if merged.len > 0:
+        ex.overloads[name] = merged
+        if name notin ex.syms: ex.syms[name] = merged[^1]
+    for name, info in se.syms:
+      if name in rx.excluded or name in ex.syms: continue
+      ex.syms[name] = info
+    for name, t in src.types:
+      if name notin rx.excluded and name notin m.types: m.types[name] = t
+    for name, g in src.genericTypes:
+      if name notin rx.excluded and name notin m.genericTypes: m.genericTypes[name] = g
+    for name, gp in src.genericProcs:
+      if name notin rx.excluded and name notin m.genericProcs: m.genericProcs[name] = gp
+  m.exports = ex
+
 proc checkStmt(tc: TypeChecker, s: Stmt) =
   inc tc.stmtDepth
   try:
@@ -77,6 +210,74 @@ proc checkStmt(tc: TypeChecker, s: Stmt) =
     grp.add(orig)
     s[] = Stmt(line: s.line, kind: skGroup, grpStmts: grp)[]
 
+# mod-7: like moduleHasStarExports, but also looks into the files the statements `include` (textual inclusion: a `*`
+# marker there makes the including module strict as well). Needs tc.dirStack to be the including module's directory.
+proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[string]): bool =
+  for st in stmts:
+    case st.kind
+    of skGroup:
+      if tc.includedHasStarExports(st.grpStmts, seen): return true
+    of skImport:
+      for imp in st.impItems:
+        if imp.kind != 4: continue
+        let absPath = tc.resolveImportPath(imp.path, st.line)
+        if absPath in seen: continue      # a cycle is reported by includeFile when the statement is checked
+        seen.add(absPath)
+        let sub = parseProgram(readFile(absPath), absPath)
+        tc.dirStack.add(parentDir(absPath))
+        try:
+          if moduleHasStarExports(sub) or tc.includedHasStarExports(sub, seen): return true
+        finally:
+          discard tc.dirStack.pop()
+    else:
+      discard
+  false
+
+# CONTRACT(mod-7): `include` is textual. The file is checked in the CURRENT scope and module (so it shares private
+# symbols) and its statements are stored in `s.impCompiled`; the VM (15) runs them in place at every execution.
+# NOTE(design): tc.curFile stays the including module's file: ownerFile of private object fields is compared with it
+# (19.2 item 3), so the included declarations belong to the including module.
+proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
+  let absPath = tc.resolveImportPath(raw, line)
+  if absPath in tc.loadingStack:
+    cfail("ImportError", "Circular include detected: " & absPath, line, tc.curFile)
+  let subStmts = parseProgram(readFile(absPath), absPath)
+  tc.loadingStack.add(absPath)
+  tc.dirStack.add(parentDir(absPath))
+  try:
+    for st in subStmts: tc.checkStmt(st)
+  finally:
+    discard tc.dirStack.pop()
+    discard tc.loadingStack.pop()
+  s.impCompiled.add((absPath, subStmts))
+
+# `export M [except a, b]`: M must already be imported by the current module (as an alias, a short name or a path).
+# Nothing runs at execution time: the module's statements were executed by its `import`.
+proc exportModule(tc: TypeChecker, item: ImportItem, line: int) =
+  let key = item.path
+  var targets: seq[ModuleInfo]
+  let plain = '/' notin key and not key.endsWith(".nash") and not key.endsWith(".nsh")
+  if plain and key in tc.curModule.moduleAliases:
+    targets = tc.curModule.moduleAliases[key]
+  else:
+    let absPath = tc.resolveImportPath(key, line)
+    for b in tc.curModule.activeImports:
+      if b.modInfo.absPath == absPath: targets.add(b.modInfo)
+  if targets.len == 0:
+    cfail("ImportError", "Cannot export '" & key & "': the module is not imported here", line, tc.curFile)
+  for t in targets:
+    var found = false
+    for i in 0 ..< tc.curModule.reexports.len:
+      if tc.curModule.reexports[i].modInfo == t:
+        found = true
+        # a repeated export of one module unions its visibility: keep only the names excluded by both
+        var ex: seq[string]
+        for n in tc.curModule.reexports[i].excluded:
+          if n in item.names: ex.add(n)
+        tc.curModule.reexports[i].excluded = ex
+    if not found:
+      tc.curModule.reexports.add(ReExport(modInfo: t, excluded: item.names))
+
 proc checkStmtInner(tc: TypeChecker, s: Stmt) =
   ensureExcTypes(tc)
   case s.kind
@@ -87,26 +288,62 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if tc.curProcId != 0:
       cfail("ImportError", "'import' is only allowed at top level", s.line, tc.curFile)
     s.impCompiled = @[]
-    for raw in s.impRawPaths:
+    for idx, raw in s.impRawPaths:
+      # CONTRACT(07->11): statements built outside the parser may omit impItems (plain import then).
+      let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
+      if item.kind == 4:
+        tc.includeFile(s, raw, s.line)
+        continue
+      if item.kind == 5:
+        tc.exportModule(item, s.line)
+        continue
       let absPath = tc.resolveImportPath(raw, s.line)
       if absPath in tc.loadingStack:
         cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
+      if absPath in tc.modules:              # already compiled (diamond / repeated import): bind only
+        tc.bindImportItem(tc.modules[absPath], item, s.line)
+        continue
       if absPath in tc.loadedModules: continue
       tc.loadedModules[absPath] = true
       tc.loadingStack.add(absPath)
       tc.dirStack.add(parentDir(absPath))
+      # INVARIANT: an imported file is checked in its own top-level scope (19.2); it sees only its own
+      # declarations, the builtins and its own imports — never the importer's symbols.
+      let m = newModuleInfo(absPath)
+      tc.modules[absPath] = m
       let savedFile = tc.curFile
+      let savedModule = tc.curModule
+      let savedGlobal = tc.globalScope
+      let savedScope = tc.scope
       tc.curFile = absPath
-      let subStmts = parseProgram(readFile(absPath), absPath)
-      for st in subStmts: tc.checkStmt(st)
-      s.impCompiled.add((absPath, subStmts))
-      tc.curFile = savedFile
+      tc.curModule = m
+      tc.globalScope = m.scope
+      tc.scope = m.scope
+      try:
+        let subStmts = parseProgram(readFile(absPath), absPath)
+        m.hasStarExports = moduleHasStarExports(subStmts)
+        if not m.hasStarExports:
+          var seenIncludes: seq[string]
+          m.hasStarExports = tc.includedHasStarExports(subStmts, seenIncludes)
+        for st in subStmts: tc.checkStmt(st)
+        m.buildModuleExports()
+        s.impCompiled.add((absPath, subStmts))
+      finally:
+        tc.scope = savedScope
+        tc.globalScope = savedGlobal
+        tc.curModule = savedModule
+        tc.curFile = savedFile
       discard tc.dirStack.pop()
       discard tc.loadingStack.pop()
+      tc.bindImportItem(m, item, s.line)
 
   of skTypeDecl:
+    if tc.curProcId == 0 and tc.scope == tc.globalScope and '[' notin s.tdName:
+      tc.curModule.ownTypeNames[s.tdName] = true     # a type of this module shadows imported types of that name
     if s.tdGenericParams.len > 0:
       tc.genericTypes[s.tdName] = s            # instantiated on demand (Box[int] ...)
+      if tc.shouldExport(s.tdExported):
+        tc.curModule.genericTypes[s.tdName] = s
       return
     case s.tdBody.kind
     of tnEnum:
@@ -116,7 +353,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
                      enumValues: s.tdBody.tnEnumValues)
       tc.types[s.tdName] = et
       for idx, m in et.enumMembers:
-        tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
+        tc.scope.syms[m] = SymInfo(typ: et, mutable: false, isGlobal: true, isEnumConst: true,
+                                   slot: idx, isExported: tc.shouldExport(s.tdExported), ownerFile: tc.curFile)
     of tnObject:
       let objT = NType(kind: tkObject, objName: s.tdName, isRef: s.tdBody.isRef)
       tc.types[s.tdName] = objT       # registered early so `ref object` types can refer to themselves
@@ -134,10 +372,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         for pf in pt.objFields:
           fields.add(pf)
           seen[pf.name] = true
-      for cf in s.tdBody.tnCommonFields:
+      for i, cf in s.tdBody.tnCommonFields:
         if cf.name in seen: cfail("TypeError", "Duplicate field '" & cf.name & "'", s.line, tc.curFile)
         seen[cf.name] = true
-        fields.add(ObjectFieldDef(name: cf.name, typ: tc.resolveType(cf.typ)))
+        let marked = i < s.tdBody.tnCommonExported.len and s.tdBody.tnCommonExported[i]
+        fields.add(ObjectFieldDef(name: cf.name, typ: tc.resolveType(cf.typ),
+                                  isPrivate: tc.curModule.hasStarExports and not marked,
+                                  ownerFile: tc.curFile))
       var dType: NType = nil
       let dName = s.tdBody.tnDiscName
       if dName.len > 0:
@@ -146,18 +387,22 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         dType = tc.resolveType(s.tdBody.tnDiscType)
         if dType.kind notin {tkEnum, tkInt, tkBool}:
           cfail("TypeError", "Case object discriminator must be enum, int, or bool", s.line, tc.curFile)
-        fields.add(ObjectFieldDef(name: dName, typ: dType))
+        fields.add(ObjectFieldDef(name: dName, typ: dType,
+                                  isPrivate: tc.curModule.hasStarExports, ownerFile: tc.curFile))
         for br in s.tdBody.tnBranches:
           if not br.isElse and dType.kind == tkEnum:
             for tg in br.tags:
               if tg notin dType.enumMembers:
                 cfail("TypeError", "'" & tg & "' is not a member of enum '" & dType.enumName & "'", s.line, tc.curFile)
-          for bf in br.fields:
+          for bi, bf in br.fields:
             if bf.name in seen:
               cfail("TypeError", "Duplicate field '" & bf.name & "' in object '" & s.tdName & "'", s.line, tc.curFile)
             seen[bf.name] = true
+            let marked = bi < br.fieldsExported.len and br.fieldsExported[bi]
             fields.add(ObjectFieldDef(name: bf.name, typ: tc.resolveType(bf.typ),
-                                      discField: dName, discTags: br.tags, isElse: br.isElse))
+                                      discField: dName, discTags: br.tags, isElse: br.isElse,
+                                      isPrivate: tc.curModule.hasStarExports and not marked,
+                                      ownerFile: tc.curFile))
       objT.discName = dName
       objT.discType = dType
       objT.objFields = fields
@@ -167,6 +412,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
             cfail("TypeError", "Object '" & s.tdName & "' cannot contain itself; declare it as 'ref object'", s.line, tc.curFile)
     else:
       tc.types[s.tdName] = tc.resolveType(s.tdBody)
+    # top-level declarations only; generic instances ("Box[int]") are not members of a module
+    if tc.curProcId == 0 and tc.scope == tc.globalScope and '[' notin s.tdName and tc.shouldExport(s.tdExported):
+      tc.curModule.types[s.tdName] = tc.types[s.tdName]
 
   of skVar:
     s.varIsGlobal = @[]
@@ -177,6 +425,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         cfail("TypeError", "Tuple unpacking expects tuple of " & $s.varNames.len & " elements, got " & $it, s.line, tc.curFile)
       for i, nm in s.varNames:
         let (isG, sl) = tc.allocVarSlot(nm, it.tupFields[i].typ, not s.varIsLet)
+        tc.markSymbolExported(nm, false)
         s.varIsGlobal.add(isG)
         s.varSlots.add(sl)
     else:
@@ -198,6 +447,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
             cfail("TypeError", "Variable '" & nm & "' declared as " & $declT & ", got " & $initT, s.line, tc.curFile)
       s.varResolvedType = declT
       let (isG, sl) = tc.allocVarSlot(nm, declT, not s.varIsLet)
+      let marked = s.varExported.len > 0 and s.varExported[0]
+      tc.markSymbolExported(nm, tc.shouldExport(marked))
       s.varIsGlobal.add(isG)
       s.varSlots.add(sl)
 
@@ -508,6 +759,10 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       var tmplList = tc.genericProcs.getOrDefault(s.procName)
       tmplList.add(s)
       tc.genericProcs[s.procName] = tmplList   # type-checked when instantiated
+      if not tc.curModule.isNil and tc.shouldExport(s.procExported):
+        var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
+        mList.add(s)
+        tc.curModule.genericProcs[s.procName] = mList
       return
     var pTypes: seq[ProcParamType]
     var seenDefault = false
@@ -539,6 +794,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     let (isG, pSlot) = tc.declareProcSym(s.procName, fnT)
     s.procIsGlobal = isG
     s.procSlot = pSlot
+    tc.markSymbolExported(s.procName, tc.shouldExport(s.procExported))
     # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
     # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
     let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())

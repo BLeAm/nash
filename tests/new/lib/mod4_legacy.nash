@@ -1,0 +1,5 @@
+proc legacyProc(x: int): int = x * 2
+var legacyValue = 17
+
+type LegacyRecord = object
+  value: int

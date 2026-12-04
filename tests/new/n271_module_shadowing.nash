@@ -1,0 +1,16 @@
+# mod-1-isolation: the importer's `counter` / `describe` and the module's ones are distinct symbols
+var counter = 100
+proc describe(): string =
+  return "main"
+import lib/n271_mod
+# 100: the module's `var counter` no longer rebinds the importer's global
+echo counter
+# 1: the module's proc reads the module's own global
+echo getCounter()
+# main: the local scope chain wins over imports (same signature)
+echo describe()
+# mod: the module's proc keeps its own binding
+echo report()
+bump()
+echo getCounter()
+echo counter

@@ -1,0 +1,9 @@
+type
+  Money = object
+    cents: int
+
+proc areaOf(r: int): int = r * r
+
+proc labelOf(m: Money): string = "money " & $(m.cents)
+
+proc `+`(a: Money, b: Money): Money = Money(cents: a.cents + b.cents)

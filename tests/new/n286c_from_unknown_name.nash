@@ -1,0 +1,3 @@
+# expect-error: has no exported symbol 'nosuch'
+from lib/msyn import nosuch
+echo 1

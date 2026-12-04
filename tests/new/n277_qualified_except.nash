@@ -1,0 +1,12 @@
+import lib/qshapes
+
+try:
+  raise newException(qshapes.QError, "boom")
+except qshapes.QError as e:
+  echo e.msg
+  echo e of qshapes.QError
+
+try:
+  raise newException(qshapes.QError, "again")
+except ValueError, qshapes.QError:
+  echo "caught"

@@ -1,0 +1,9 @@
+type
+  QPoint = object
+    x: int
+    y: int
+  QKind = enum
+    qkSmall, qkBig
+  QError = object of CatchableError
+
+proc qSum(p: QPoint): int = p.x + p.y

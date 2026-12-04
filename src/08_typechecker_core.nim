@@ -9,8 +9,42 @@ type
     isEnumConst: bool
     slot: int
     ownerProcId: int
+    isExported: bool
+    ownerFile: string
+
+  # NOTE(design): one ModuleInfo per compiled file (section 19.2). No new TypeKind/ValKind (R9): module
+  # symbols keep their flat global slots in vm.globals; ModuleInfo only controls compile-time visibility.
+  ModuleInfo = ref object
+    absPath: string                      # "" for the REPL / an unnamed main script
+    shortName: string                    # splitFile(absPath).name
+    scope: TypeScope                     # the module's top level (== tc.globalScope while it is checked)
+    exports: TypeScope                   # filled by mod-4-export-star (nil until then)
+    types: Table[string, NType]          # exported types declared by this module (for `mod.T`); tc.types stays global
+    genericTypes: Table[string, Stmt]    # exported generic types; tc.genericTypes stays global
+    genericProcs: Table[string, seq[Stmt]]   # exported generic procs
+    mixinFrom: ModuleInfo                # non-nil only while a generic of this module is instantiated for another
+    convs: seq[tuple[name: string, info: SymInfo]]   # mod-3; until then tc.convs
+    hasStarExports: bool                 # mod-4
+    ownTypeNames: Table[string, bool]    # mod-6: every type (also generic / private) declared at this module's top level
+    activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
+    moduleAliases: Table[string, seq[ModuleInfo]]   # alias/shortName -> modules (used from mod-2)
+    reexports: seq[ReExport]             # mod-7: `export M [except ...]` statements of this module
+
+  # mod-7: one `export M [except a, b]`; buildModuleExports (11) merges M's exports into the exports of the exporter.
+  ReExport = object
+    modInfo: ModuleInfo
+    excluded: seq[string]
+
+  ImportBinding = object
+    modInfo: ModuleInfo
+    alias: string
+    isFrom: bool                         # mod-5: `from M import ...`
+    allowed: seq[string]                 # mod-5: `from M import a, b`
+    excluded: seq[string]                # mod-5: `import M except a, b`
+    isNilImport: bool                    # mod-5: `from M import nil`
 
   TypeScope = ref object
+    homeModule: ModuleInfo   # INVARIANT: set only on a module's top-level scope (root of every scope chain); nil elsewhere
     syms: Table[string, SymInfo]
     overloads: Table[string, seq[SymInfo]]   # every proc of that name declared in THIS scope
     parent: TypeScope
@@ -44,9 +78,89 @@ type
     dirStack: seq[string]
     loadedModules: Table[string, bool]
     loadingStack: seq[string]
+    modules: Table[string, ModuleInfo]   # every compiled module by absPath (19.2)
+    curModule: ModuleInfo                # INVARIANT: never nil; curModule.scope == globalScope
 
 proc newScope(parent: TypeScope = nil): TypeScope =
   TypeScope(syms: initTable[string, SymInfo](), overloads: initTable[string, seq[SymInfo]](), parent: parent)
+
+# A fresh module context. Without `scope` a new top-level scope is made and seeded with the built-in
+# date/time enum constants (same as newTypeChecker's global scope).
+proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
+  let sc = if scope.isNil: newScope() else: scope
+  result = ModuleInfo(absPath: absPath,
+                      shortName: (if absPath.len > 0: splitFile(absPath).name else: ""),
+                      scope: sc,
+                      genericProcs: initTable[string, seq[Stmt]]())
+  sc.homeModule = result
+  if scope.isNil:
+    for tt in [tMonth, tWeekDay]:
+      for idx, mem in tt.enumMembers:
+        sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
+
+# Unions the unqualified visibility of a repeated import of one module into its existing binding (Nim semantics).
+proc mergeImportFilter(b: var ImportBinding, nb: ImportBinding) =
+  if nb.isNilImport: return
+  if b.isNilImport:
+    b.isNilImport = false
+    b.isFrom = nb.isFrom
+    b.allowed = nb.allowed
+    b.excluded = nb.excluded
+    return
+  let oldSel = b.allowed.len > 0
+  let newSel = nb.allowed.len > 0
+  if oldSel and newSel:
+    for n in nb.allowed:
+      if n notin b.allowed: b.allowed.add(n)
+  elif oldSel:
+    var ex: seq[string]
+    for n in nb.excluded:
+      if n notin b.allowed: ex.add(n)
+    b.allowed = @[]
+    b.excluded = ex
+    b.isFrom = false
+  elif newSel:
+    var ex: seq[string]
+    for n in b.excluded:
+      if n notin nb.allowed: ex.add(n)
+    b.excluded = ex
+  else:
+    var ex: seq[string]
+    for n in b.excluded:
+      if n in nb.excluded: ex.add(n)
+    b.excluded = ex
+
+# Registers `m` as a direct import of the module being checked (one binding per module; diamond imports share one ModuleInfo).
+# NOTE(design): `import M as A` registers only `A` for qualified access (Nim); filters come from the ImportItem kind (19.3).
+proc addImportBinding(tc: TypeChecker, m: ModuleInfo, item = ImportItem()) =
+  if tc.curModule.isNil or m == tc.curModule: return
+  let alias = if item.alias.len > 0: item.alias else: m.shortName
+  var nb = ImportBinding(modInfo: m, alias: alias)
+  case item.kind
+  of 1:
+    nb.excluded = item.names
+  of 2:
+    nb.isFrom = true
+    nb.allowed = item.names
+  of 3:
+    nb.isFrom = true
+    nb.isNilImport = true
+  else:
+    discard
+  if m notin tc.curModule.moduleAliases.getOrDefault(alias):
+    tc.curModule.moduleAliases.mgetOrPut(alias, @[]).add(m)
+  for i in 0 ..< tc.curModule.activeImports.len:
+    if tc.curModule.activeImports[i].modInfo == m:
+      mergeImportFilter(tc.curModule.activeImports[i], nb)
+      return
+  tc.curModule.activeImports.add(nb)
+
+# Names the main script's module (runner, 16).
+proc registerMainModule(tc: TypeChecker, absPath: string) =
+  if absPath.len == 0 or tc.curModule.isNil: return
+  tc.curModule.absPath = absPath
+  tc.curModule.shortName = splitFile(absPath).name
+  tc.modules[absPath] = tc.curModule
 
 proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   let g = newScope()
@@ -62,6 +176,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     genericTypes: initTable[string, Stmt](),
     genericProcs: initTable[string, seq[Stmt]]()
   )
+  result.curModule = newModuleInfo("", g)   # g is seeded with the date/time enum constants below
   result.types["int"] = tInt
   result.types["float"] = tFloat
   result.types["bool"] = tBool
@@ -97,12 +212,116 @@ proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bo
     tc.scope.syms[name] = SymInfo(typ: typ, mutable: mutable, isGlobal: false, slot: s, ownerProcId: tc.curProcId)
     return (false, s)
 
-proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
+# CONTRACT(mod-5): the import filters live here so later rounds do not touch the lookup funnel again.
+proc importAllows(b: ImportBinding, name: string): bool =
+  if b.isNilImport: return false
+  if b.allowed.len > 0 and name notin b.allowed: return false
+  name notin b.excluded
+
+# CONTRACT(mod-2->mod-4): exported scope of module `m` (`m.exports` once mod-4 fills it, `m.scope` until then).
+proc exportScope(m: ModuleInfo): TypeScope {.inline.} =
+  if not m.exports.isNil: m.exports else: m.scope
+
+# True if `name` is bound in the local scope chain of `s` (without searching imported modules).
+proc isLocalSym(s: TypeScope, name: string): bool =
   var cur = s
   while not cur.isNil:
-    if name in cur.syms: return (true, cur.syms[name])
+    if name in cur.syms: return true
     cur = cur.parent
+  false
+
+# Returns the modules bound to `alias` in the current module when `alias` is not shadowed by a local symbol.
+proc lookupModuleAlias(tc: TypeChecker, alias: string): seq[ModuleInfo] =
+  if tc.curModule.isNil or alias notin tc.curModule.moduleAliases: return @[]
+  if tc.scope.isLocalSym(alias): return @[]
+  tc.curModule.moduleAliases[alias]
+
+# Looks up symbol `name` inside the modules bound to `alias` (later import under the same alias wins).
+proc lookupQualifiedSym(tc: TypeChecker, mods: seq[ModuleInfo], name: string): (bool, SymInfo) =
+  for i in countdown(mods.high, 0):
+    let es = mods[i].exportScope()
+    if name in es.syms: return (true, es.syms[name])
   (false, SymInfo())
+
+# INVARIANT: lookup funnel (19.2) — the local scope chain first, then the DIRECT imports of the module that owns
+# the chain's root scope (not transitive). When several imports provide the name the LAST import is returned;
+# unqualified uses report that conflict first (checkAmbiguousSym / checkAmbiguousType, mod-6).
+proc lookupSym(s: TypeScope, name: string): (bool, SymInfo) =
+  var cur = s
+  var root: TypeScope = nil
+  while not cur.isNil:
+    if name in cur.syms: return (true, cur.syms[name])
+    root = cur
+    cur = cur.parent
+  if not root.isNil and not root.homeModule.isNil:
+    let imps = root.homeModule.activeImports
+    for i in countdown(imps.high, 0):
+      let ms = imps[i].modInfo.exportScope()
+      if name in ms.syms and imps[i].importAllows(name): return (true, ms.syms[name])
+  (false, SymInfo())
+
+# CONTRACT(mod-6): identity of an imported symbol. Global slots are unique in the whole compilation, so one
+# declaration reached through two modules (diamond import, later re-export) is ONE symbol, never an ambiguity.
+proc sameSymbolIdentity(a, b: SymInfo): bool =
+  if a.isEnumConst or b.isEnumConst:
+    return a.isEnumConst and b.isEnumConst and a.slot == b.slot and a.typ == b.typ
+  a.isGlobal and b.isGlobal and a.slot == b.slot
+
+proc symIsProc(i: SymInfo): bool =
+  not i.typ.isNil and i.typ.kind == tkProc and not i.isEnumConst
+
+# The distinct symbols called `name` that the direct imports of the module owning scope `s` provide (import filters
+# applied, local declarations not considered), in import order, each with the alias to qualify it by.
+proc importedSymMatches(s: TypeScope, name: string): seq[tuple[alias: string, info: SymInfo]] =
+  var root = s
+  while not root.isNil and not root.parent.isNil: root = root.parent
+  if root.isNil or root.homeModule.isNil: return
+  for b in root.homeModule.activeImports:
+    if not b.importAllows(name): continue
+    let ms = b.modInfo.exportScope()
+    if name notin ms.syms: continue
+    let info = ms.syms[name]
+    var dup = false
+    for o in result:
+      if sameSymbolIdentity(o.info, info): dup = true
+    if not dup: result.add((alias: b.alias, info: info))
+
+proc ambiguityMsg(what, name, aliasA, aliasB: string): string =
+  "Ambiguous " & what & " '" & name & "' (imported from both '" & aliasA & "' and '" & aliasB &
+    "'); qualify it as '" & aliasA & "." & name & "' or '" & aliasB & "." & name & "'"
+
+# Unqualified use of a value `name`: an error when it is not declared locally and two direct imports provide different
+# non-proc symbols of that name (procs merge into one overload set instead, see collectProcCandidates in 10).
+proc checkAmbiguousSym(tc: TypeChecker, name: string, line: int) =
+  if tc.scope.isLocalSym(name): return
+  let ms = importedSymMatches(tc.scope, name)
+  if ms.len < 2: return
+  for x in ms:
+    if x.info.symIsProc: return
+  cfail("TypeError", ambiguityMsg("identifier", name, ms[0].alias, ms[1].alias), line, tc.curFile)
+
+# Unqualified use of a type `name` (also a generic type): an error when the current module does not declare it itself
+# and two direct imports export different types of that name. NOTE(design): tc.types stays ONE global registry, so
+# this only detects the clash (19.6, round 6 notes).
+proc checkAmbiguousType(tc: TypeChecker, name: string, line: int) =
+  if tc.curModule.isNil or name in tc.curModule.ownTypeNames: return
+  var seenT: seq[NType]
+  var seenG: seq[Stmt]
+  var aliases: seq[string]
+  for b in tc.curModule.activeImports:
+    if not b.importAllows(name): continue
+    if name in b.modInfo.types:
+      let t = b.modInfo.types[name]
+      if t notin seenT:
+        seenT.add(t)
+        aliases.add(b.alias)
+    elif name in b.modInfo.genericTypes:
+      let g = b.modInfo.genericTypes[name]
+      if g notin seenG:
+        seenG.add(g)
+        aliases.add(b.alias)
+  if aliases.len >= 2:
+    cfail("TypeError", ambiguityMsg("type", name, aliases[0], aliases[1]), line, tc.curFile)
 
 proc sameType(a, b: NType): bool =
   if a.isNil or b.isNil: return a.isNil and b.isNil
@@ -133,7 +352,7 @@ proc sameType(a, b: NType): bool =
 
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
-proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int): NType
+proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int, tmpl: Stmt = nil): NType
 
 proc newSetType(elem: NType): NType =
   NType(kind: tkTable, tabKey: elem, tabVal: tBool, tabIsSet: true)
@@ -149,10 +368,42 @@ proc isSeqLike(t: NType): bool =
 proc elemOf(t: NType): NType =
   if t.kind == tkSeq: t.seqElem else: t.tabKey
 
+# CONTRACT(mod-3->mod-4): qualified type lookup reads module tables populated with exported declarations only.
+proc lookupModuleType(mods: seq[ModuleInfo], name: string): (bool, NType) =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].types: return (true, mods[i].types[name])
+  (false, NType(nil))
+
+proc lookupModuleGenericType(mods: seq[ModuleInfo], name: string): Stmt =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].genericTypes: return mods[i].genericTypes[name]
+  nil
+
+# NOTE(design): in a type position a value symbol cannot be meant, so a local named like the module does not shadow it.
+proc resolveQualifiedType(tc: TypeChecker, modName, name: string, targs: seq[NType], line: int): NType =
+  let mods = tc.curModule.moduleAliases.getOrDefault(modName)
+  if mods.len == 0:
+    cfail("TypeError", "Unknown module '" & modName & "' in type '" & modName & "." & name & "'", line, tc.curFile)
+  let tmpl = lookupModuleGenericType(mods, name)
+  if targs.len > 0:
+    if tmpl.isNil:
+      cfail("TypeError", "Module '" & modName & "' has no generic type '" & name & "'", line, tc.curFile)
+    return tc.instantiateGenericType(name, targs, line, tmpl)
+  let (ok, t) = lookupModuleType(mods, name)
+  if ok: return t
+  if not tmpl.isNil:
+    cfail("TypeError", "Generic type '" & modName & "." & name & "' needs type arguments", line, tc.curFile)
+  cfail("TypeError", "Unknown type '" & name & "' in module '" & modName & "'", line, tc.curFile)
+
 proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
   if tn.isNil: return tVoid
   case tn.kind
   of tnNamed:
+    if tn.tnModule.len > 0:
+      var qargs: seq[NType]
+      for a in tn.tnArgs: qargs.add(tc.resolveType(a))
+      return tc.resolveQualifiedType(tn.tnModule, tn.tnName, qargs, tn.line)
+    tc.checkAmbiguousType(tn.tnName, tn.line)
     if tn.tnArgs.len > 0:
       var targs: seq[NType]
       for a in tn.tnArgs: targs.add(tc.resolveType(a))
@@ -210,6 +461,11 @@ proc isMutableLVal(tc: TypeChecker, e: Expr): bool =
     if tt.kind == tkJson or tt.isRef: return true
     tc.isMutableLVal(e.idxTarget)
   of ekDot:
+    if e.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(e.dotTarget.identName)
+      if mods.len > 0:
+        let (ok, info) = tc.lookupQualifiedSym(mods, e.dotField)
+        return ok and info.mutable and not info.isEnumConst
     if tc.checkExpr(e.dotTarget).isRef: return true
     tc.isMutableLVal(e.dotTarget)
   else:

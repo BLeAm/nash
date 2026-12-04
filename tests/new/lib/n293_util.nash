@@ -1,0 +1,2 @@
+proc up*(s: string): string = s.toUpper()
+proc low*(s: string): string = s.toLower()

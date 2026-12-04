@@ -1,0 +1,10 @@
+type
+  Vec = object
+    x: int
+    y: int
+
+proc areaOf(v: Vec): int = v.x * v.y
+
+proc labelOf(v: Vec): string = "vec " & $(v.x) & "," & $(v.y)
+
+proc `+`(a: Vec, b: Vec): Vec = Vec(x: a.x + b.x, y: a.y + b.y)

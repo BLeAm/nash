@@ -1,0 +1,1 @@
+proc inc295Val(): int = 7

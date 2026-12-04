@@ -1,0 +1,2 @@
+include "n291b_inc.nash"
+proc viaMod*(x: int): int = shown(x) + secret(x)

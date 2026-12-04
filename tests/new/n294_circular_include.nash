@@ -1,0 +1,3 @@
+# expect-error: Circular include detected
+include "lib/n294_a.nash"
+echo fromA

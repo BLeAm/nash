@@ -1,0 +1,4 @@
+# a plain name is found in lib/ next to the importing file; the importer's own directory wins over its lib/
+import outer295
+echo outer295Sum()
+echo outer295Which()

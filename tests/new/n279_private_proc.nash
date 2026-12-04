@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'privateProc'
+import lib/mod4_public
+echo privateProc(1)

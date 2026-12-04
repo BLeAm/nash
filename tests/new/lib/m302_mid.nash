@@ -1,0 +1,14 @@
+# Level 2 of the n302 chain (strict): catches exceptions of another module and re-raises.
+import m302_core
+
+proc safeLookup*(tbl: Table[string, int], key: string): string =
+  try:
+    result = $(lookupAge(tbl, key))
+  except NotFoundError:
+    result = "none:" & getCurrentExceptionMsg()
+
+proc wrapDouble*(n: int): int =
+  try:
+    result = checkedDouble(n)
+  except AppError:
+    raise newException(ValueError, "wrapped: " & getCurrentExceptionMsg())

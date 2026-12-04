@@ -1,0 +1,15 @@
+import qshapes
+
+type
+  QBox[T] = object
+    value: T
+  QTagged[T] = object
+    item: T
+    origin: qshapes.QPoint
+
+let qFactor = 10
+
+proc qOrigin(): qshapes.QPoint = qshapes.QPoint(x: 7, y: 8)
+proc qScale[T](v: T): int = v * qFactor
+proc qDescribe[T](v: T): string = "<" & qLabel(v) & ">"
+proc qShift[T](p: qshapes.QPoint, v: T): int = p.x + v

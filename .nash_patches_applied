@@ -64,3 +64,17 @@ claude-discard-eval
 claude-enum-values
 docs-html-deviations
 repl-line-wrap
+docs-modules-plan
+mod-1-isolation
+mod-2-qualified-exp
+mod-3-qualified-type
+mod-4-export-star
+mod-5-import-syntax
+mod-6-ambiguity-overloads
+mod-7-include-export
+mod-8-search-paths
+mod-9-repl
+docs-mod-9-green
+mod-9-fix-table
+mod-10-polish
+docs-std-modules-plan

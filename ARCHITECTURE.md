@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 45** (2026-12-02). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 58** (2026-12-04). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -42,7 +42,20 @@ rev 41 = bug fix: `discard expr` now evaluates `expr` (new AST field `Stmt.disca
 rev 42 = docs only: ... confirmed green (185 tests, check_sync in sync: 242 builtins typed, 248 documented rows)
 rev 43 = enum members with explicit integer values (`tnCat = 3`): `TypeNode.tnEnumValues`, `NType.enumValues`, `enumOrdinal` / `enumIndexOfOrdinal` (05), `ord` / `int` / JSON integers use the value (04, 05, 07, 11, 13), tests n261-n262 (187 tests green);
 rev 44 = docs only: HTML 5 entity names without `;` and `:nth-child(an+b of S)` recorded as deliberately NOT implemented (15, 18.2, 18.6); no source change;
-rev 45 = REPL line & block editors track physical wrapped rows across soft-wrapped input lines (with VT100 delayed-wrap resolution) and clip ghost hints to the remaining columns of the current row (18, 20, 23; section 13); (187 tests passed - green;in sync: 45 lexer words, 242 builtins typed, 248)
+rev 45 = REPL line & block editors track physical wrapped rows across soft-wrapped input lines (with VT100 delayed-wrap resolution) and clip ghost hints to the remaining columns of the current row (18, 20, 23; section 13); (187 tests passed - green;in sync: 45 lexer words, 242 builtins typed, 248);
+rev 46 = docs only: roadmap and 10-round patch plan for the Nim-grade module / import / namespace / export system (14.9, 15, 19); no source change;
+rev 47 = modules round 1 `mod-1-isolation`: every imported file is type-checked in its own `ModuleInfo` scope; `lookupSym` / `collectProcCandidates` search the local scope chain first, then the direct `activeImports`; `TcSnapshot` mirrors `globalScope`, `modules`, `curModule` and the main module's imports (08, 10, 11, 16, 21; 19.6); tests n270–n271 (189 tests green);
+rev 48 = modules round 2 `mod-2-qualified-exp`: qualified module access `mod.sym`, `mod.proc(args)`, `mod.generic[T](args)`, `mod.EnumType.member`, and `mod.var` assignment/mutation lowered in place to bound `ekIdent`/`ekCall` nodes (08, 10, 11; 19.6); tests n272–n274 (all green);
+rev 49 = modules round 3 `mod-3-qualified-type`: qualified types `mod.T` / `mod.Box[T]`, constructors `mod.Obj(...)`, `of mod.T`, `except mod.Err`, generic instantiation in the home module (04, 07, 08, 10, 11; 19.6); tests n275–n277b (196 tests all green);
+rev 50 = modules round 4 `mod-4-export-star`: opt-in strict visibility from `*` declarations, module export scopes for qualified/unqualified symbols, exported type/generic tables, and private object-field checks (04, 07, 08, 10, 11; 19.6); tests n278–n281 added (200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows);
+rev 51 = modules round 5 mod-5-import-syntax: `import M as A`, `import M except a, b`, `from M [as A] import a, b`, `from M [as A] import nil`; `from`/`include`/`export` lexed as `tokImport` (`include`/`export` are a ParseError until mod-7); `ImportItem` + `Stmt.impItems`; filtered and merged `ImportBinding`s (04, 06, 07, 08, 11; 19.6); tests n282–n286 done, (209 tests passed, in sync: 48 lexer words, 242 builtins typed, 248 documented rows).
+rev 52 = modules round 6 `mod-6-ambiguity-overloads`: imported procs of one name merge across modules (identity = global slot, equal signatures from two modules are `ambiguous call`), an unqualified value or type that two imports provide is a TypeError `Ambiguous identifier` / `Ambiguous type`, `ModuleInfo.ownTypeNames` (08, 10, 11; 19.6); tests n287–n290b added (215 tests passed, in sync: 48 lexer words, 242 builtins typed, 248 documented rows).
+rev 53 = modules round 7 `mod-7-include-export`: `include a, "b/c"` (textual inclusion in the current scope and module, cycle check via `loadingStack`) and `export M [except a, b]` / `export M, N` (re-export of imported modules: `ModuleInfo.reexports` merged into `exports` and the qualified type tables by `buildModuleExports`); both reuse `skImport` + `ImportItem.kind` 4 / 5 (no AST change, `include`/`export` are no longer a ParseError); the VM runs `include` statements in place every time (07, 08, 11, 15; 19.6); tests n291–n294b added (222 passed, green: expected 222 tests, in sync: 48 lexer words, 242 builtins typed, 248 documented rows).
+rev 54 = modules round 8 `mod-8-search-paths`: `resolveImportPath` (11) searches the importing file's directory, its `lib/`, the working directory, the `NASH_PATH` entries, then `std/` and `lib/` next to the binary; `./x` / `../x` are strictly relative to the importing file, an absolute path is used as is, `import pkg` finds `pkg/pkg.nash` when `pkg` is a directory, resolved paths are normalised (`..` no longer creates a second `tc.modules` key), `Module not found` lists the searched directories; `include`, `export` and the `*` pre-scan share the resolver (11; 19.4-19.6); tests n295-n297b added (expected: 227 tests = 222 + 5 new, 227 tests passed, green; `check_sync.py` unchanged: 48 lexer words, 242 builtins typed, 248 documented rows).
+rev 55 = modules round 9 `mod-9-repl`: REPL integration of the module system: `alias.<Tab>` completes the exported names of an imported module, `import` / `include` / `from` / `export` complete module files and directories (`completeModuleName`, 19), module aliases and imported names join the identifier completion (19), module aliases are highlighted (17), `?alias` / `?alias.member` inspect a module and its members, `:modules` lists the loaded modules, new `:complete <line>` prints the completions of a line (21, 24), `TcSnapshot` also restores `curModule.reexports`, a failed `:load` rolls the checker back, `from` / `include` / `export` and the two commands join the REPL word lists (16); new runner `tools/run_repl_tests.py` and REPL transcript tests n298-n299 in `tests/repl/` (12, 13, 19.6) (confirmed green in rev 56).
+rev 56 = docs only: round `mod-9-repl` confirmed green by the maintainer (228 tests passed, 0 failed, 0 skipped in `run_tests.py`; `tools/run_repl_tests.py`: n298, n299 ok; check_sync in sync: 48 lexer words, 242 builtins typed, 248 documented rows). `run_tests.py` reports 228 = 227 + `tests/repl/_start.nash`: the empty start script of the REPL transcript tests (`nash -i _start.nash`) is run as an ordinary test and passes (`python3 run_tests.py --nash <binary> repl`: 1 passed); the expected count after round 9 is therefore 228.
+rev 57 = modules round 10 `mod-10-polish`: the `:full_help` manual (22) describes the module system (manual section 9 rewritten), `alias.<Tab>`, `import <Tab>`, `?alias`, `?alias.name`, `:modules`, `:complete` and the module limits (manual sections 12-13); `tools/check_sync.py` check 6 (`manual_problems`: 78 columns, numbered headings, placeholders, fences); end-to-end tests n300-n302 (3-level module chains: converters, generic procs, closures, iterators, exceptions, legacy and strict modules); sections 6 (6.3, new 6.5), 8, 12, 13, 15, 17 and 19 (19.2, 19.5, 19.6, Round 10 notes) describe the finished module system (not yet run by the maintainer: expected 231 tests = 228 + 3 new; `check_sync.py` output unchanged: 48 lexer words, 242 builtins typed, 248 documented rows).
+rev 58 = docs only: roadmap and 5-round patch plan for native standard-library modules (`import times` / `json` / `html` / `re`: builtins become visible only after an import, qualified `html.parseHtml(..)` and unqualified `parseHtml(..)` both work); no source change (14.9, 15, 17, 20).
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -269,7 +282,9 @@ times**: `checkExpr` must stay idempotent, and rewrites must only happen after a
 All user-proc calls go through `userProcAccepts(name, args, line[, named])` (10):
 
 1. `collectProcCandidates(name)` — every proc of that name visible in the scope chain
-   (`scope.overloads`, de-duplicated by signature key).
+   (`scope.overloads`) plus the procs of the direct imports that pass the import filters (`exportScope`, `importAllows`). A LOCAL proc hides an imported
+   one with the same signature; imported procs are de-duplicated by global slot (the same declaration reached twice), not by signature key, so two modules
+   exporting one signature tie in `overloadScore` and give `ambiguous call` (19.6, Round 6 notes).
 2. generic templates of that name (`tc.genericProcs`) → `inferGenericCall` (type inference + signature).
 3. each candidate is tried with `checkProcCallSig` (arity, defaults, argument types, converters); for a call with
    named arguments the arguments are first arranged into that candidate's parameter order (`arrangeNamedArgs`).
@@ -294,6 +309,21 @@ object (with `object of Parent`, inherited fields flattened) / aliases; generic 
 Enum members may carry explicit integer values (`tnCat = 3`; later members continue from the previous value, values
 must ascend, checked in the parser): `TypeNode.tnEnumValues` -> `NType.enumValues` (empty = ordinal is the index).
 `Val.vEnumOrd` always stays the member *index*; only `ord`, `int` and JSON integers use `enumOrdinal` / `enumIndexOfOrdinal` (05).
+
+### 6.5 Modules (summary; design and per-round notes are in section 19)
+
+* Every imported file is checked in its own `ModuleInfo` (08) with its own top-level `TypeScope`. Globals and procs still take their slots from the one
+  `tc.nextGlobalSlot`, so the VM has no notion of a module (R9: no `tkModule` / `vkModule`).
+* Unqualified lookup (`lookupSym`, `collectProcCandidates`): the local scope chain first, then the DIRECT imports of the module (`activeImports`, filtered through
+  `exportScope` / `importAllows`, so `*` visibility, `except`, `from ... import` and `import nil` apply). A local name hides an imported one. A value or type name
+  that two imports provide is a TypeError (`checkAmbiguousSym` / `checkAmbiguousType`); procs of one name merge into one overload set.
+* Qualified use (`m.x`, `m.x = v`, `m.f(a)`, `m.f[T](a)`, `m.T`, `m.Obj(...)`, `m.Enum.member`) is resolved by the checker and rewritten in place (6.2) to a bound
+  `ekIdent` / `ekCall`; qualified type names are rewritten to plain names. A local variable named like a module hides the module name (`lookupModuleAlias`).
+* `include` checks the file's statements in the CURRENT scope and module; `export M` records a `ReExport` that `buildModuleExports` merges into `exports`.
+  `resolveImportPath` (11, 19.4) is the only place that turns a module name into a file; its normalised path is the key of `tc.modules`, `tc.loadedModules`
+  and `tc.loadingStack`.
+* Still global (known gap, 15): `tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs`. A new per-module field of `TypeChecker` / `TypeScope` must be
+  mirrored in `TcSnapshot` (21, section 13).
 
 ---
 
@@ -441,6 +471,15 @@ A user proc named `mitems`/`mpairs`/`mvalues` takes precedence. Outside a `for` 
   and keeps its zone (UTC, local, or a fixed offset); `dt + Duration` is exact time, `dt + TimeInterval` moves the calendar (months clamp, days keep the wall clock). Deviations from Nim:
   `ord(mMar)` is 2 (use `monthNumber`), `fromUnix` returns a DateTime, `Duration`/`TimeInterval` fields are visible, no named zones, assigning a DateTime field does not refresh the derived fields.
   The algorithms were checked against Python's `datetime` (every day of 0001-9999, ISO weeks, zones, month arithmetic, format round trips); the Nim code itself has not been compiled by its author (R1).
+* **Modules (04, 06, 07, 08, 10, 11, 15; design and rounds in 19):** `from`, `include` and `export` are lexed as `tokImport` (the lexeme tells them apart, like
+  `func`/`iterator` with `tokProc`) and are listed in `nashKeywordList`. All six forms are ONE statement kind, `skImport`: `ImportItem.kind` is 0 `import M`,
+  1 `import M except ...`, 2 `from M import a, b`, 3 `from M import nil`, 4 `include`, 5 `export` (`impRawPaths` stays parallel to `impItems`); the VM executes a
+  plain import once and an `include` in place at every execution. `*` after a name is parsed into `varExported` / `procExported` / `tdExported` /
+  `tnCommonExported` / `fieldsExported`; export is opt-in per module (one `*` makes the whole module strict, a module without `*` exports everything), so the
+  helper modules written before `*` existed keep working. Qualified types are `TypeNode.tnModule`. Behaviour changes to remember when you read an old script:
+  before mod-1 all imported names were merged into one scope and the later definition silently won; now an unqualified value or type that two imports provide
+  is a TypeError (qualify it, or use `except` / `from ... import`), procs of one name merge into one overload set, and the `lib/` directory next to the
+  importing file is searched before the working directory.
 
 ---
 
@@ -545,8 +584,9 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots �
 * Index: n01–n06 bitwise/case-expr, n10–n16 exceptions/inheritance, n20–n25 for/iterators, n30–n36
   overloading/func/converter, n40–n43 operators, n50–n54 generics, n60–n64 return-type/converter/one-line
   body, n65–n66 tail `if/case/try` types, n67–n68 `;`, n69–n70 recursion limit, n71–n76 named arguments (n73–n76 are error tests), n80–n91 sets (n85–n89 and
-  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error), n210–n218 node lists, traversal helpers, positional and form pseudo-classes (n214–n216 and n218 are error tests), n230–n239d DOM mutation, building and prettyHtml (n237 catches the errors, n238–n239d are error tests), n250–n256 HTML polish: entity table, class/attribute tests, sibling index cache, `fromHtmlTable`, `htmlToJson`, `loadHtml` (n255 needs no network: it only checks the error paths and a file).
+  n91 are error tests), n92 frame release, n93 object fields, n94 builtin method-call cache, n95 seq loops, n96 nested call arguments, n97 object field names, n98 if branches / parameters, n100–n105 untyped lambdas (n103–n104 are error tests), n110–n117 mitems/mpairs/mvalues (n115–n117 are error tests), n120–n125 command-call syntax, n130–n135 named arguments for builtins (n133–n135 are error tests), n140–n142 single-quoted strings (n142 is an error test), n143–n144 regex bytecode VM and pre-filters, n145–n146 int literal to float (n146 is an error test), n147 command call on a method chain, n148–n150 `insert` (n149–n150 are error tests), n151 `/` with int/float variables, n152 `insert` on a string (written back with `assignLVal`, 13), n153–n158 statement-list expressions (n156 is an error test), n160–n165 Unicode runes (n164–n165 are error tests), n166–n168 fast JSON encoder/decoder (n167–n168 are error tests), n170–n176 date/time (n174–n175 are error tests, n176 reads the clock), n180–n184 `HtmlNode`/`parseHtml` and accessors (n182 is an error test), n190–n199b CSS selectors (n196–n199 are error tests, n199b catches the error), n210–n218 node lists, traversal helpers, positional and form pseudo-classes (n214–n216 and n218 are error tests), n230–n239d DOM mutation, building and prettyHtml (n237 catches the errors, n238–n239d are error tests), n250–n256 HTML polish: entity table, class/attribute tests, sibling index cache, `fromHtmlTable`, `htmlToJson`, `loadHtml` (n255 needs no network: it only checks the error paths and a file), n270–n297b the module system round by round (19.6), n298–n299 REPL transcripts in `tests/repl/` (below), n300–n302 end-to-end module chains of three levels (n300: converter, generic procs and an object type through `export`, no `*`; n301: strict modules, an iterator over an imported iterator, closure factories, a qualified iterator call; n302: strict modules, exception types with a parent, a diamond import, a qualified `except`, a re-raise as another type). Helper modules of a test `nXXX` live in `tests/new/lib/` and are named `mXXX_*.nash` where a name clash would be possible.
 * The runner executes each script with its directory as cwd; helper modules go in `lib/` (never run directly).
+* REPL tests: `python3 tools/run_repl_tests.py --nash <binary>` feeds each `tests/repl/<name>.repl` to the REPL on stdin (cwd = `tests/repl`, helper modules in `tests/repl/lib/`) and checks the cleaned stdout against `<name>.expected` (lines IN ORDER: exact, `~a && b` substring parts, `NOT: text`) and optionally `<name>.stderr` (substrings). `run_tests.py` does not run them. n298 (`?mod`, `?mod.sym`, `:complete`, `:modules`), n299 (a failed import in the REPL and a failed `:load` leave no module, alias or re-export behind; `:reset`). Tab itself needs a terminal, so completion is tested through `:complete <line>`.
 
 ---
 
@@ -581,9 +621,11 @@ less than the core (they are maintained like the rest of the code, R3). Contract
   for the shell). The ghost hint never starts bash (`shellCompletionAllowed`, 19/20). Not done: per-command programmable completion
   (git subcommands, `--options`), and `!` inside an expression (`var x = !ls<Tab>`). It cannot be covered by `run_tests.py`; check by hand:
   `!gi<Tab>`, `!ls ~/<Tab>`, `!echo $HO<Tab>`, `!ls | gre<Tab>`, `!cat my\ f<Tab>`.
+* Done (mod-9): module support in the REPL. `alias.<Tab>` offers `moduleMemberNames` (19: exports, types, generic types and procs, without `_for_tN` and the built-in Month/WeekDay constants); a local variable of the same name wins (`lookupModuleAlias`). `import` / `include` / `from` / `export <Tab>` call `completeModuleName` (19), which lists `.nash` / `.nsh` files (no extension) and directories (`/`) of the `importSearchDirs` (11) directories; it only applies to the module position of the line (not after `as`, `except`, `import`). The identifier completion also offers the aliases and the unqualified names the current module imports (`importAllows`), the highlighter underlines aliases. `?alias` prints file, import filters and the grouped exports, `?alias.member` the member (procedure signatures, variable value from `vm.globals`, type, generic type/proc). `:modules` lists `tc.modules` except the REPL's own module (aliases, export count, notes `strict (*)`, `qualified only`, `from:`, `except:`, `re-exports`, `indirect` = loaded by another module only). `:complete <line>` prints `getCompletions` for a line (cursor at the end; wrap the line in double quotes to keep trailing spaces). `TcSnapshot` restores `curModule.reexports`; `:load` restores the snapshot after a `NashCompileError` (the checker is ahead of the VM when parsing/checking fails half-way). `ManualSource` (22) was brought up to date in mod-10: manual section 9 describes the module system, section 12 `alias.<Tab>`, `import <Tab>`, `?alias`, `?alias.name`, `:modules` and `:complete`, section 13 the module limits.
 * Done: the `:full_help` manual (22) is the markup text `ManualSource` rendered by `renderManual`; the builtin reference and the reserved
   words are generated from `BuiltinDocs` / `nashKeywords()`. RULE: a change that adds or alters syntax, a REPL command or a key binding
-  updates `ManualSource` in the same patch. Keep its lines within 78 columns (the pager counts lines, not wrapped rows).
+  updates `ManualSource` in the same patch. Keep its lines within 78 columns (the pager counts lines, not wrapped rows). `python3 tools/check_sync.py` enforces
+  this since mod-10 (check 6): lines <= 78 columns (TRIPLEQ expanded), headings `## N. TITLE` numbered 1..N, one `@@KEYWORDS@@` and one `@@BUILTINS@@` line, closed code fences.
 
 ---
 
@@ -749,7 +791,9 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
 | Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
 | Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
-| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | rounds 1-4 done (rev 38, 177 tests green), round 5 planned (status: 18.6) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | done (rev 40, 184 tests green, status: 18.6) |
+| Nim-grade modules, `import`/`from`/`include`/`export` & namespaces (patches `mod-1-isolation` … `mod-10-polish`, plan in section 19) | Claude / Gemini | master | 04, 06, 07, 08, 10, 11, 14, 15, 16, 17, 19, 21, 22, 24 | in progress: round 9/10 delivered (rev 55; status: 19.6) |
+| Native standard-library modules: `import times/json/html/re`, gated builtins, qualified calls (patches `std-1-registry-import` … `std-5-migrate-flip`, plan in section 20) | Claude | master (after the module branch is merged) | 04, 08, 08b (new), 09, 10, 11, 21, 25 (+ 17, 19, 22, 24 in round 4) | planned (rev 58): not started; open decisions A-F in 20.3 need the maintainer's answer before round 1 |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -768,9 +812,8 @@ Sessions mostly run one after another. What makes the switch seamless is the han
 
 Not implemented: closure iterators (`.next`), generic type aliases and default type
 arguments, generic procs nested in procs, sized integers (`uint8`, `int32`…), user `++`/`--`, upcasting of
-`ref` objects (a `ref ValueError` where `ref Exception` is expected), module
-namespaces (`lib.f()`, `from lib import f`; today `import` merges everything into one scope and a later
-definition silently wins), `$("cmd")` as a shell call (intentionally not supported — it is string conversion).
+`ref` objects (a `ref ValueError` where `ref Exception` is expected), per-module
+type and converter registries (modules have namespaces since section 19, but types, generic types and converters are still global; see the module list below), `$("cmd")` as a shell call (intentionally not supported — it is string conversion).
 
 Known looseness (accepted for now; revisit when convenient):
 
@@ -793,6 +836,11 @@ Known looseness (accepted for now; revisit when convenient):
   `Expr`, evaluated in the caller's frame, so defaults should be constants or globals (as before).
 * The REPL keeps hand-written lists of builtin names (`NashBuiltinFuncs`, `NashBuiltinTypes` in 16): every new
   builtin must be added there too (recipe in 11) until the work-board task for the exported lists is done.
+* Modules (section 19; the full list with the rounds that found each gap is in the Round 10 notes of 19.6): `tc.types`, `tc.genericTypes`, `tc.genericProcs` and
+  `tc.convs` are global, so two modules must not declare types of the same name (only the clash of two IMPORTED unqualified names is reported), an unqualified
+  type ignores `from M import` / `except`, and a converter applies everywhere once its module is loaded; `export` forwards whole modules only; `object of m.Parent`
+  is not parsed; `import a as m` + `import b as m` lets the last module win for qualified variables; generic procs of two modules with equal instance signatures
+  resolve to the first; `NASH_PATH`, the application's `std/` and absolute paths have no automatic test; in the REPL `from M import <Tab>` does not complete names.
 
 Known performance costs (found by reading the code, NOT profiled; profile before changing them): every read of a `string` variable
 copies the buffer (`Val` holds a Nim `string`, string literals are copied on each evaluation); `return <local>` deep-copies the value
@@ -806,8 +854,8 @@ inheritance and the optional `msg` of exceptions.
 iterable of a `for` (a user iterator of the same name wins); a closure that captures the mutable loop variable and assigns to it is not
 written back.
 
-Planned order (language side): import/namespaces (named arguments for procs and builtins, and
-`set[T]`/`HashSet[T]`, are done). REPL side: fix `TcSnapshot`, keyword lists, Tab menu
+Planned order (language side): next is the native standard-library modules project (`import times/json/html/re`, 5 rounds, section 20; planned, not started); the Nim-grade import/namespace system is done (10 rounds, section 19; its open gaps are listed above and in the Round 10 notes);
+named arguments for procs and builtins, and `set[T]`/`HashSet[T]`, are done too. REPL side: fix `TcSnapshot`, keyword lists, Tab menu
 (the `:full_help` manual is done: keep it in sync, section 13).
 
 ---
@@ -875,6 +923,17 @@ Planned order (language side): import/namespaces (named arguments for procs and 
 | The named-entity table is the HTML 4 set (252 names plus `apos`), sorted, with a binary search and a `static` order check | complete for real pages without shipping the 2231 HTML 5 names (many have several code points or no `;`); sorting makes the lookup O(log n) |
 | Entity names without `;` (the 106 legacy HTML 5 names such as `&copy`) and `:nth-child(an+b of S)` are NOT implemented, and `:nth-*` stays on the per-query sibling index | the maintainer wants the finished binary under 5 MB (10 MB at most) and Nash is an interpreter first, not a complete HTML parser: both features are rare in scraping, the entity rule needs context-dependent handling (in an attribute `?a=1&copy=2` must stay as written) where a mistake silently alters URLs, and `of S` would need a per-selector sibling count that the index of round 5 does not have (back to O(n^2) on long lists). Do not propose them again unless a real page needs them |
 | `discard expr` is a statement of its own kind (`skDiscard` with `discardExpr`), not an `skExpr`: the expression is type-checked and evaluated, the value is dropped; a bare `discard` has a nil `discardExpr` and does nothing | it is never a block-expression tail (`isValue`) or an implicit proc result, which an `skExpr` could become; an exception raised inside the discarded call propagates as in Nim |
+| The module system is compile-time only: every file gets a `ModuleInfo`, `m.x` / `m.f(a)` / `m.T` are rewritten in place to bound `ekIdent` / `ekCall` / plain type names, and all module globals live in the one `vm.globals` | R9 (no `tkModule` / `vkModule`), zero run-time cost; the VM changed in one place only (`include` runs in place) during the ten rounds |
+| `*` export is opt-in per module: ONE `*` makes the module strict (only starred names, and the enum members of a starred enum, are exported), a module without any `*` exports everything; the main script is never strict | the helper modules written before `*` existed (and their tests) keep working unchanged while a module that wants Nim's rule gets it; a pre-scan is needed because a later `*` also makes the earlier declarations private |
+| `from`, `include` and `export` are keywords lexed as `tokImport`; all forms share `skImport` and `ImportItem.kind` (0-5) | R9: no new `TokKind` / `StmtKind`, so the highlighter, completion and every exhaustive `case` stayed untouched |
+| `include` checks the file in the includer's scope and does NOT switch `tc.curFile` | private object fields and `SymInfo.ownerFile` compare with `curFile`; an included declaration belongs to the including module, as in Nim. Cost: an error inside an included file names the includer's file with the included file's line |
+| `export M` forwards a whole module (`ReExport` merged by `buildModuleExports`), not single symbols | one table merge reuses every qualified lookup unchanged; `export m.sin` would need per-symbol tables and a decision on `from M import a` + `export M`. Do not propose it without a real need |
+| `resolveImportPath` (11) is the only module resolver; its normalised absolute path is the key of `tc.modules` / `tc.loadedModules` / `tc.loadingStack`; order: file directory, its `lib/`, working directory, `NASH_PATH`, application `std/` and `lib/` | one module = one key however it was reached (`../`, two directories); the project's own `lib/` must win over a stray file in the working directory |
+| Types, generic types, generic procs and converters stay in one global registry (`tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs`); only the clash of two imported unqualified names is reported (`Ambiguous type`) | a per-module registry would need unique internal type names (`sameType` compares names, generic instances are cached by `Name[args]`, a qualified constructor is rewritten to the plain name) and touch every `NType` consumer; deferred, see the Round 10 notes. Do not propose a quick fix |
+| `ManualSource` (22) is checked by `tools/check_sync.py` (check 6): 78 columns, numbered headings, one `@@KEYWORDS@@` and one `@@BUILTINS@@`, closed code fences | the pager counts lines, so a long line breaks the layout; the width rule of section 13 was only a convention and had already been broken once |
+| (plan, section 20) A native standard-library module is a `ModuleInfo` with a flag and a name list, no file and no scope entries; `import html` binds it through the normal `ImportBinding` filters, `html.f(x)` is rewritten to the plain builtin call, the VM never sees it | reuses the finished module machinery (`as`, `except`, `from ... import`); zero run-time cost; R9 (no new enum member) |
+| (plan, section 20) Which builtins belong to which module is ONE table in a new file `src/08b_std_modules.nim`, checked against the `category` of `BuiltinDocs` by `tools/check_sync.py` | `BuiltinDocs` (16) comes after the type checker in the include order, so the checker cannot read it; a checked table cannot drift, like the keyword lists |
+| (plan, section 20) Visibility is switched by a compatibility flag first (`strictStd`, default OFF = everything visible as today), the default flips only in the last round after the tests were migrated | R5: no silent change of documented behaviour; every round stays green without touching the existing tests |
 
 ---
 
@@ -1058,3 +1117,428 @@ Give the new chat: this file, the files the round touches (`tools/pack.py` outpu
 `tools/patch_template.py`, and the one-line task "continue the HTML work: do round N of section 18". The chat must (1) read sections 0, 14 and 18, (2) ask for any file it
 needs that is missing (R7/R10), (3) deliver the round's patch (+ the update of 18.6 inside the same patch), (4) end with a hand-off note whose "Next session" line names round N+1.
 If the status board says a round is `delivered` but the maintainer has not reported a green run, ask for the test output before starting the next one.
+
+---
+
+## 19. Nim-grade module, import, export & namespace system — roadmap and status
+
+**Read this section first when you start or continue the module/namespace work in a fresh chat.** It is the shared memory and contract of the whole workstream
+(rule R8: every round's patch MUST update the status board in 19.6 and any design details in 19.2–19.5 that changed in that round).
+
+### 19.1 Goal
+
+Replace the current flat-merging `import` placeholder with a complete, Nim-compatible module and namespace system:
+
+    # 1. Per-module isolated scope + module export tables
+    import utils                        # unqualified access + qualified `utils.foo`, `utils.MyType`
+    import lib/math as m                # alias: unqualified access + `m.sin(x)`
+    import utils except helper, TmpType # import all exported symbols except listed ones
+    from lib/math import sin, cos       # selective import: `math.xxx` always works, only `sin`/`cos` unqualified
+    from lib/math as m import nil       # qualified-only import: only `m.sin(x)` is allowed
+
+    # 2. Textual inclusion (shares current scope, like C #include / Nim include)
+    include "snippets/header.nash"
+
+    # 3. Export marker `*` & re-exporting (`export`)
+    proc pubFunc*(x: int): int = x + 1  # exported
+    proc privHelper(x: int): int = x    # module-private when the module uses `*`
+    type
+      Widget* = object                  # exported type
+        id*: int                        # exported field (readable/constructible outside)
+        secret: string                  # private field (accessible only inside defining module)
+    export math                         # re-export another module's symbols (or `export math except ...`)
+
+    # 4. Cross-module overload sets & ambiguity detection
+    # If module A and module B both export `var x`, unqualified `x` is an ambiguity error (`A.x` or `B.x` works).
+    # If module A and module B both export `proc calc(...)`, their overloads MERGE into one overload set!
+
+### 19.2 Architectural design & invariants (do not violate these, section 10 style)
+
+1. **Zero runtime overhead — compile-time resolution into flat `vm.globals` (R9):**
+   There is **NO** `tkModule` in `TypeKind` and **NO** `vkModule` in `ValKind` (R9: no new enum members that break exhaustive `case` statements).
+   All module top-level variables and procs continue to allocate slots from the single `tc.nextGlobalSlot` counter and live in `vm.globals` at runtime.
+   Every module access (`m.x`, `m.f(a)`, `m.Color.red`) is resolved by the TypeChecker at compile time and **rewritten in place** (6.2) into an `ekIdent` or `ekCall` bound to the target `SymInfo` (`vaGlobal` / `vaEnumConst`). The VM never looks up modules at runtime.
+2. **Per-module isolation during compilation (`ModuleInfo`):**
+   Currently `skImport` checks a module's AST directly inside `tc.globalScope`. Instead, each compiled file gets its own `ModuleInfo` ref object stored in `tc.modules: Table[string, ModuleInfo]` (keyed by `absPath`):
+   * `absPath: string`, `shortName: string` (e.g. `splitFile(absPath).name`)
+   * `scope: TypeScope` (the module's own top-level `TypeScope` used as `tc.globalScope` and `tc.scope` while checking that module; its `syms` and `overloads` hold everything declared in that module, seeded with built-in enum constants `mJan..dSun`)
+   * `exports: TypeScope` (symbols, overloads, types, generics, converters exported by this module)
+   * `types: Table[string, NType]`, `genericTypes: Table[string, Stmt]`, `genericProcs: Table[string, seq[Stmt]]`
+   * `convs: seq[tuple[name: string, info: SymInfo]]`
+   * `hasStarExports: bool` (true if ANY declaration in the module file was marked with `*`).
+  * `reexports: seq[ReExport]` (mod-7: one `ReExport(modInfo, excluded)` per `export M [except ...]`; `buildModuleExports` merges them into `exports`, `types`, `genericTypes`, `genericProcs`).
+   When checking a module `M`, the TypeChecker swaps `tc.globalScope`, `tc.scope`, `tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs`, and `tc.curFile` to `M`'s tables (with built-in types pre-populated), and restores the importer's tables in a `finally` block. `tc.nextGlobalSlot` and `tc.nextProcId` remain global across the whole compilation.
+   DEVIATION (final state, see the Round 3 and Round 10 notes): `tc.types`, `tc.genericTypes`, `tc.genericProcs` and `tc.convs` are NOT swapped; they stay global, and the `ModuleInfo.types` / `genericTypes` / `genericProcs` tables are only used for qualified lookup and for the ambiguity check.
+3. **Backward-compatible `*` visibility rule ("Opt-in Strict Visibility"):**
+   Existing 187 tests have helper modules in `tests/*/lib/*.nash` that do not write `*` on their declarations. To avoid breaking any existing test while supporting Nim's `*` export rule:
+   * If a module has **at least one** `*` export marker (`M.hasStarExports == true`), **strict Nim visibility** applies: ONLY declarations marked with `*` (and enum members of an exported `enum*`) are placed into `M.exports`. Unmarked declarations stay private to `M.scope`.
+   * If a module has **zero** `*` markers (`M.hasStarExports == false`, legacy/script module), **all** top-level declarations in `M` are exported into `M.exports` automatically.
+   * For object fields: if an object declaration in a module with `hasStarExports == true` marks at least one field with `*` (or the module has `hasStarExports`), unmarked fields get `ObjectFieldDef.isPrivate = true` and `ownerFile = tc.curFile`; accessing or constructing a private field when `tc.curFile != fd.ownerFile` is a `TypeError`.
+4. **How `ImportBinding` and unqualified lookup work (ambiguity vs overload merging):**
+   Each module/REPL context keeps `activeImports: seq[ImportBinding]` (and `moduleAliases: Table[string, seq[ModuleInfo]]` for `alias.sym` lookup; multiple modules can share an alias as in Nim):
+   * `ImportBinding`: `modInfo: ModuleInfo`, `alias: string`, `isFrom: bool`, `allowed: seq[string]` (for `from M import a, b`), `excluded: seq[string]` (for `import M except a, b`), `isNilImport: bool` (for `from M import nil`).
+   * **Local shadowing:** A symbol declared in the current file's own `scope` chain ALWAYS shadows imported symbols of the same name without error (just like Nim).
+   * **Unqualified imported lookup (variables / constants / types):** If a name is not found in the local `scope` chain, the checker scans `activeImports` (where the symbol passes `isNilImport`/`allowed`/`excluded` filters). If found in **1** module, it returns that `SymInfo`/`NType`. If found in **2 or more** distinct modules (same symbol identity de-duplicated for diamond imports: the global slot, for enum constants slot + enum type), it raises `TypeError`: `"Ambiguous identifier 'x' (imported from both 'a' and 'b'); qualify it as 'a.x' or 'b.x'"`.
+   * **Unqualified proc & operator overloads (`collectProcCandidates`):** Procs from all active imports (passing filters) are **merged** into the candidate list alongside local procs, de-duplicated by `(isGlobal, slot)`. If two imported modules define procs with the **exact same signature** and neither is shadowed, `overloadScore` ties and already raises `"ambiguous call to 'f'"`!
+5. **Qualified access (`modAlias.sym`, `modAlias.Type`, `modAlias.proc(args)`, `x.modAlias.proc`):**
+   * In `checkExpr` (`ekDot`): if `e.dotTarget` is an `ekIdent` whose `identName` is in `tc.moduleAliases` (and not shadowed by a local variable):
+     * Look up `e.dotField` in the matching `ModuleInfo.exports`.
+     * If it is a variable/const/proc/enum-const: rewrite `e` in place (`e[] = ...`) to an `ekIdent` bound via `bindIdent(e, info)`.
+     * If `e.dotTarget` is `modAlias.EnumType` and `e.dotField` is an enum member: resolve to `vaEnumConst`.
+   * In `checkExpr` (`ekCall` with `e.callTarget.kind == ekDot`): if `e.callTarget.dotTarget` is a module alias `m`, resolve `m.fn(args)` (and generic `m.fn[T](args)`) against `m`'s exported overloads/generics/types (including object construction `m.Point(x: 1)`), rewriting `e.callTarget` to a bound `ekIdent` so the VM executes a normal `callUser` or object constructor!
+   * In `resolveTypeBase` (08) and `parseTypeNode` (07): support qualified types `m.MyType` and `m.Box[int]` (`TypeNode.tnModule: string`, empty for unqualified).
+6. **Generics across modules:**
+   When a generic type or proc declared in module `M` is instantiated from module `N`, `instantiateGenericType` / `instantiateGenericProc` must switch the checker context to `M`'s module scope (so private helpers/types of `M` used by the generic body are visible) while resolving the caller's type arguments beforehand.
+7. **`TcSnapshot` (21) contract:**
+   Every new field added to `TypeChecker` or `TypeScope` (`modules`, `activeImports`, `moduleAliases`, etc.) MUST be mirrored in `TcSnapshot`, `snapshot()`, and `restore()` in the same patch with a `# CONTRACT(TcSnapshot->TypeChecker)` comment (section 13).
+
+### 19.3 Syntax & AST summary (no new `StmtKind` / `ExprKind` / `TypeKind` — R9)
+
+To obey **R9**, we reuse existing enum kinds and add fields/flags:
+
+* **Keywords (06):**
+  * `from`, `include`, `export`, `except` — note: `except` is ALREADY `tokExcept` in `06_lexer.nim`!
+  * Lex `from`, `include`, `export` as `tokImport` (just like `iterator`/`func`/`converter` reuse `tokProc`!) and add them to `nashKeywordList` in `06_lexer.nim` so `python3 tools/check_sync.py` passes and NO exhaustive `case` on `TokKind` breaks (`as` is already in `nashContextualWords()`).
+* **AST extensions in `04_types_ast.nim`:**
+  * `ImportItem = object`:
+    * `path: string` (raw path, e.g. `"lib/math"`)
+    * `alias: string` (`""` if no `as alias`)
+    * `kind: int` (`0` = plain `import M`, `1` = `import M except ...`, `2` = `from M import a, b`, `3` = `from M import nil`, `4` = `include M`, `5` = `export M`)
+    * `names: seq[string]` (the `except` list for kind 1/5, or the imported symbol list for kind 2)
+  * On `Stmt` (`skImport` branch): add `impItems: seq[ImportItem]` (keeping `impRawPaths` or populating both for backward compatibility until round 2).
+  * On `Stmt`:
+    * `skVar`: `varExported: seq[bool]` (one bool per name in `varNames`)
+    * `skProc`: `procExported: bool`
+    * `skTypeDecl`: `tdExported: bool`
+  * On `TypeNode`:
+    * `tnModule: string` (for `m.TypeName` / `m.Box[T]`)
+    * `tnCommonFields`: add parallel `tnCommonExported: seq[bool]` (and in `ObjBranchSyntax`: `fieldsExported: seq[bool]`) so `field*: T` is recorded without breaking existing field tuple unpacking.
+  * On `ObjectFieldDef`: `isPrivate: bool`, `ownerFile: string`.
+  * On `SymInfo`: `isExported: bool`, `ownerFile: string`.
+
+### 19.4 Search path resolution (`resolveImportPath`, 11)
+
+Module lookup order for `import foo/bar` (when not an explicit relative `./` or `../` or absolute path). `import`, `include`, `export` and the `*` pre-scan all use `resolveImportPath` (11):
+1. Directory of the current file (`tc.dirStack[^1]`; the working directory when there is no current file, e.g. in the REPL)
+2. `lib/` subdirectory next to the current file (`tc.dirStack[^1] / "lib"`)
+3. Current working directory (`getCurrentDir()`)
+4. Directories in environment variable `NASH_PATH` (if set; separated by `PathSep`, empty entries skipped)
+5. Standard library directories next to the `nash` binary (`getAppDir() / "std"` and `getAppDir() / "lib"`, if they exist)
+Extensions tried in each directory: `.nash`, `.nsh` (unless already ending in `.nash`/`.nsh`). If `foo/bar` is a directory, `foo/bar/bar.nash` / `.nsh` is tried after the plain file names of the same directory (package form).
+`./x` and `../x` are looked up only in the directory of the current file; an absolute path is used as is. The result is normalised (19.6, Round 8 notes).
+
+### 19.5 Work plan: 10 rounds (one patch + one fresh chat each)
+
+Each round is sized so an AI assistant can read the needed files, write the patch (`tools/patch_mod<N>_<topic>.py`), write 2–4 focused tests (`tests/new/n<range>_*.nash`), and update `19.6` in a single response without hitting output or context limits.
+
+* **Round 1 — `mod-1-isolation`: Per-module `ModuleInfo` isolation & unqualified lookup funnel.**
+  * **What it does:** Introduce `ModuleInfo` and `ImportBinding` in `08_typechecker_core.nim`. Change `skImport` in `11_typechecker_stmt.nim` so each imported file is type-checked in its own isolated `ModuleInfo` scope (instead of dumping directly into `tc.globalScope`), then registered in the importer's `activeImports` and `moduleAliases`. Update `lookupSym` (08) and `collectProcCandidates` (10) to search the local scope chain first, then `activeImports`. Mirror new `TypeChecker` fields in `TcSnapshot` (21). All 187 existing tests must continue to pass unchanged.
+  * **Files needed:** `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `src/16_runner_docs.nim`, `src/21_repl_engine.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n270`–`n271` (module top-level isolation, local declaration shadowing an imported symbol without clobbering the module's own proc reading its global).
+
+* **Round 2 — `mod-2-qualified-expr`: Qualified module access `mod.sym` & `mod.proc(args)`.**
+  * **What it does:** In `10_typechecker_expr.nim`, teach `checkExpr` (`ekDot` and `ekCall` where `callTarget` is `ekDot`) and `11_typechecker_stmt.nim` (`skAssign` to `mod.varName`) to recognize when the left-hand target is a module name in `tc.moduleAliases`. Support reading/writing exported module variables (`utils.counter += 1`), calling module procs (`utils.add(1, 2)`), generic module procs (`utils.first[int](xs)`), and `mod.EnumType.member`. Rewrite resolved nodes in place to bound `ekIdent`/`ekCall` so the VM (14/15) needs zero changes.
+  * **Files needed:** `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n272`–`n274` (qualified variable read/write, qualified proc/overload/generic calls, error on unknown symbol in module).
+
+* **Round 3 — `mod-3-qualified-types`: Qualified types `mod.Type`, `mod.Box[T]` & constructors `mod.Obj(f: v)`.**
+  * **What it does:** Add `tnModule: string` to `TypeNode` (`04_types_ast.nim`). In `07_parser.nim` (`parseTypeNode`), if an identifier is followed by `.` and another identifier (`m.MyType`, `m.Box[int]`), parse it into `TypeNode(kind: tnNamed, tnModule: m, tnName: name, tnArgs: ...)`. In `08_typechecker_core.nim` (`resolveTypeBase`) and `10_typechecker_expr.nim` (`exprToType`, object construction `m.Point(x: 1)`, and `x of m.MyErr` / `except m.MyErr:`), resolve `tnModule` via `tc.moduleAliases`. Ensure cross-module generic type instantiation (`m.Box[int]`) runs in `m`'s module context.
+  * **Files needed:** `src/04_types_ast.nim`, `src/07_parser.nim`, `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n275`–`n277` (qualified types in var/proc signatures, `m.Point(x: 1)` construction, `m.Box[int]` generic type, `except m.CustomError`).
+
+* **Round 4 — `mod-4-export-star`: Export marker `*` & opt-in strict visibility.**
+  * **What it does:** Add export flags to `04_types_ast.nim` (`varExported`, `procExported`, `tdExported`, `tnCommonExported`, `fieldsExported`, `ObjectFieldDef.isPrivate`/`ownerFile`, `SymInfo.isExported`/`ownerFile`). In `07_parser.nim`, allow optional `*` (`p.cur.kind == tokOp and p.cur.lexeme == "*"`) after proc/iterator/func/converter names, var/let/const names, type names, and object field names. In `11_typechecker_stmt.nim` and `10_typechecker_expr.nim`, populate `M.hasStarExports` and `M.exports` (if `hasStarExports` is true, only `*` symbols go into `M.exports`; if false, all top-level symbols go into `M.exports`). Enforce private object field checks when `tc.curFile != fd.ownerFile`.
+  * **Files needed:** `src/04_types_ast.nim`, `src/07_parser.nim`, `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n278`–`n281` (exported `*` vs private proc/var/type, private object fields rejected outside module, legacy module without `*` still exports everything).
+
+* **Round 5 — `mod-5-import-syntax`: `import M as A`, `import M except a, b`, `from M import a, b`, `from M import nil`.**
+  * **What it does:** In `06_lexer.nim`, lex `from`, `include`, `export` as `tokImport` and add them to `nashKeywordList` (passes `check_sync.py`, obeys R9). Extend `parseStmt` (`tokImport` branch in `07_parser.nim`) to parse `import a as b`, `import a except x, y`, `from a [as b] import x, y`, and `from a [as b] import nil` into `Stmt.impItems` (`04_types_ast.nim`). Wire the `ImportBinding` filters (`alias`, `isFrom`, `allowed`, `excluded`, `isNilImport`) in `11_typechecker_stmt.nim` and `08`/`10`.
+  * **Files needed:** `src/04_types_ast.nim`, `src/06_lexer.nim`, `src/07_parser.nim`, `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n282`–`n286` (`import as`, `import except`, `from import`, `from import nil`, error when using excluded or un-imported symbol unqualified).
+
+* **Round 6 — `mod-6-ambiguity-overloads`: Cross-module overload merging, ambiguity errors & UFCS.**
+  * **What it does:** Refine unqualified symbol/type lookup (`08_typechecker_core.nim`, `10_typechecker_expr.nim`) so that if two imported modules export the same non-proc identifier or type name (with different `(ownerFile, slot)`), referencing it unqualified is a compile-time `TypeError` (`"Ambiguous identifier ..."`), whereas qualifying `a.x` or shadowing with a local `let x = ...` succeeds. Ensure `collectProcCandidates` (10) merges procs of the same name from multiple modules (for regular calls, UFCS `x.f()`, operators `a + b`, and generic procs) and reports ambiguity only when two candidates tie in `overloadScore`.
+  * **Files needed:** `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n287`–`n290` (n287 overload merging + UFCS + operators + local shadow, n288 clash resolved by `except` / `from import` / qualification / local declaration, n289 and n289b ambiguity error for a variable and for a type, n290 ambiguity error on identical proc signatures, n290b diamond import).
+
+* **Round 7 — `mod-7-include-export`: `include` statement & `export` (re-exporting modules/symbols).**
+  * **What it does:** Implement `include path` and `export mod` (and `export mod except a, b`) in `07_parser.nim` (using `tokImport` lexeme `"include"` / `"export"`, already added in Round 5) and `11_typechecker_stmt.nim`.
+    * `include`: parses the target file and type-checks/executes its statements **directly in the current module's scope** (sharing private symbols; `dirStack` is pushed so nested relative includes/imports resolve against the included file, `curFile` deliberately stays the including module's file because private-field ownership is compared with it; circular `include` detection via `loadingStack`).
+    * `export`: forwards another module's `exports` (or specific exported symbols) into the current module's `exports` table so importers of the current module receive them automatically (Nim's `export` semantics).
+  * **Files needed:** `src/07_parser.nim`, `src/08_typechecker_core.nim`, `src/11_typechecker_stmt.nim`, `src/15_vm_exec.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n291`–`n294` (`include` sharing local/private scope, `export` forwarding a submodule's API, `export except`, circular include error). Delivered as n291 (include shares globals/procs/lets), n291b (nested relative include inside a strict module), n292 (export forwarding, unqualified and qualified), n293 / n293b (`export except`, excluded name is an error), n294 (circular include), n294b (export of a module that is not imported).
+
+* **Round 8 — `mod-8-search-paths`: Search paths (`NASH_PATH`, `lib/`, app `std/`) & relative imports.**
+  * **What it does:** Upgrade `resolveImportPath` in `11_typechecker_stmt.nim` to support:
+    1. Explicit relative paths (`./foo`, `../bar`) resolved strictly against `tc.dirStack[^1]`.
+    2. Standard search order: current file's dir -> `tc.dirStack[^1] / "lib"` -> cwd -> `NASH_PATH` entries -> `getAppDir() / "std"` & `getAppDir() / "lib"`.
+    3. Directory package shorthand: `import pkg` resolves `pkg/pkg.nash` if `pkg` is a directory.
+    4. Clear error messages listing the searched locations when a module is not found.
+  * **Files needed:** `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n295`–`n297` (`lib/` lookup, directory package `pkg/pkg.nash`, relative `../` import, `NASH_PATH` via `putEnv` or test layout). Delivered as n295 (`lib/` next to the importing file, own directory before `lib/`), n295b (`include` through `lib/`), n296 (`import pkg` -> `pkg/pkg.nash`, the package imports a sibling), n297 (`"../x"` and `"./x"`), n297b (`Module not found` lists the searched directories); `NASH_PATH` has no automatic test (Nash has no `putEnv`, see the Round 8 notes).
+
+* **Round 9 — `mod-9-repl`: REPL integration (`mod.<Tab>`, `?mod`, `?mod.sym`, `:modules`, `TcSnapshot`).**
+  * **What it does:** Update REPL completion (`19_completion.nim`), highlighting (`17_repl_highlight.nim`), and introspection (`21_repl_engine.nim`, `24_repl_loop.nim`):
+    * Typing `modAlias.<Tab>` offers all exported symbols, procs, and types of `modAlias`.
+    * Typing `import <Tab>` or `include <Tab>` completes `.nash` files/directories.
+    * `?modAlias` shows the module's file path and exported symbols; `?modAlias.sym` inspects the specific symbol/proc/type in that module.
+    * `:modules` (or `%modules`) lists loaded modules and their aliases.
+    * Verify `TcSnapshot` rollback when an `import` in the REPL fails partway through.
+  * **Files needed:** `src/16_runner_docs.nim`, `src/17_repl_highlight.nim`, `src/19_completion.nim`, `src/21_repl_engine.nim`, `src/24_repl_loop.nim`, `ARCHITECTURE.md`.
+  * **Tests:** `n298`–`n299` (scripted tests or `--check` verification; REPL rollback & inspection). Delivered as REPL transcripts in `tests/repl/` run by `tools/run_repl_tests.py` (see section 12): n298 (`?mm`, `?mm.sym`, `:complete`, `:modules`), n299 (failed import chain and failed `:load` roll back; `:reset` still works). Also delivered, beyond the plan text: the `:complete <line>` command (needed to test Tab completion without a terminal) and the `:load` rollback.
+
+* **Round 10 — `mod-10-polish`: `:full_help` manual, `check_sync.py`, `interfaces.txt` & final polish.**
+  * **What it does:** Update `ManualSource` in `src/22_pager_manual.nim` (Section 9 "MODULES" and Section 13 "KNOWN LIMITS", keeping lines <= 78 cols per Section 13 rule). Update Section 6, Section 8, Section 15, and Section 17 (Decision Log) of `ARCHITECTURE.md` to reflect the completed module system. Add edge-case tests (generics + closures + converters across 3-level module chains).
+  * **Files needed:** `src/22_pager_manual.nim`, `tools/check_sync.py`, `ARCHITECTURE.md`.
+  * **Tests:** `n300`–`n302` (end-to-end multi-module stress test: converters, generic procs, closures, iterators, and exceptions across modules). Delivered as n300 (3-level chain without `*`: a converter, generic procs and an object type forwarded by `export`, a qualified call through the re-export), n301 (strict modules: an iterator over an imported iterator, closure factories and `compose`, a private helper used by an exported proc, a qualified iterator call), n302 (strict modules: exception types with a parent, a diamond import, a qualified `except`, a re-raise as another type, `finally`); helper modules `tests/new/lib/m300_*`, `m301_*`, `m302_*`. Also delivered, beyond the plan text: check 6 of `tools/check_sync.py` (the manual's structure and the 78-column rule); `interfaces.txt` needs no regeneration (no signature changed).
+
+### 19.6 Status board (update it in the patch of every round)
+
+| Round | Patch id | State | Tests | Notes |
+|---|---|---|---|---|
+| plan | `docs-modules-plan` | delivered (rev 46) | — | this section (architecture + 10-round plan) |
+| 1 | `mod-1-isolation` | done (rev 47, base `d6bb966`) — (189 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows, green) | n270–n271 | Files: `08, 10, 11, 16, 21, ARCHITECTURE.md`; `ModuleInfo`/`ImportBinding`, `TypeScope.homeModule`, `tc.modules`/`tc.curModule`; lookup = local chain → direct imports (see notes below) |
+| 2 | `mod-2-qualified-exp` | done (rev 48, base `d6bb966`) — (192 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows, green) | n272–n274 | Files: `08, 10, 11, ARCHITECTURE.md`; `exportScope`, `isLocalSym`, `lookupModuleAlias`, `lookupQualifiedSym`, `collectModuleProcCandidates`, `collectModuleGenericProcs`; `mod.sym` / `mod.proc(...)` / `mod.fn[T](...)` / `mod.Enum.member` / `mod.var = ...` rewritten in place (see notes below) |
+| 3 | `mod-3-qualified-type` | done(by Claude) (rev 49, base `d0c2100`) — (196 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows
+, green) | n275–n277, n277b | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; `TypeNode.tnModule`, `ModuleInfo.types`/`genericTypes`/`mixinFrom`, `resolveQualifiedType`, `enterHome`/`leaveHome` (see notes below) |
+| 4 | `mod-4-export-star` | done(by ChatGPT) (rev 50, base `d0c2100`; 200 tests passed, in sync: 45 lexer words, 242 builtins typed, 248 documented rows
+, green) | n278–n281 | Files: `04, 07, 08, 10, 11, ARCHITECTURE.md`; opt-in strict exports, filtered module scopes/type tables, private object fields |
+| 5 | `mod-5-import-syntax` | done (rev 51, base `06718bb`), (209 tests passed, in sync: 48 lexer words, 242 builtins typed, 248 documented rows) | n282–n286, n282b, n286b–n286d | Files: `04, 06, 07, 08, 11, ARCHITECTURE.md` (10 unchanged: unqualified lookups already go through `importAllows`); `ImportItem` (19.3) + `Stmt.impItems` (parallel to `impRawPaths`), `parseImportPathAlias`/`parseImportNames`, `addImportBinding(tc, m, item = ImportItem())` + `mergeImportFilter` (a repeated import of one module unions its unqualified visibility), `bindImportItem` (unknown name in `from M import` → ImportError); `import M as A` registers only `A` for qualified access; `from`/`include`/`export` are keywords now (`include`/`export` → ParseError until mod-7); known gap: unqualified *types* and generic procs are not filtered yet (`tc.types`/`tc.genericProcs` stay global) |
+| 6 | `mod-6-ambiguity-overloads` | done (rev 52, base `06718bb`) — (215 tests passed,in sync: 48 lexer words, 242 builtins typed, 248 documented rows) (expected: 215 tests = 209 + 6 new; `check_sync.py` unchanged: 48 lexer words, 242 builtins typed, 248 documented rows) | n287–n290, n289b, n290b | Files: `08, 10, 11, ARCHITECTURE.md`; `sameSymbolIdentity` / `symIsProc` / `importedSymMatches` / `ambiguityMsg` / `checkAmbiguousSym` / `checkAmbiguousType` (08), `ModuleInfo.ownTypeNames` (filled by `skTypeDecl`, 11); `collectProcCandidates` / `collectModuleProcCandidates` de-duplicate imported procs by global slot (not `sigKey`), `ekIdent` calls `checkAmbiguousSym` on its first visit (see notes below); no new `TypeChecker` / `TypeScope` field, so `TcSnapshot` (21) is unchanged; known gaps: per-module type registry, generic procs with equal instances, shared alias (see notes below) |
+| 7 | `mod-7-include-export` | done (rev 53, base `70b442f`) — (222 tests passed, green)(expected: 222 tests = 215 + 7 new; `check_sync.py` unchanged: 48 lexer words, 242 builtins typed, 248 documented rows) | n291–n294, n291b, n293b, n294b | Files: `07, 08, 11, 15, ARCHITECTURE.md`; `ImportItem.kind` 4 = `include`, 5 = `export` (parsed in 07, no AST change), `ReExport` + `ModuleInfo.reexports` (08), `includeFile` / `exportModule` / `includedHasStarExports` and the re-export merge in `buildModuleExports` (11), `skImport` runs an include in place (15); no new `TypeChecker` / `TypeScope` field, so `TcSnapshot` (21) is unchanged; known gaps: see the Round 7 notes below |
+| 8 | `mod-8-search-paths` | done (rev 54, base `d47e179`) — (227 tests passed, green) (expected: 227 tests = 222 + 5 new; `check_sync.py` unchanged: 48 lexer words, 242 builtins typed, 248 documented rows) | n295–n297, n295b, n297b | Files: `11, ARCHITECTURE.md` (+ helper modules in `tests/new/lib/`); `resolveImportPath` rewritten, new helpers `importCandidatesIn` / `addSearchDir` / `importSearchDirs` (11); order: file dir → its `lib/` → cwd → `NASH_PATH` → app `std/`, `lib/`; `./` `../` strict, absolute paths, `pkg/pkg.nash`, normalised result, searched-list error; no new `TypeChecker` / `TypeScope` field, so `TcSnapshot` (21) is unchanged; known gaps: see the Round 8 notes below |
+| 9 | `mod-9-repl` | done (rev 55, base `d47e179`) — (228 passed, 0 failed, 0 skipped; `tools/run_repl_tests.py`: 2 REPL tests ok; in sync: 48 lexer words, 242 builtins typed, 248 documented rows; green) (`run_tests.py`: 228 = 227 + `tests/repl/_start.nash`, the empty start script of the REPL tests, which `run_tests.py` counts as a test) | n298–n299 (`tests/repl/`) | Files: `16, 17, 19, 21, 24, ARCHITECTURE.md` (+ new `tools/run_repl_tests.py`, `tests/repl/`); `moduleMemberNames` / `completeModuleName` (19), `inspectModule` / `inspectModuleMember` / `printModulesTable` / `moduleAliasNames` / `moduleBindingNotes` / `printTypeInfo` (21), commands `:modules` and `:complete` (24); `TcSnapshot.curReexports` (21, mirrors `ModuleInfo.reexports`); `:load` rollback (24); `from` / `include` / `export` in `NashKeywords` (16); no new `TypeChecker` / `TypeScope` field; known gaps: see the Round 9 notes below |
+| 10 | `mod-10-polish` | delivered (rev 57; base = the sources after the green rev 56 run, the short hash was not given to the author) — NOT RUN YET (expected: 231 tests = 228 + 3 new; `tools/run_repl_tests.py`: n298, n299 ok as before; `check_sync.py` output unchanged: 48 lexer words, 242 builtins typed, 248 documented rows) | n300–n302 | Files: `22, tools/check_sync.py, ARCHITECTURE.md` (+ helper modules `tests/new/lib/m300_*`, `m301_*`, `m302_*`); `ManualSource` (22): manual section 9 MODULES rewritten, section 12 gets `alias.<Tab>`, `import <Tab>`, `?alias`, `?alias.name`, `:modules`, `:complete`, section 13 gets the module limits; `manual_problems` (check 6 of `check_sync.py`: 78 columns, numbered headings, one `@@KEYWORDS@@` and one `@@BUILTINS@@`, closed fences); no compiler source change and no new `TypeChecker` / `TypeScope` field, so `TcSnapshot` (21) is unchanged; known gaps of the whole workstream: Round 10 notes below |
+
+**Round 1 notes (rev 47).**
+* The root scope of every scope chain carries `homeModule: ModuleInfo`; `lookupSym(s, name)` keeps its signature, walks the chain and then the root module's `activeImports` — no call site changed.
+* Imports are **direct only** (not transitive); re-export comes with `mod-7`. Since `mod-6` an unqualified value or type provided by two imports is an error (`lookupSym` itself still returns the last import; the check is `checkAmbiguousSym` / `checkAmbiguousType`).
+* All top-level symbols of a module are visible to its importers until `mod-4` (`*` export). `importAllows` already honours `allowed` / `excluded` / `isNilImport` (filled by `mod-5`).
+* Still global until `mod-3`: `tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs`. A generic proc is instantiated in the *calling* module's global context (`enterGlobalContext`), so its body sees the caller's imports, not necessarily its home module's private helpers — to be fixed with `ModuleInfo.genericProcs` in `mod-3`.
+* REPL: `whos` lists only the REPL module's own globals (imported symbols are no longer copied into it); full REPL handling is `mod-9`.
+
+**Round 2 notes (rev 48).**
+* `exportScope(m)` (08) returns `m.exports` when non-nil and falls back to `m.scope`, so `mod-4` only needs to populate `m.exports` and all qualified lookups automatically respect `*` visibility.
+* `lookupModuleAlias(tc, alias)` checks `isLocalSym(tc.scope, alias)` first: a local variable or parameter with the same name as an imported module shadows the module alias inside that scope, whereas another imported symbol of the same name does not.
+* `ModuleInfo.genericProcs` is now populated alongside `tc.genericProcs` in `skProc` (11), and `collectModuleGenericProcs(mods, name)` (10) selects generic proc templates belonging to `mods` for `mod.fn(...)` and `mod.fn[T](...)`.
+* Qualified variable reads/writes (`mod.x`, `mod.x = v`, `mod.x += 1`, `for x in mod.xs.mitems`), enum members (`mod.member` and `mod.EnumType.member`, including in `case` pattern tags via `staticLiteralTag`), proc/overload/iterator calls (`mod.f(a, k = v)`), and explicit generic calls (`mod.f[T](x)`) are all rewritten in place into bound `ekIdent`/`ekCall` nodes — the VM needed no changes.
+* Next is Round 3 (`mod-3-qualified-types`): regenerate `interfaces.txt` first (new helpers in `08` and `10`), then provide `04, 07, 08, 10, 11, ARCHITECTURE.md`.
+
+**Round 3 notes (rev 49).**
+* `mod.T` reads `ModuleInfo.types` / `genericTypes`, filled by `skTypeDecl` (11). `mod-4` must apply `*` visibility in `lookupModuleType` / `lookupModuleGenericType` (08), which do not use `exportScope`.
+* `tc.types`, `tc.genericTypes`, `tc.genericProcs`, `tc.convs` are still global: unqualified type names are visible across modules, and two modules must not declare types of the same name (`sameType` compares names; generic instances are cached by `Name[args]`). This deviates from 19.2 item 2; `mod-6` only detects the clash of unqualified type names (see the Round 6 notes), the registry itself is still global.
+* A generic type or proc of another module is checked in that module's context (`enterHome` / `leaveHome`, 10). Its body may still call procs and operators of the instantiating module (`ModuleInfo.mixinFrom`, `collectProcCandidates`), but not its variables or constants. Generic proc instances are declared in the home module's scope.
+* Qualified forms are rewritten to plain type names (constructor, `of`, `newException`, `except`): the VM is unchanged.
+* Not done: `object of mod.Parent` (the parser still expects a plain parent name).
+* No new `TypeChecker` / `TypeScope` fields, so `TcSnapshot` (21) is unchanged.
+* Round 4 (`mod-4-export-star`) pre-scans a module's top-level AST for any `*` marker before type-checking it; this is necessary because a later marker makes earlier unmarked declarations private too. `ModuleInfo.exports` filters both symbol and overload tables; `ModuleInfo.types`, `genericTypes`, and `genericProcs` hold only exported qualified entries in strict modules. Local module scopes and the checker's global type registry retain private declarations for the defining module's own checks.
+* Object-field privacy is recorded on `ObjectFieldDef` with the defining file path. Both field reads and named-field construction reject private fields from another file. Discriminator fields are private in strict modules because the current syntax has no export marker on the discriminator declaration.
+* `lookupSym` and `collectProcCandidates` now consult `exportScope()` for unqualified imports; qualified type lookup already uses the module type tables, which Round 4 now filters. The global unqualified type registry remains as noted above; Round 6 reports ambiguous unqualified type names but does not make it per-module.
+* Next is Round 5 (`mod-5-import-syntax`): regenerate `interfaces.txt`, then provide `04, 06, 07, 08, 10, 11, ARCHITECTURE.md`.
+
+**Round 6 notes (rev 52).**
+* Procs: `collectProcCandidates` and `collectModuleProcCandidates` (10) no longer de-duplicate imported procs by `sigKey`. An imported proc is dropped only when it is the same declaration (same global slot: diamond import, later re-export) or when a LOCAL proc has its signature (local shadows imported). Two modules exporting `f(int)` therefore both stay candidates, tie in `overloadScore` and give `ambiguous call to 'f'` (message unchanged, `userProcAccepts` untouched). Regular calls, UFCS `x.f()`, operators and `x.f` without parentheses all use that funnel, so they merge across modules alike.
+* Values: `checkAmbiguousSym` (08) runs on the first visit of an `ekIdent` (10, `e.typ.isNil`). It is silent when the name is bound in the local scope chain, when only one import provides it (import filters `importAllows` applied) or when any provider is a proc; otherwise `TypeError: Ambiguous identifier 'x' (imported from both 'a' and 'b'); qualify it as 'a.x' or 'b.x'` (aliases of the bindings are used). Symbol identity: the global slot; enum constants compare slot and enum type (the built-in `mJan`..`dSun` are one symbol). A proc mixed with a non-proc of the same name is not reported (the old rule, last import, still applies).
+* Types: `ModuleInfo.ownTypeNames` (filled by `skTypeDecl`, 11) lists the types a module declares itself; `checkAmbiguousType` (08) is called for every unqualified type name in `resolveTypeBase` and reports `Ambiguous type 'T' ...` when the module does not declare `T` itself and two direct imports export different types or generic types named `T` (`ModuleInfo.types` / `genericTypes`, filters applied; the same `NType` reached twice is one type).
+* Still global (not solved by this round): `tc.types`, `tc.genericTypes`, `tc.genericProcs`. Two modules that declare a type of the same name still overwrite one another in `tc.types`, `sameType` compares objects by name, and a qualified constructor `a.T(...)` is rewritten to the plain name `T`; a per-module type registry (e.g. internal unique names) is future work, so the ambiguity error is the only supported way to use such modules together (or import only one of them). Unqualified types are also still visible without regard to `from M import` filters.
+* Known gaps: generic procs from two modules whose instances have the same signature still resolve to the first (the `dupe` rule of `userProcAccepts`); `import a as m` + `import b as m` (one alias for two modules) still lets the last module win for qualified VARIABLES (qualified PROCS merge and tie like unqualified ones); a qualified read `m.x` is rewritten to an `ekIdent` named `x`, and when such an argument is checked twice (6.2) it is re-resolved by the unqualified name, which can bind another module's `x` when the name is ambiguous or not imported unqualified (pre-existing, fix = remember the bound symbol on the node); an ambiguity raised while an argument of a user proc call is checked speculatively is swallowed by `userProcAccepts` and shows up as that call's "No overload ... accepts" error.
+* Existing helper modules that export the same non-proc name or the same proc signature AND are imported together AND used unqualified now fail with the new errors (before, the later import silently won): qualify, use `except` / `from M import`, or mark exports with `*`.
+* Next is Round 7 (`mod-7-include-export`): regenerate `interfaces.txt` (new helpers in `08`), then provide `07, 08, 11, 15, ARCHITECTURE.md`.
+
+**Round 7 notes (rev 53).**
+* Syntax (07): `include a, "b/c"` (one `ImportItem` of kind 4 per file, no `as`), `export M`, `export M, N`, `export M except a, b` (kind 5; `except` needs a single module, no `as`). Both statements are top-level only (the `'import' is only allowed at top level` check of `skImport` covers them) and reuse `skImport`, so `impRawPaths` / `impItems` stay parallel and the VM dispatches on `impItems[0].kind`.
+* `include` (11, `includeFile`): the file is resolved with `resolveImportPath` (mod-8 will change the search order for include as well), parsed and checked with `tc.checkStmt` directly in the CURRENT scope and `curModule`: it shares private symbols, may declare globals/procs/types and sees the includer's earlier declarations. `loadingStack` holds every module being imported and every file being included, so a cycle (`a` includes `b` includes `a`, a module including itself, an included file importing its includer) is `ImportError: Circular include detected: <path>` (or the existing `Circular import detected` when an import closes the cycle). The statements are stored in `s.impCompiled`; the VM (15) executes them in place at every execution of the statement (no once-per-file filter, unlike imports).
+* `tc.curFile` is NOT switched to the included file (this replaces the earlier plan text): `ownerFile` of private object fields and `SymInfo.ownerFile` are compared with `curFile`, and an included declaration belongs to the including module. Consequence: a TypeError raised inside an included file names the including module's file with the line of the included file.
+* Strictness: `includedHasStarExports` (11) pre-scans the `include`d files (recursively, one extra parse per file) so that a `*` marker inside an included file makes the including IMPORTED module strict from its first declaration (mod-4 decides privacy of fields while declaring). The main script has no strict mode, as before.
+* `export M` (11, `exportModule`): `M` must already be imported by the current module, named by its alias, short name or a path (alias first when the name has no `/` or extension); otherwise `ImportError: Cannot export 'M': the module is not imported here`. It records `ReExport(modInfo, excluded)` in `curModule.reexports`; `buildModuleExports` merges, after the module's own symbols: the forwarded `exports.syms` / `exports.overloads` (the exporter's own symbol wins over a forwarded value, procs of one name merge de-duplicated by `(isGlobal, slot)`) and `types` / `genericTypes` / `genericProcs` (so `importer.T` works for a forwarded type). Chains work (`export` of a module that itself re-exports). Re-exports do not make a module strict and are not filtered by `*`. A repeated `export` of one module keeps only the names excluded by both statements. Nothing runs at execution time for an export: the module's statements ran with its `import`.
+* Known gaps: `export` of single symbols (`export math.sin`) and of types by name is not supported (modules only); `from M import a` followed by `export M` forwards ALL of M's exports, not only `a`; an `export` in the main script / REPL is accepted and has no effect (nobody imports it); `export M except nope` does not check that `nope` exists; a failed REPL import does not roll back `ModuleInfo.reexports` (a field of a `ref` object that `TcSnapshot` copies by reference) — mod-9 verifies the rollback; `include` inside a top-level block (`if` ...) is accepted and checked in that block's scope.
+* Next is Round 8 (`mod-8-search-paths`): regenerate `interfaces.txt` (new `ReExport` type in `08`, `includedHasStarExports` / `includeFile` / `exportModule` in `11`), then provide `11, ARCHITECTURE.md`. `resolveImportPath` is now also used by `include` and `export` (and by the star pre-scan), so its new search order and error text apply to all three.
+
+**Round 8 notes (rev 54).**
+* Order (11, `importSearchDirs`): directory of the importing file (`tc.dirStack[^1]`; the working directory when `dirStack` is empty), its `lib/`, the working directory, the `NASH_PATH` entries (`PathSep`-separated, empty entries skipped, relative entries are relative to the working directory), `getAppDir() / "std"` and `getAppDir() / "lib"` (only when they exist). A directory named twice is searched once. 19.4 used to put the working directory second; it now follows the Round 8 plan above (the project's own `lib/` wins over a stray file in the working directory). Behaviour change: before, the candidates alternated `dir/x.nash`, `cwd/x.nash`, `dir/x.nsh`, `cwd/x.nsh`; now every directory is tried completely (`.nash`, `.nsh`, package form) before the next one.
+* Inside one directory (`importCandidatesIn`): `raw.nash`, `raw.nsh`, then, only when `raw` has no `.nash` / `.nsh` extension and `dir/raw` is a directory, `dir/raw/<last component of raw>.nash` / `.nsh` (`import pkg` -> `pkg/pkg.nash`, `import lib/pkg` -> `lib/pkg/pkg.nash`). A plain file wins over a package of the same name in the same directory.
+* `./x` and `../x` are searched only in the importing file's directory (working directory without a current file); a path that `isAbsolute` is used as is (nothing is searched). These two forms are what `"../x"` / `"./x"` mean in `import "../x"` / `include "./x"`.
+* CONTRACT: the returned path is `normalizedPath(absolutePath(file))`. The path is the key of `tc.modules`, `tc.loadedModules` and `tc.loadingStack`, so `lib/a` imported from two directories (or through `../`) is one module, and the circular-import text shows a clean path.
+* Error: `ImportError: Module not found: 'x' (searched: <dir>, <dir>, ...)` lists every searched directory (an absolute path says `absolute path`); for a plain name it ends with `; NASH_PATH is not set` when the variable is empty. The text still starts with the old `Module not found: 'x'`.
+* `include`, `export M` (when `M` is a path) and the star pre-scan of `include`d files (`includedHasStarExports`) call the same `resolveImportPath`, so they follow the new order.
+* Not tested automatically: `NASH_PATH`, the application's `std/` / `lib/` and absolute paths (Nash has no `putEnv`/`getEnv` builtin and the runner cannot set the environment; absolute paths depend on the machine). Manual check for `NASH_PATH`: put `proc np297(): int = 1` into `/tmp/np/np297.nash`, then run a script with `import np297` and `echo np297()` as `NASH_PATH=/tmp/np <nash> script.nash`.
+* Known gaps: only `/` separators are recognised for `./` and `../`; the parser's handling of `./` and `../` paths (07, `parseImportItem`, not changed here) is only exercised with quoted paths (n297); a `:`-separated `NASH_PATH` is split with `PathSep` of the build platform; the REPL has no current file, so it searches the working directory, its `lib/`, `NASH_PATH` and the application directories (completion of module names is Round 9); symbolic links are not resolved, so two links to one file are two modules.
+* Next is Round 9 (`mod-9-repl`): regenerate `interfaces.txt` (new `importCandidatesIn` / `addSearchDir` / `importSearchDirs` in `11`), then provide `16, 17, 19, 21, 24, ARCHITECTURE.md`. `import <Tab>` completion can reuse `importSearchDirs(tc)` (11 comes before 19 in the include order).
+
+**Round 9 notes (rev 55).**
+* Completion (19): `alias.<Tab>` uses `lookupModuleAlias` first (a local variable of that name shadows the alias), then enum types, then the receiver's methods, as before. `moduleMemberNames(mods)` is the single list of exported names (`exportScope(m)` syms and overloads, `m.types`, `m.genericTypes`, `m.genericProcs`); `?alias` and `:modules` (21) use the same tables. `completeModuleName` follows `resolveImportPath`: `./x` / `../x` only the importing file's directory (the working directory in the REPL), an absolute prefix is listed as typed, anything else searches every `importSearchDirs(tc)` directory. Quoted paths (`import "lib/x`) still use the file completion of strings.
+* The ghost hint (20) calls `getCompletions` on every key press, so `import ` + nothing typed offers the first module of the search path as a hint; `completeModuleName` only reads directories (no process).
+* Introspection (21): `?alias.member` looks at proc candidates first (`collectModuleProcCandidates`), then `lookupQualifiedSym`, then module types, generic types and generic procs; private object fields (`ObjectFieldDef.isPrivate`) are hidden. A name that is not exported prints `Module 'm' does not export 'x'.` on stderr and does not fall through to the expression check.
+* Rollback: `TcSnapshot` now copies `curModule.reexports` (the known gap of the Round 7 notes). The other `ModuleInfo` tables of the REPL's own module (`types`, `genericTypes`, `genericProcs`, `exports`, `ownTypeNames`) are NOT rolled back: nobody imports the REPL module, so they are only visible through `?` of itself. A module created by a failed import lives only in the copy of `tc.modules` that the snapshot holds, so it disappears with the restore; `tc.loadedModules` / `loadingStack` are restored as before. `:load` now restores after a `NashCompileError` (parse, type check, import errors); a runtime error of the loaded file does not roll back (the VM state is consistent with the checker then).
+* Tests: n298 / n299 run through `tools/run_repl_tests.py` because they need stdin. A plain `nash` with a piped stdin runs stdin as a script (25), so the runner starts `nash -i _start.nash` (an empty script, `tests/repl/_start.nash`); it assumes `replLoop` and the line reader (20, 23) also work without a terminal (non-tty branch of `evalReplInput`). With `-i` the REPL's `dirStack` is the directory of `_start.nash`, i.e. `tests/repl`. Their expected files list lines in order (exact, `~` substring, `NOT:`) so unrelated output does not break them.
+* Known gaps: `from M import <Tab>` / `import M except <Tab>` do not complete the names of `M`; `export <Tab>` completes files, not the imported aliases; `ManualSource` (22) was not updated yet (done in mod-10); a module whose body fails at RUN time stays registered in `tc.loadedModules` (the VM already ran part of it), so a second `import` of it in the REPL is a no-op; `:modules` does not show which names an `except` / `from` filter hides, only the filter text.
+* Next is Round 10 (`mod-10-polish`): regenerate `interfaces.txt` (new procs in `19` and `21`), then provide `22, tools/check_sync.py, ARCHITECTURE.md`; the manual must also describe `:modules`, `?mod`, `?mod.sym` and `:complete`.
+
+**Round 10 notes (rev 57).**
+* Manual (22): `ManualSource` section 9 (MODULES) now covers the five import forms, `include` / `export`, qualified use, `*` visibility, name clashes, the search order and the top-level rules; section 12 lists `alias.<Tab>`, `import <Tab>`, `?alias`, `?alias.name`, `:modules`, `:complete` and that a failed import / `:load` is rolled back; section 13 lists the module limits. The lines of the manual are checked by check 6 of `tools/check_sync.py` (`manual_problems`).
+* Tests: n300 (legacy modules), n301 and n302 (strict modules) are written to work with the GLOBAL type and converter registry: n300 relies on a converter of `m300_base` applying in `main` although `main` only imports `m300_mid`; n302 never reads `e.msg` of a type declared in a strict module (it uses `getCurrentExceptionMsg()`), because an inherited `msg` field of such a type might be flagged private by the Round 4 rule. If one of them fails, first check whether the failure is one of the gaps below before changing the test.
+* Final state of the module system (what is true after round 10): per-module scopes with `ModuleInfo` (1); qualified values, procs, generics, enum members and assignment (2); qualified types, constructors, `of`, `except` (3); opt-in strict `*` visibility and private object fields (4); `import as` / `except`, `from import`, `from import nil` (5); overload merging and ambiguity errors (6); `include` and `export` (7); search paths and packages (8); REPL completion, `?alias`, `:modules`, `:complete`, rollback (9); manual and checks (10). The VM changed in one place (`include`).
+* Consolidated known gaps (each was found in the round named; none is a regression): (a) types, generic types, generic procs and converters are global (rounds 1, 3, 6): same-named types of two modules overwrite each other in `tc.types`, a qualified constructor is rewritten to the plain name, unqualified types ignore `from M import` / `except`, a converter of a loaded module applies in every module; (b) generic procs of two modules whose instances have one signature resolve to the first, and `import a as m` + `import b as m` lets the last module win for qualified variables (6); (c) a qualified read `m.x` is rewritten to an `ekIdent` named `x`, so a second check of the same argument re-resolves it by the unqualified name; an ambiguity raised while an argument is checked speculatively shows up as that call's "No overload ... accepts" error (6); (d) `object of m.Parent` is not parsed (3); (e) `export` forwards whole modules only, `from M import a` + `export M` forwards all of M, `export` in the main script / REPL has no effect, `export M except nope` does not check `nope`, `include` inside a top-level block is accepted (7); (f) `./` and `../` need `/`, symbolic links are not resolved, `NASH_PATH` / absolute paths / the application's `std/` have no automatic test (8); (g) REPL: `from M import <Tab>` and `export <Tab>` do not complete names, a module that fails at run time stays in `tc.loadedModules`, `:modules` does not list the names a filter hides, the other `ModuleInfo` tables of the REPL's own module are not rolled back (9).
+* A per-module type registry (gap a) is the natural next project: give every declared type a unique internal name (module path + name), keep the printed name, and make `resolveTypeBase` / `sameType` / the generic caches use it. It touches 04, 05, 08, 10, 11 and every place that compares `NType.name`; plan it as its own roadmap section, not as a quick fix.
+* `interfaces.txt` needs no regeneration for this round (no Nim signature changed). The work board row in 14.9 still says "round 9/10 delivered": the maintainer updates it after the green run (14.3 step 6), together with the "Last verified state" test count.
+
+### 19.7 How to continue in a fresh chat (AI Hand-off Protocol)
+
+When starting a fresh chat for Round `N`:
+1. **Maintainer gives the AI:** `ARCHITECTURE.md`, `interfaces.txt`, `tools/patch_engine.py`, `tools/patch_template.py`, and the exact `src/*.nim` files listed for Round `N` in 19.5/19.6 (packed via `tools/pack.py` or uploaded directly), with the prompt: *"ทำ Round N (`mod-N-...`) ของ Section 19 ใน ARCHITECTURE.md"*.
+2. **AI must:**
+   * Read Sections 0, 10, 14, and 19 of `ARCHITECTURE.md` first.
+   * Verify the base commit hash and check that all required files for Round `N` are present (if any file is missing, stop and ask the maintainer — rule R7/R10).
+   * Implement ONLY Round `N`'s scope (rule R4). Follow the R9 rule strictly (no new `TypeKind`, `ValKind`, `ExprKind`, `StmtKind`, or `TokKind` enum members).
+   * Deliver one self-contained patch script `tools/patch_mod<N>_<topic>.py` that includes:
+     1. The code edits in `src/*.nim`
+     2. New test files `tests/new/n2XX_*.nash` + `.expected` (and helper modules in `tests/new/lib/`) via `p.new_file(...)`
+     3. An edit to `ARCHITECTURE.md` updating the revision line, history, Section 19.6 status board (marking Round `N` as `delivered` and recording any implementation notes for Round `N+1`).
+   * Conclude with the standard **HAND-OFF NOTE** (14.5) stating the files changed, tests added, `check_sync.py` / `interfaces.txt` reminders, and what Round `N+1` needs next.
+
+---
+
+## 20. Native standard-library modules (`import times`, `json`, `html`, `re`) — roadmap and status
+
+**Read this section first when you start or continue this workstream in a fresh chat.** It is the shared memory and contract of the whole
+workstream (rule R8: every round's patch MUST update the status board in 20.6 and any design detail in 20.2-20.5 that changed in that round).
+Section 19 (the module system) must be read first: this project reuses its machinery and does not change it.
+
+### 20.1 Goal
+
+Today every builtin function and builtin type is visible everywhere (section 9; the date/time types are "always visible", `NOTE(design)` in `newTypeChecker`, 08). The maintainer wants the
+Nim way: a script says which library it uses, and a library of the language itself is a module like any other.
+
+```nim
+import times, json, html            # native modules: no file is looked up
+var res = html.parseHtml(src)        # qualified use
+var res2 = parseHtml(src)            # unqualified use (the module is imported)
+import html as h                     # h.parseHtml(src); parseHtml alone is then an error
+from json import toJson              # only toJson unqualified, json.xxx always works
+import json except toJsonPretty
+from re import nil                   # qualified only
+```
+
+Without the import a builtin of such a module is an error in strict mode (20.2 item 5): `Unknown proc 'parseHtml' (builtin of module 'html': add 'import html')`.
+Size estimate (made by reading the sources, nothing was compiled): the HARD part of a module system (scope isolation, qualified rewriting, overload merging, ambiguity,
+`as` / `except` / `from`) exists since section 19, so this is much smaller than the 10 rounds of section 19: 5 rounds, the first one purely additive.
+
+### 20.2 Design and invariants (do not violate these, section 10 style)
+
+1. **A native module is a `ModuleInfo`, not a file.** New fields on `ModuleInfo` (08, a ref object, NOT a `TypeChecker` field): `isNative: bool`, `nativeName: string`. It has no `scope` entries, no slots, no
+   statements (`impCompiled` stays empty for it). `import html` calls the same `addImportBinding` / `bindImportItem` as a file import, so `as`, `except`, `from M import a, b`, `from M import nil`,
+   `include`-free repeated imports (`mergeImportFilter`) and `export html` (a native module may be re-exported like any other) need no new code. R9: no `tkModule` / `vkModule`, no new enum member.
+2. **The registry is ONE table**, in a new file `src/08b_std_modules.nim` (included after 08, before 09): module name -> builtin names, and later (round 3) type names and enum constants. Helpers:
+   `nativeModuleOf(name: string): string` (owner of a builtin name, "" = core), `nativeModuleNames()`, `nativeMembers(module)`. It cannot read `BuiltinDocs` (16 comes after 08-11), so
+   `tools/check_sync.py` gets a check 7: every `BuiltinDocs` row whose category is mapped (HTML -> html, Date/Time -> times, JSON -> json, Regex -> re; unicode is open decision A) is in the table
+   and the table names only documented builtins. Categories that mix modules and core (`Table/JSON`, 6 rows) are classified name by name in the table, with a comment per name.
+   A name belongs to a native module only when NO core builtin shares it: the author greps the `of "name":` labels of 09 and 13 for every name he moves (names such as `format`, `parse`, `remove`, `find`
+   may be shared); a shared name stays core.
+3. **Qualified calls reuse the module branch of `checkExpr` (10).** In the `ekCall` branch where `lookupModuleAlias` returns modules: when one of them is native and owns `mname`, the call is
+   rewritten in place to the plain `ekIdent` call `mname(args)` and checked by `checkBuiltinCall` (09), so named arguments, UFCS-style argument order and the VM are unchanged. A qualified
+   call always works whatever `from M import` / `except` filters say (as for file modules, 19.1). An unknown name gives `Undeclared proc 'x' in module 'html'`, the existing text.
+   INVARIANT (6.2: argument expressions may be checked several times): the rewritten node must pass the gate of item 4 when it is checked again, also for `import html as h` or `from html import nil`
+   where the unqualified name is NOT visible. From round 2 on the node carries `Expr.callStd: bool` (set by the rewrite, read by the gate). Round 1 has no gate, so it does not need the flag.
+4. **Visibility = one gate, in front of the builtin typing.** `nativeVisible(tc, name)` (08b): true when `tc.strictStd` is false, when `name` is core, or when the current module (`tc.curModule.activeImports`)
+   has a binding of the owning native module that passes `importAllows(binding, name)`. It is called at the top of `checkBuiltinCall` (09), which returns `(false, nil)` when the name is not visible, so
+   the three call sites in 10 (receiver without parentheses `n.text`, method style `x.f(a)`, plain `f(a)`) need no change and user procs of the same name keep working (user procs are tried first, 6.3).
+   `builtinAcceptsNamed` / `arrangeBuiltinNamed` (10) are name based and run BEFORE `checkBuiltinCall`: they must test `nativeVisible` too. The final "Unknown method or proc" / "Undeclared" errors add
+   the hint `(builtin of module 'html': add 'import html')` through `nativeHint(name)` (08b). The internal builtins the operators are lowered to (`tmOpNames`: `timeAdd` ...) are NOT in the registry and
+   stay ungated: an operator on a `DateTime` works wherever a `DateTime` value exists.
+5. **Compatibility flag first.** `TypeChecker.strictStd: bool` (new field => `TcSnapshot` (21) must mirror it, section 13) is false by default, so every existing script and test behaves as before.
+   It is switched on by the command line option `--strict-std` (25) and, in tests, by a first-line header `# nash-flags: --strict-std` that `run_tests.py` passes to the binary (that file is not in the usual
+   packs: the round-2 author must ask the maintainer for it, R7). Round 5 flips the default (`--implicit-std` restores the old behaviour for old scripts). The REPL stays in compatibility mode until round 4 decides (open decision B).
+6. **Types and enum constants are a later round** (round 3): `HtmlNode`, `JsonNode`, `Regex`, `DateTime`, `Duration`, `TimeInterval`, `Timezone`, `Month`, `WeekDay` are registered in the global `tc.types` by `newTypeChecker` (08) and the
+   enum constants `mJan..dSun` are seeded into every module scope by `newModuleInfo` (19.2 item 2). Gating them touches `resolveTypeBase` (08) and the seeding; until then a type name is visible without import even in
+   strict mode (known gap, 20.6). `html.HtmlNode` (qualified type) resolves through the native module's type list (round 3).
+7. **The VM changes at most in one place.** A native import has nothing to execute; the `skImport` executor (15) must skip an item without compiled statements (verify in round 1, it may already). No `Val` / `Stmt` change except `Expr.callStd` (04, round 2).
+8. **Search order of `import name`** (open decision C, proposed): a bare name or `std/name` that is in the registry is the native module, even when a file of that name exists in a search directory; `import "./json"`,
+   `import "../json"` or a name with an extension (`json.nash`) always means the file. `resolveImportPath` (11) stays the only file resolver; the native lookup runs before it, in the `skImport` branch.
+9. **Not gated, on purpose:** syntax-level forms (`$"cmd"`, `$$"cmd"`, `re"..."` / `r"..."` literals, `!cmd`) and the core builtins (strings, seq, Table, set, I/O, shell, exceptions, `echo`, ...). Open decision D asks whether the regex literal should need `import re`.
+
+### 20.3 Open decisions (the maintainer answers BEFORE round 1; the author records the answers here and in the decision log, section 17)
+
+| # | Question | Proposed default |
+|---|---|---|
+| A | Which modules in the first release? | `times`, `json`, `html`, `re` (the four named by the maintainer). `unicode` (14 rows), `os`/`osproc`, `sets` and the like only after the pattern is proven (optional round 6: one registry entry + tests each) |
+| B | How is strict mode switched on, and what does the REPL do? | `--strict-std` flag, tests via the `# nash-flags:` header; REPL in compatibility mode until round 4; then maybe `:strict on` / `:strict off` |
+| C | A file `json.nash` next to the script and `import json` | native wins; `import "./json"` forces the file (20.2 item 8) |
+| D | Does `re"..."` need `import re`? | no (syntax-level, 20.2 item 9); the type name `Regex` and the functions do, from round 3 / round 2 |
+| E | `times.now` without parentheses (Nim allows it for a call without arguments) | not supported in round 1: a qualified call needs `()`; revisit only on request |
+| F | `import times, json` on one line | check `parseImportItem` (07) in round 1; `impRawPaths` is already a list, so it is probably accepted |
+
+### 20.4 Work plan: 5 rounds (one patch + one fresh chat each; an optional round 6 adds modules)
+
+Every round: patch `tools/patch_std<N>_<topic>.py` (R6) + tests in the reserved range `n310`-`n339` (R2; helper files in `tests/new/lib/` named `m3NN_*.nash`) + the update of 20.6 inside the same patch + hand-off note (14.5).
+Hotspots (14.2) touched: `04` (round 2), the `TypeChecker` / `ModuleInfo` definitions in 08 (rounds 1, 2), `TcSnapshot` (21, round 2), `BuiltinDocs` is read only: at most one unmerged branch may touch each.
+
+* **Round 1 — `std-1-registry-import`: registry, native `ModuleInfo`, `import` and qualified calls. Purely additive: nothing is gated, so every existing test must stay green unchanged.**
+  * What it does: create `src/08b_std_modules.nib`-style registry (`src/08b_std_modules.nim`) with `html`, `times`, `json`, `re` and their builtin names (classify the mixed `Table/JSON` rows by hand, 20.2 item 2); `ModuleInfo.isNative` / `nativeName` (08);
+    the native branch in the `skImport` check (11): bare name or `std/name` in the registry -> a native `ModuleInfo` is created once, registered in `tc.modules` under a key such as `native:html` (never a file path), bound through `bindImportItem`
+    with the usual filters; unknown names inside `from html import x` are an `ImportError` (the existing `bindImportItem` rule, fed from `nativeMembers`); the qualified call rewrite (20.2 item 3) in 10;
+    `check_sync.py` check 7. `import html` then works and `html.parseHtml(x)` works, while `parseHtml(x)` still works without import (compatibility).
+  * Files to change / create: `nash.nim` (one `include` line), `src/08b_std_modules.nim` (NEW), `src/08_typechecker_core.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `tools/check_sync.py`, `ARCHITECTURE.md` (section 2 gets the new file; 20.6; 6.5 one sentence).
+    Only to verify, change if needed: `src/15_vm_exec.nim` (`skImport` with no compiled statements), `src/07_parser.nim` (`import a, b`, `import std/times`).
+  * Read-only context: `src/09_typechecker_builtins.nim` (the `of "name":` labels, for the shared-name check), `src/16_runner_docs.nim` (`BuiltinDocs` categories), `interfaces.txt`.
+  * Tests: `n310`-`n315` (import + qualified call of each of the four modules, `as`, `except`, `from import`, `from import nil` + qualified call, unknown name in `from html import nope` error, `import std/json`, a user proc named like a builtin still wins).
+
+* **Round 2 — `std-2-gate-strict`: the visibility gate and strict mode for functions.**
+  * What it does: `TypeChecker.strictStd` (08) mirrored in `TcSnapshot` (21); `nativeVisible` / `nativeHint` (08b); the gate at the top of `checkBuiltinCall` (09); `builtinAcceptsNamed` / `arrangeBuiltinNamed` honour it (10);
+    `Expr.callStd` (04) set by the qualified rewrite and read by the gate (20.2 item 3); the hint in the final errors (10); `--strict-std` in `25_cli_main.nim`; the `# nash-flags:` header in `run_tests.py`.
+  * Files to change: `src/04_types_ast.nim`, `src/08_typechecker_core.nim`, `src/08b_std_modules.nim`, `src/09_typechecker_builtins.nim`, `src/10_typechecker_expr.nim`, `src/21_repl_engine.nim`, `src/25_cli_main.nim`, `run_tests.py`, `ARCHITECTURE.md`.
+  * Read-only context: `src/11_typechecker_stmt.nim`, `src/16_runner_docs.nim`.
+  * Tests: `n316`-`n325`, all with `# nash-flags: --strict-std` (error without import incl. the hint, works after `import`, `import html as h` makes only `h.parseHtml` valid, `from json import toJson` hides `fromJson`, a local proc of the same name,
+    UFCS / property style `n.text` gated, named arguments of a builtin gated, `callStd` survives a second check of an argument, operators on `DateTime` still work, the same script without the flag still works).
+
+* **Round 3 — `std-3-types`: types and enum constants.**
+  * What it does: the registry lists the types (`HtmlNode`, `JsonNode`, `Regex`, `DateTime`, `Duration`, `TimeInterval`, `Timezone`, `Month`, `WeekDay`, and the members `mJan..dSun`); in strict mode an unqualified type name or enum constant needs the import
+    (`resolveTypeBase`, the seeding in `newModuleInfo`, the identifier lookup of enum constants); `html.HtmlNode` / `times.DateTime` / `times.Month.mJan` resolve through the native module (the machinery of rounds 2-3 of section 19: `tnModule`, `resolveQualifiedType`).
+    Decide here how `Rune` (alias of `string`) and `Process` are treated (probably core).
+  * Files to change: `src/08_typechecker_core.nim`, `src/08b_std_modules.nim`, `src/10_typechecker_expr.nim`, `src/11_typechecker_stmt.nim`, `ARCHITECTURE.md`; maybe `src/04b_times.nim` (comment only) and `src/07_parser.nim` (only if a qualified type form is missing).
+  * Read-only context: `src/04_types_ast.nim`, `src/04b_times.nim`, `src/05_values_json.nim`.
+  * Tests: `n326`-`n335` (strict mode: type in a `var`, a proc signature and a field without import is an error with the hint; with import ok; qualified type and enum member; a value of a native type returned by a user module is usable without import in the main script when the type is never named).
+
+* **Round 4 — `std-4-repl-docs`: REPL, manual, checks.**
+  * What it does: `alias.<Tab>` and `?alias` / `?alias.name` for a native module (members and the `BuiltinDocs` row of a builtin: signature and description), `:modules` lists native modules with the note `native`, `import <Tab>` offers the registry names,
+    the highlighter underlines native aliases, the keyword/builtin completion respects strict mode, `:full_help` section 9 (MODULES) and sections 12-13 describe native modules and `--strict-std`, `check_sync.py` check 7 also covers the manual; decide open decision B for the REPL.
+  * Files to change: `src/17_repl_highlight.nim`, `src/19_completion.nim`, `src/21_repl_engine.nim`, `src/22_pager_manual.nim`, `src/24_repl_loop.nim`, `tools/check_sync.py`, `ARCHITECTURE.md` (+ `src/16_runner_docs.nim` only if a REPL word list needs the registry; `interfaces.txt` is regenerated by the maintainer afterwards).
+  * Tests: `n336`-`n337` as REPL transcripts in `tests/repl/` (`tools/run_repl_tests.py`).
+
+* **Round 5 — `std-5-migrate-flip`: migrate the existing tests and flip the default.**
+  * What it does: add the needed `import` lines to the existing scripts that use gated builtins (`tests/baseline/*.nash`, `tests/new/n1*.nash`, ... — only `import` lines, no `.golden` / `.expected` change: an import prints nothing), run the whole suite with `--strict-std` until it is green,
+    then make strict mode the default and add `--implicit-std` (the old behaviour) in `25_cli_main.nim`; docs (sections 1, 8, 9, 15, manual) describe the new default. This is a documented BEHAVIOUR CHANGE (R5): it needs the maintainer's explicit approval before the patch is written.
+  * Files to change: `tests/**` (scripts only), `run_tests.py` (default flag), `src/25_cli_main.nim`, `src/08_typechecker_core.nim` (default value), `src/22_pager_manual.nim`, `ARCHITECTURE.md`.
+  * Tests: no new range; the existing suite plus `n338`-`n339` (default is strict; `--implicit-std` restores the old behaviour).
+
+* **Optional round 6 — `std-6-more-modules`:** `unicode`, `os`/`osproc`, `sets`, ... once the maintainer decides (open decision A). Each module is a registry entry, a category check and tests; no design change.
+
+### 20.5 Effort and risk (an estimate from reading the code, not from compiling it)
+
+| Round | New / changed files | Hotspots | Size | Main risk |
+|---|---|---|---|---|
+| 1 | 1 new + 6 changed (+ 2 to verify) | 08 (`ModuleInfo`) | small-medium | the mixed `Table/JSON` rows and shared builtin names (wrong owner = a core builtin disappears in round 2); `skImport` executor with an empty item |
+| 2 | 9 changed | 04, 08, 21 | medium | re-checking a rewritten qualified call (`callStd`); name-based paths before `checkBuiltinCall` that forget the gate; `run_tests.py` is not in the usual pack |
+| 3 | 4-5 changed | 08 | medium | `tc.types` / the enum seeding are global (known gap of 19.6, a). The gate must not break `Rune`, `JsonNode` literals, `%` or the date/time operators |
+| 4 | 5-6 changed | 17, 19, 21, 22, 24 | small-medium | REPL word lists vs strict mode; the 78-column rule of the manual |
+| 5 | many scripts, 3-4 source files | none | small in code, large in test churn | behaviour change for every user script; migrate by script, keep `--implicit-std` |
+
+### 20.6 Status board (update it in the patch of every round)
+
+| Round | Patch id | State | Tests | Notes |
+|---|---|---|---|---|
+| plan | `docs-std-modules-plan` | delivered (rev 58) | — | this section; open decisions A-F (20.3) are not answered yet |
+| 1 | `std-1-registry-import` | planned | n310–n315 | additive; nothing gated |
+| 2 | `std-2-gate-strict` | planned | n316–n325 | `--strict-std`; functions only |
+| 3 | `std-3-types` | planned | n326–n335 | types and enum constants; known gap until then: type names are visible without import even in strict mode |
+| 4 | `std-4-repl-docs` | planned | n336–n337 (`tests/repl/`) | REPL, manual, check_sync |
+| 5 | `std-5-migrate-flip` | planned | n338–n339 | needs the maintainer's approval of the behaviour change (R5) |
+
+### 20.7 How to continue in a fresh chat (AI Hand-off Protocol)
+
+When starting a fresh chat for Round `N`:
+1. **Maintainer gives the AI:** `ARCHITECTURE.md`, `interfaces.txt`, `tools/patch_engine.py`, `tools/patch_template.py`, `tools/check_sync.py` and the exact files listed for Round `N` in 20.4 (packed with `tools/pack.py` or uploaded), plus the answers to the open decisions of 20.3,
+   with the prompt: *"ทำ Round N (`std-N-...`) ของ Section 20 ใน ARCHITECTURE.md"*.
+2. **The AI must:** read sections 0, 10, 14, 19 and 20 first; verify the base hash and that every file of the round is present (a missing file: stop and ask, R7 / R10); implement ONLY round `N` (R4) and obey R9 (no new `TypeKind` / `ValKind` / `ExprKind` / `StmtKind` / `TokKind` member);
+   run the pre-flight checklist of 14.6 (quote the definitions it relies on, definition order with the new `08b` file, `TcSnapshot` for every new `TypeChecker` field).
+3. **Deliver** one self-contained patch `tools/patch_std<N>_<topic>.py` with the code edits, the new tests (+ helper modules) via `p.new_file(...)` and the edit of `ARCHITECTURE.md` (revision line, history, 20.6, notes for round `N+1`), and end with the HAND-OFF NOTE (14.5):
+   files changed, tests added, expected counts (`run_tests.py` total, `check_sync.py` output), `interfaces.txt` reminder, and what round `N+1` needs.

@@ -1,0 +1,42 @@
+import lib/mod_q2_a
+import lib/mod_q2_b
+
+# Local variables with the same name as module symbols
+var counter = 1
+let tag = "local"
+
+echo counter, " ", mod_q2_a.counter, " ", mod_q2_b.counter
+echo tag, " ", mod_q2_a.tag, " ", mod_q2_b.tag
+
+# Direct and compound assignments to qualified module variables
+mod_q2_a.counter = 20
+mod_q2_a.counter += 5
+mod_q2_b.counter += 50
+counter += 2
+
+echo counter, " ", mod_q2_a.counter, " ", mod_q2_b.counter
+
+# Module's own proc sees the updated module variable
+echo mod_q2_a.bump(3)
+echo mod_q2_a.counter
+
+# Qualified enum access: both mod.member and mod.EnumType.member
+let t1 = mod_q2_a.tnMid
+let t2 = mod_q2_a.Tone.tnHigh
+echo t1, " ", ord(t1), " ", t2, " ", ord(t2)
+
+case t2
+of mod_q2_a.Tone.tnLow:
+  echo "low"
+of mod_q2_a.tnMid:
+  echo "mid"
+of mod_q2_a.Tone.tnHigh:
+  echo "high"
+
+# Local variable named after a module shadows the module alias inside a scope
+proc testLocalShadow(): int =
+  var mod_q2_a = (counter: 777)
+  mod_q2_a.counter
+
+echo testLocalShadow()
+echo mod_q2_a.counter

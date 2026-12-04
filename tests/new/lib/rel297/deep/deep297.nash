@@ -1,0 +1,3 @@
+import "../sibling297"
+import "./leaf297"
+proc deep297Sum(): int = sibling297Val() + leaf297Val()

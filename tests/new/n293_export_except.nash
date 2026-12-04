@@ -1,0 +1,3 @@
+import lib/n293_wrap
+echo up("abc")
+echo shout("hey")

@@ -1,0 +1,3 @@
+import n293_util
+export n293_util except low
+proc shout*(s: string): string = up(s) & "!"

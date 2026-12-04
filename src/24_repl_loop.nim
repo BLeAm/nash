@@ -103,6 +103,17 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
                        (if tty: valToColorStr(vm.globals[info.slot], true) else: valToStr(vm.globals[info.slot], true))
                      else: "<uninit>"
           echo "  ", (if info.mutable: "var " else: "let "), name, ": ", $info.typ, " = ", vStr
+      of ":modules":
+        printModulesTable(tc)
+      of ":complete":
+        if restArg.len == 0: stderr.writeLine("usage: :complete <line>   (quote the line to keep trailing spaces)")
+        else:
+          var cline = restArg
+          if cline.len >= 2 and cline[0] == '"' and cline[^1] == '"': cline = cline[1 ..< cline.len - 1]
+          let (rs, ms) = getCompletions(cline, cline.len, tc)
+          echo "completions (replace from col " & $rs & "):"
+          if ms.len == 0: echo "  (none)"
+          for cm in ms: echo "  " & cm
       of ":whos":
         printWhosTable(tc, vm)
       of ":types":
@@ -156,8 +167,12 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
         elif not fileExists(restArg):
           stderr.writeLine("File not found: " & restArg)
         else:
+          let loadSnap = tc.snapshot()
           try:
             runInto(tc, vm, readFile(restArg), absolutePath(restArg))
+          except NashCompileError as ex:
+            tc.restore(loadSnap)   # the checker is ahead of the VM after a failed parse/check
+            reportError(ex)
           except CatchableError as ex: reportError(ex)
       of ":edit":
         let tmpPath = if restArg.len > 0: restArg else: getTempDir() / "nash_repl_edit.nash"

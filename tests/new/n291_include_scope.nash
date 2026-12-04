@@ -1,0 +1,8 @@
+var base = 5
+include "lib/n291_part.nash"
+echo greeting
+echo bump()
+echo bump()
+echo counter + base
+proc useBoth(): int = bump() + base
+echo useBoth()

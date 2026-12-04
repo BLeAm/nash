@@ -1,0 +1,26 @@
+import lib/mod_q2_a
+import lib/mod_q2_b
+
+proc combine(a: int, b: int): int =
+  a - b
+
+# Disambiguating same-signature procs across modules and local scope
+echo combine(10, 3)
+echo mod_q2_a.combine(10, 3)
+echo mod_q2_b.combine(10, 3)
+
+# Overloaded proc in module A (string overload + named arguments)
+echo mod_q2_a.combine("hello", "world")
+echo mod_q2_a.combine(b = "two", a = "one")
+echo mod_q2_a.bump(delta = 5)
+echo mod_q2_a.bump()
+
+# Generic proc call (inferred and explicit type arguments)
+echo mod_q2_a.pickFirst(@[42, 99])
+echo mod_q2_a.pickFirst[string](@["alpha", "beta"])
+
+# Qualified iterator call in a for loop
+var acc: seq[int] = @[]
+for x in mod_q2_a.upto(3):
+  acc.add(x)
+echo acc

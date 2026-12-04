@@ -1,0 +1,2 @@
+# helper of tests/repl/n299 (never run directly)
+var num* = 7

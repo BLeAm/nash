@@ -1,0 +1,9 @@
+# Helper module for tests n282-n286 (import syntax); not run directly.
+let baseVal = 10
+let hidden = 42
+
+proc twice(x: int): int =
+  return x * 2
+
+proc thrice(x: int): int =
+  return x * 3

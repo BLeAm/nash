@@ -1,0 +1,25 @@
+# Exceptions across strict modules: parent/child types of another module, a diamond import
+# (main imports m302_core directly and through m302_mid), a qualified `except`, a re-raise as another type.
+import m302_core
+import m302_mid
+
+var ages = {"ann": 31, "bob": 42}
+echo safeLookup(ages, "ann")
+echo safeLookup(ages, "zed")
+echo wrapDouble(4)
+try:
+  echo wrapDouble(-1)
+except ValueError as e:
+  echo e.msg
+try:
+  echo lookupAge(ages, "nobody")
+except m302_core.AppError:
+  echo "caught base: ", getCurrentExceptionMsg()
+finally:
+  echo "done"
+try:
+  discard checkedDouble(-5)
+except m302_core.NotFoundError:
+  echo "wrong"
+except AppError:
+  echo "right"

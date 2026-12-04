@@ -1,0 +1,4 @@
+# expect-error: Field 'secret' is private
+import lib/mod4_public
+let p = mod4_public.PublicRecord(id: 1)
+echo p.secret
