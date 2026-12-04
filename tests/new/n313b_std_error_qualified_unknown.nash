@@ -1,0 +1,3 @@
+# expect-error: Undeclared proc 'nope' in module 'html'
+import html
+discard html.nope("<div></div>")

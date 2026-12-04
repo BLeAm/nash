@@ -1,0 +1,28 @@
+import times, json, html
+
+let doc = html.parseHtml("<div id='box'><p class='msg'>Hello</p><p class='msg'>World</p></div>")
+let box = html.selectFirst(doc, "#box")
+echo html.tag(box), ":", html.attr(box, "id")
+let items = html.select(doc, "p.msg")
+echo html.texts(items).join(", ")
+
+type Item = object
+  name: string
+  qty: int
+
+let raw = json.toJson((name: "apple", qty: 5))
+echo raw
+let parsed = json.parseJson(raw)
+echo json.getStr(parsed["name"]), "=", json.getInt(parsed["qty"])
+let typedItem = json.fromJson(raw, Item)
+echo typedItem.name, ":", typedItem.qty
+
+let z = times.utc
+let dt = times.initDateTime(15, mMar, 2025, 10, 30, 0, 0, z)
+echo times.format(dt, "yyyy-MM-dd HH:mm")
+echo times.isLeapYear(2024), ",", times.isLeapYear(2025)
+
+let cur = times.now
+let curUtc = times.utcNow
+let ep = times.epochTime
+echo cur.year >= 2020, ",", curUtc.year >= 2020, ",", ep > 1000000.0

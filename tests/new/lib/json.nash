@@ -1,0 +1,2 @@
+proc customLocalJson*(): string = "from-local-json-file"
+proc toJson*(x: int): string = "local:" & $x

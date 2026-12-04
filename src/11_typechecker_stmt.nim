@@ -9,7 +9,8 @@ proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int)
   if item.kind == 2:
     let es = m.exportScope()
     for name in item.names:
-      if name notin es.syms and name notin es.overloads and name notin m.types and
+      let inNative = m.isNative and nativeModuleOf(name) == m.nativeName
+      if not inNative and name notin es.syms and name notin es.overloads and name notin m.types and
           name notin m.genericTypes and name notin m.genericProcs:
         cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)
   tc.addImportBinding(m, item)
@@ -257,8 +258,13 @@ proc exportModule(tc: TypeChecker, item: ImportItem, line: int) =
   let key = item.path
   var targets: seq[ModuleInfo]
   let plain = '/' notin key and not key.endsWith(".nash") and not key.endsWith(".nsh")
+  let natName = resolveNativeModuleName(key)
   if plain and key in tc.curModule.moduleAliases:
     targets = tc.curModule.moduleAliases[key]
+  elif natName.len > 0:
+    let natKey = "native:" & natName
+    for b in tc.curModule.activeImports:
+      if b.modInfo.absPath == natKey: targets.add(b.modInfo)
   else:
     let absPath = tc.resolveImportPath(key, line)
     for b in tc.curModule.activeImports:
@@ -296,6 +302,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         continue
       if item.kind == 5:
         tc.exportModule(item, s.line)
+        continue
+      let natName = resolveNativeModuleName(raw)
+      if natName.len > 0:
+        let nm = tc.getOrCreateNativeModule(natName)
+        tc.bindImportItem(nm, item, s.line)
         continue
       let absPath = tc.resolveImportPath(raw, s.line)
       if absPath in tc.loadingStack:

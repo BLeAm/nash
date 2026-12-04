@@ -374,10 +374,31 @@ proc parsePrimary(p: var Parser): Expr =
     if p.match(tokDot):
       let f = p.expect(tokIdent, "Expected field or method name after '.'")
       if f.lexeme == "fromJson" and p.cur.kind == tokLParen:
+        let openPos = p.pos
+        let openPrev = p.prevLine
         discard p.advance()
-        let tn = p.parseTypeNode()
-        discard p.expect(tokRParen)
-        result = Expr(line: f.line, kind: ekFromJson, fjExpr: result, fjTypeNode: tn)
+        # UFCS `s.fromJson(T)` has a single TypeNode argument; qualified `m.fromJson(s, T)` has `(expr, TypeNode)`.
+        var isUfcsType = false
+        try:
+          let tn = p.parseTypeNode()
+          if p.cur.kind == tokRParen:
+            discard p.advance()
+            result = Expr(line: f.line, kind: ekFromJson, fjExpr: result, fjTypeNode: tn)
+            isUfcsType = true
+        except NashCompileError:
+          discard
+        if not isUfcsType:
+          p.pos = openPos
+          p.prevLine = openPrev
+          discard p.advance()
+          let srcExpr = p.parseExpr()
+          discard p.expect(tokComma, "Expected ',' before target type in fromJson(str, Type)")
+          let tn2 = p.parseTypeNode()
+          discard p.expect(tokRParen)
+          let fj = Expr(line: f.line, kind: ekFromJson, fjExpr: srcExpr, fjTypeNode: tn2)
+          result = Expr(line: f.line, kind: ekCall,
+                        callTarget: Expr(line: f.line, kind: ekDot, dotTarget: result, dotField: "fromJson"),
+                        callArgs: @[fj])
       else:
         result = Expr(line: f.line, kind: ekDot, dotTarget: result, dotField: f.lexeme)
     elif p.cur.kind == tokLBracket and p.cur.line == p.prevLine:

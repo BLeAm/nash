@@ -1321,6 +1321,15 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
           e[] = callNode[]
           return tc.checkExpr(e)
+        if nativeModuleOwns(mods, fname):
+          let (bOk, bt) = tc.checkBuiltinCall(fname, @[], e.line)
+          if bOk:
+            tc.checkFuncBuiltin(fname, e.line)
+            let callNode = Expr(line: e.line, kind: ekCall,
+                                callTarget: Expr(line: e.line, kind: ekIdent, identName: fname),
+                                callArgs: @[], callNamed: @[], typ: bt)
+            e[] = callNode[]
+            return e.typ
         cfail("TypeError", "Undeclared identifier '" & fname & "' in module '" & mname & "'", e.line, tc.curFile)
     if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
       let et = tc.types[e.dotTarget.identName]
@@ -1600,6 +1609,24 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           if okSym:
             cfail("TypeError", "Cannot call non-proc value '" & modAlias & "." & mname & "' of type '" &
                   $symInfo.typ & "'", e.line, tc.curFile)
+          if nativeModuleOwns(mods, mname):
+            if mname == "fromJson" and e.callArgs.len == 1 and e.callArgs[0].kind == ekFromJson:
+              let fj = e.callArgs[0]
+              e[] = fj[]
+              return tc.checkExpr(e)
+            var bArgs = e.callArgs
+            if hasNamed:
+              if not builtinAcceptsNamed(mname):
+                cfail("TypeError", "'" & mname & "' does not accept named arguments", e.line, tc.curFile)
+              bArgs = tc.arrangeBuiltinNamed(mname, e.callArgs, e.callNamed, e.line, false)
+            let (isB, bt) = tc.checkBuiltinCall(mname, bArgs, e.line)
+            if isB:
+              tc.checkFuncBuiltin(mname, e.line)
+              e.callTarget = Expr(line: e.line, kind: ekIdent, identName: mname)
+              e.callArgs = bArgs
+              e.callNamed = @[]
+              e.typ = bt
+              return e.typ
           cfail("TypeError", "Undeclared proc '" & mname & "' in module '" & modAlias & "'", e.line, tc.curFile)
       let recvT = tc.checkExpr(recv)
       var isFieldProc = false

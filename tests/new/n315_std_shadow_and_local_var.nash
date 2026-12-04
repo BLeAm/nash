@@ -1,0 +1,13 @@
+import html, json, times
+
+proc parseHtml(s: string): string = "user:" & s
+
+echo parseHtml("hello")
+let node = html.parseHtml("<b>bold</b>")
+echo html.text(node)
+
+proc checkLocalShadow(): string =
+  let html = "local-var"
+  result = html & ":" & $html.len
+
+echo checkLocalShadow()

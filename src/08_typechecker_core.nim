@@ -29,6 +29,8 @@ type
     activeImports: seq[ImportBinding]    # modules imported BY this module (direct only, in import order)
     moduleAliases: Table[string, seq[ModuleInfo]]   # alias/shortName -> modules (used from mod-2)
     reexports: seq[ReExport]             # mod-7: `export M [except ...]` statements of this module
+    isNative: bool                       # section 20: true for built-in stdlib modules (times, json, html)
+    nativeName: string                   # section 20: canonical native module name ("times", "json", "html")
 
   # mod-7: one `export M [except a, b]`; buildModuleExports (11) merges M's exports into the exports of the exporter.
   ReExport = object
