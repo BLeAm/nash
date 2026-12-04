@@ -4,6 +4,7 @@
 #--check: แค่เช็ค ไม่ write จริง
 #--size-limit: กำหนดขนาดไฟล์ output ไม่เกินเท่าไหร่ (KB)
 #--split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
+#--config:config.json
 #"""
 type
   Config = object
