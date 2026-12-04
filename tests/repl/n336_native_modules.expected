@@ -1,0 +1,38 @@
+~== modules
+~Module && Imported as
+~html && native
+~json && native
+~times && native
+~== members
+~replace from col 6
+~epochTime
+~mJan
+~mJul
+~mJun
+~Month
+~mApr
+~mAug
+~HtmlNode
+~JsonNode
+~toJson
+~== import
+~replace from col 7
+~times
+~std/json
+~html
+~== inspect
+~Module: && times
+~File: && built in
+~Import: && native
+~Exports:
+~procs && epochTime
+~enum values && mJan && mDec
+~types && Month
+~Built-in: && times.epochTime && Date/Time
+~Signature: && epochTime(
+~Kind: && enum
+~Members: && mJan && mDec
+~Enum Value: && times.mJan
+~== plain
+~parseHtml
+~== end

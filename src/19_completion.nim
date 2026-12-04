@@ -161,6 +161,16 @@ proc addMemberName(res: var seq[string], name: string) =
 proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
   for m in mods:
     if m.isNil: continue
+    if m.isNative:
+      # CONTRACT(19->08b): a native module has no scope entry for its builtins; its names are the registry of 08b
+      # (builtins, type names and the enum constants of its enum types).
+      for name in nativeMembers(m.nativeName): addMemberName(result, name)
+      for tn in nativeTypeNames(m.nativeName):
+        addMemberName(result, tn)
+        let nt = nativeTypeValue(tn)
+        if not nt.isNil and nt.kind == tkEnum:
+          for c in nt.enumMembers: addMemberName(result, c)
+      continue
     let ex = exportScope(m)
     if not ex.isNil:
       for name, info in ex.syms:
@@ -172,9 +182,34 @@ proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
     for name, _ in m.genericProcs: addMemberName(result, name)
   result.sort()
 
+# NOTE(design): under --strict-std (TypeChecker.strictStd) the identifier completion offers a native stdlib name (08b) only when the
+# current module may use it unqualified (the predicates of the type checker); with the gate off every name is offered, as before.
+proc sameNativeRef(a, b: NType): bool =
+  cast[pointer](a) == cast[pointer](b)
+
+proc nativeNameShown(tc: TypeChecker, name: string): bool =
+  if tc.isNil or not tc.strictStd or tc.curModule.isNil: return true
+  let owner = nativeTypeOwner(name)
+  if owner.len > 0: return nativeOwnerVisible(tc, owner, name)
+  nativeVisible(tc, name)
+
+# A user type that replaced a native type of the same name in tc.types is not the native one and stays visible.
+proc nativeTypeShown(tc: TypeChecker, name: string, t: NType): bool =
+  if tc.isNil or not tc.strictStd or tc.curModule.isNil: return true
+  let owner = nativeTypeOwner(name)
+  if owner.len == 0 or not sameNativeRef(t, nativeTypeValue(name)): return true
+  nativeOwnerVisible(tc, owner, name)
+
+# The constants mJan..mDec / dMon..dSun are identified by the enum type (a user enum with such a member is untouched).
+proc nativeConstShown(tc: TypeChecker, name: string, info: SymInfo): bool =
+  if tc.isNil or not tc.strictStd or tc.curModule.isNil or not info.isEnumConst: return true
+  if sameNativeRef(info.typ, nativeTypeValue("Month")) or sameNativeRef(info.typ, nativeTypeValue("WeekDay")):
+    return nativeOwnerVisible(tc, "times", name)
+  true
+
 # Module names for `import <prefix>`: .nash / .nsh files without the extension, directories with a trailing `/`.
 # The directories are the ones resolveImportPath (11) searches (`./x`, `../x` only the importing file's directory).
-proc completeModuleName(prefix: string, tc: TypeChecker): seq[string] =
+proc completeModuleName(prefix: string, tc: TypeChecker, withNative = true): seq[string] =
   var dirPart = ""
   var base = prefix
   let slash = prefix.rfind('/')
@@ -209,6 +244,10 @@ proc completeModuleName(prefix: string, tc: TypeChecker): seq[string] =
             if cand notin result: result.add(cand)
     except OSError:
       discard
+  # Native stdlib modules (08b): `import ti<Tab>` -> times, `import std/js<Tab>` -> std/json. Not after `include` (it reads a file).
+  if withNative and (dirPart.len == 0 or dirPart == "std/"):
+    for n in nativeModuleNames():
+      if n.startsWith(base) and (dirPart & n) notin result: result.add(dirPart & n)
   result.sort()
 
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
@@ -242,7 +281,7 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
       let rest = trimmedHead[kw.len .. ^1]
       let segTrim = rest[rest.rfind(',') + 1 .. ^1].strip(leading = true, trailing = false)
       if ' ' notin segTrim and not segTrim.startsWith("\""):
-        return (cursor - segTrim.len, completeModuleName(segTrim, tc))
+        return (cursor - segTrim.len, completeModuleName(segTrim, tc, kw != "include "))
       break
 
   # 2. File path completion after :load, %load, :cd, %cd, :edit, %edit, :ls, %ls, or inside string literal
@@ -306,17 +345,22 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
 
   var pool: seq[string]
   for kw in NashKeywords: pool.add(kw)
-  for bt in NashBuiltinTypes: pool.add(bt)
-  for bf in NashBuiltinFuncs: pool.add(bf)
+  for bt in NashBuiltinTypes:
+    if nativeNameShown(tc, bt): pool.add(bt)
+  for bf in NashBuiltinFuncs:
+    if nativeNameShown(tc, bf): pool.add(bf)
   pool.add("true")
   pool.add("false")
   if not tc.isNil:
-    for name, _ in tc.globalScope.syms: pool.add(name)
-    for name, _ in tc.types: pool.add(name)
+    for name, info in tc.globalScope.syms:
+      if nativeConstShown(tc, name, info): pool.add(name)
+    for name, t in tc.types:
+      if nativeTypeShown(tc, name, t): pool.add(name)
     if not tc.curModule.isNil:
       for alias, _ in tc.curModule.moduleAliases: pool.add(alias)
       for b in tc.curModule.activeImports:
         if b.isNilImport or b.modInfo.isNil: continue
+        if b.modInfo.isNative: continue   # its builtins, types and constants are offered (and gated) above
         for name in moduleMemberNames(@[b.modInfo]):
           if importAllows(b, name): pool.add(name)
 

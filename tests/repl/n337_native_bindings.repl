@@ -1,0 +1,11 @@
+import json as j
+from times import nil
+from html import parseHtml
+echo "== modules"
+:modules
+echo "== alias"
+:complete "j.toJ"
+:complete "times.Mon"
+:complete "html.Html"
+?j
+echo "== end"

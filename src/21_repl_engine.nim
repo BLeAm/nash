@@ -268,6 +268,7 @@ proc moduleAliasNames(tc: TypeChecker, m: ModuleInfo): seq[string] =
 # Import filters of the current module for `m`, e.g. "from: a, b", "qualified only", "except: x".
 proc moduleBindingNotes(tc: TypeChecker, m: ModuleInfo): string =
   var notes: seq[string]
+  if m.isNative: notes.add("native")
   if not tc.curModule.isNil:
     for b in tc.curModule.activeImports:
       if b.modInfo != m: continue
@@ -281,20 +282,36 @@ proc moduleBindingNotes(tc: TypeChecker, m: ModuleInfo): string =
 proc printModulesTable(tc: TypeChecker) =
   type ModRow = tuple[name, alias, count, notes, path: string]
   var rows: seq[ModRow]
-  for key, m in tc.modules:
-    if m.isNil or m == tc.curModule: continue
-    if not tc.curModule.isNil and m.absPath == tc.curModule.absPath: continue
+  var seenNative: seq[string]
+  proc rowOf(m: ModuleInfo, key: string): ModRow =
     let aliases = moduleAliasNames(tc, m)
     let notes = moduleBindingNotes(tc, m)
     let shown = if aliases.len > 0: aliases.join(", ") else: "-"
     let noteText = if aliases.len > 0: notes
                    elif notes.len > 0: "indirect; " & notes
                    else: "indirect"
-    rows.add((m.shortName, shown, $moduleMemberNames(@[m]).len, noteText, (if m.absPath.len > 0: m.absPath else: key)))
+    let modName = if m.isNative: m.nativeName else: m.shortName
+    let modPath = if m.isNative: "(built in)" elif m.absPath.len > 0: m.absPath else: key
+    (modName, shown, $moduleMemberNames(@[m]).len, noteText, modPath)
+  for key, m in tc.modules:
+    if m.isNil or m == tc.curModule: continue
+    if not m.isNative and not tc.curModule.isNil and m.absPath == tc.curModule.absPath: continue
+    if m.isNative: seenNative.add(m.nativeName)
+    rows.add(rowOf(m, key))
+  # a native module that the current module binds is listed even when it is not a key of tc.modules
+  if not tc.curModule.isNil:
+    for _, mods in tc.curModule.moduleAliases:
+      for m in mods:
+        if m.isNil or not m.isNative or m.nativeName in seenNative: continue
+        seenNative.add(m.nativeName)
+        rows.add(rowOf(m, "native:" & m.nativeName))
   if rows.len == 0:
     echo CDim & "No modules loaded in this session." & CReset
   else:
-    rows.sort(proc(a, b: ModRow): int = cmp(a.path, b.path))
+    proc cmpRows(a, b: ModRow): int =
+      result = cmp(a.path, b.path)
+      if result == 0: result = cmp(a.name, b.name)
+    rows.sort(cmpRows)
     var wName = 14
     var wAlias = 16
     var wNotes = 24
@@ -333,9 +350,10 @@ proc printTypeInfo(name: string, t: NType) =
 proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
   for m in mods:
     if m.isNil: continue
+    let dispName = if m.isNative: m.nativeName else: m.shortName
     echo CBold & CCyan & "Module:" & CReset & "     " & CUnder & CBold & CCyan & alias & CReset &
-         (if m.shortName != alias: CDim & "  (" & m.shortName & ")" & CReset else: "")
-    echo CBold & CCyan & "File:" & CReset & "       " & m.absPath
+         (if dispName != alias: CDim & "  (" & dispName & ")" & CReset else: "")
+    echo CBold & CCyan & "File:" & CReset & "       " & (if m.isNative: "(built in, native module)" else: m.absPath)
     let notes = moduleBindingNotes(tc, m)
     if notes.len > 0:
       echo CBold & CCyan & "Import:" & CReset & "     " & notes
@@ -355,6 +373,14 @@ proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
     for name, _ in m.genericProcs: genProcs.add(name)
     for rx in m.reexports:
       if not rx.modInfo.isNil: reex.add(rx.modInfo.shortName)
+    if m.isNative:
+      for n in nativeMembers(m.nativeName):
+        if n notin procs: procs.add(n)
+      for tn in nativeTypeNames(m.nativeName):
+        let nt = nativeTypeValue(tn)
+        if not nt.isNil and nt.kind == tkEnum:
+          for c in nt.enumMembers:
+            if c notin enumVals: enumVals.add(c)
     printMemberLine("procs", procs)
     printMemberLine("variables", vars)
     printMemberLine("enum values", enumVals)
@@ -388,6 +414,15 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
              (if info.mutable: "var " else: "let ") & CBold & qn & CReset
         echo CBold & CCyan & "Type:" & CReset & "       " & CCyan & $info.typ & CReset
         echo CBold & CCyan & "Value:" & CReset & "      " & vStr
+  if nativeModuleOwns(mods, member):
+    for doc in BuiltinDocs:
+      if doc.name == member:
+        result = true
+        echo CBold & CCyan & "Built-in:" & CReset & "   " & CBold & CYellow & qn & CReset &
+             "  " & CDim & "[" & doc.category & "]" & CReset
+        echo CBold & CCyan & "Signature:" & CReset & "  " & highlightNashLine(doc.sig, tc)
+        echo CBold & CCyan & "Docstring:" & CReset & "  " & doc.desc
+        break
   let (tok, t) = lookupModuleType(mods, member)
   if tok and not t.isNil:
     result = true

@@ -374,6 +374,15 @@ export util                     # re-export (also: export util except a)
                  of the including file and runs again at every execution.
                  `export M` needs M imported first and forwards ALL of its
                  exports.
+  Native         times, json and html are native modules: no file is
+                 read. They take every import form above (`import
+                 times`, `from json import toJson`, `import html as h`)
+                 and work qualified: times.now, html.HtmlNode,
+                 times.Month.mJan. Their names are visible without an
+                 import, unless the temporary switch --strict-std is
+                 given: then a name of a module that is not imported is
+                 an error (`Unknown proc 'parseHtml' (builtin of module
+                 'html': add 'import html')`).
   REPL           alias.<Tab>, import <Tab>, ?alias, ?alias.name, :modules
                  and :complete: see section 12.
 
@@ -431,13 +440,17 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   Ctrl+C            cancel the current input        Ctrl+D   exit
   History is kept in ~/.nash_history.
 ### Tab completion (Tab / Shift+Tab cycle through the menu)
-  keywords, builtins, types, your variables, procs and types
+  keywords, builtins, types, your variables, procs and types (with
+                    --strict-std: times, json, html names once imported)
   obj.<Tab>         fields, enum members, methods of the value's type, and
                     user procs whose first parameter has that type
   alias.<Tab>       the exported names of an imported module (a local
-                    variable of that name wins)
+                    variable of that name wins); for times, json and
+                    html: their builtins, types and enum constants
   import <Tab>      module files (without extension) and directories of the
-                    search path (section 9); also include, from, export
+                    search path (section 9); also include, from, export.
+                    times, json, html (and std/times ...) are offered too,
+                    but not after include
   :<Tab> %<Tab>     REPL commands            :load :cd :ls :edit :save   paths
   inside "..."      file names
   !<Tab>            shell escape: command names (first word, after | ; & (
@@ -452,6 +465,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   name?  ?name      type, signature, value or documentation of a symbol,
                     builtin, type or expression (`xs?` lists its methods)
   ?alias            an imported module: file, import filters, its exports
+                    (a native module shows `built in` as its file)
   ?alias.name       one member: signature, value, type or documentation
 ### Commands (':' or '%' prefix, e.g. :whos or %whos)
   :help [topic]     quick help, or the same as `?topic`
@@ -461,7 +475,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   :procs            user procs and their types
   :types            user types (enums, objects, aliases)
   :modules          loaded modules: alias, number of exports and notes
-                    (strict (*), qualified only, from:, except:,
+                    (native, strict (*), qualified only, from:, except:,
                     re-exports, indirect)
   :type <expr>      static type of an expression without running it
   :time <stmt>      wall-clock time of a statement or expression
@@ -507,6 +521,11 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   formatting tags are not re-parented; entities are the HTML 4 names (and
   &apos;) and need their `;`; `:hover` and pseudo-elements are errors;
   loadHtml(url) shells out to curl (no cookies, headers or POST).
+  Native modules (--strict-std): a type NAME needs the import, a VALUE of
+  that type does not; `x of DateTime` is not checked for the import;
+  whether names forwarded by `export html` of another file pass the check
+  is untested; the REPL does not complete the names after `from times
+  import`.
   Untyped lambdas cannot be inferred inside seq/table literals, object
   construction, case/if branches or as the body of another lambda: annotate
   the parameters there. Command-call syntax is not allowed inside a larger
