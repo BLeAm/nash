@@ -1,0 +1,5 @@
+# helper of tests/repl/n298 (never run directly): strict module, `hidden` is not exported
+type Color* = enum red, green
+var counter* = 3
+proc add*(a: int, b: int): int = a + b
+proc hidden(x: int): int = x

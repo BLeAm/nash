@@ -1,0 +1,3 @@
+# helper of tests/repl/n299 (never run directly): the second import fails after the first one succeeded
+import m299dep
+import m299missing

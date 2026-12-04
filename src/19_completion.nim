@@ -151,6 +151,66 @@ proc completeShellEscape(head: string, bangEnd: int): tuple[replaceStart: int, m
     for i in 0 ..< files.len: files[i] = shellEscapeFragment(files[i])
   (ws, files)
 
+# ---- module completion ----
+# NOTE(design): the names a module offers after `alias.` (completion, `?alias`, `:modules`). Compiler-made `_for_tN` names and the
+# built-in Month/WeekDay constants that every module scope is seeded with are hidden.
+proc addMemberName(res: var seq[string], name: string) =
+  if name.len > 0 and not name.startsWith("_for_t") and name notin res: res.add(name)
+
+# CONTRACT(19->21): `?alias` and `:modules` (21) count and group the same tables: exportScope(m), m.types, m.genericTypes, m.genericProcs.
+proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
+  for m in mods:
+    if m.isNil: continue
+    let ex = exportScope(m)
+    if not ex.isNil:
+      for name, info in ex.syms:
+        if info.isEnumConst and $info.typ in ["Month", "WeekDay"]: continue
+        addMemberName(result, name)
+      for name, _ in ex.overloads: addMemberName(result, name)
+    for name, _ in m.types: addMemberName(result, name)
+    for name, _ in m.genericTypes: addMemberName(result, name)
+    for name, _ in m.genericProcs: addMemberName(result, name)
+  result.sort()
+
+# Module names for `import <prefix>`: .nash / .nsh files without the extension, directories with a trailing `/`.
+# The directories are the ones resolveImportPath (11) searches (`./x`, `../x` only the importing file's directory).
+proc completeModuleName(prefix: string, tc: TypeChecker): seq[string] =
+  var dirPart = ""
+  var base = prefix
+  let slash = prefix.rfind('/')
+  if slash >= 0:
+    dirPart = prefix[0 .. slash]
+    base = prefix[slash + 1 .. ^1]
+  var roots: seq[string]
+  if prefix.isAbsolute:
+    roots.add("")
+  elif tc.isNil:
+    roots.add(getCurrentDir())
+  elif prefix.startsWith("./") or prefix.startsWith("../"):
+    roots.add(if tc.dirStack.len == 0: getCurrentDir() else: tc.dirStack[^1])
+  else:
+    roots = importSearchDirs(tc)
+  for root in roots:
+    let searchDir = if dirPart.len == 0: root elif root.len == 0: dirPart else: root / dirPart
+    let sd = if searchDir.len == 0: "." else: searchDir
+    if not dirExists(sd): continue
+    try:
+      for kind, path in walkDir(sd):
+        let name = extractFilename(path)
+        if name.startsWith(".") and not base.startsWith("."): continue
+        if kind in {pcDir, pcLinkToDir}:
+          if name.startsWith(base):
+            let cand = dirPart & name & "/"
+            if cand notin result: result.add(cand)
+        else:
+          let (_, stem, ext) = splitFile(name)
+          if ext in [".nash", ".nsh"] and stem.startsWith(base):
+            let cand = dirPart & stem
+            if cand notin result: result.add(cand)
+    except OSError:
+      discard
+  result.sort()
+
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
   let head = if cursor <= line.len: line[0 ..< cursor] else: line
   let trimmedHead = head.strip(leading = true, trailing = false)
@@ -175,6 +235,15 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
       if cmd.startsWith(trimmedHead): m.add(cmd)
     m.sort()
     return (leadLen, m)
+
+  # 1b. Module names after `import` / `include` / `from` / `export` (only the module position: not after `as`, `except`, `import`)
+  for kw in ["import ", "include ", "from ", "export "]:
+    if trimmedHead.startsWith(kw):
+      let rest = trimmedHead[kw.len .. ^1]
+      let segTrim = rest[rest.rfind(',') + 1 .. ^1].strip(leading = true, trailing = false)
+      if ' ' notin segTrim and not segTrim.startsWith("\""):
+        return (cursor - segTrim.len, completeModuleName(segTrim, tc))
+      break
 
   # 2. File path completion after :load, %load, :cd, %cd, :edit, %edit, :ls, %ls, or inside string literal
   for fileCmd in [":load ", "%load ", ":cd ", "%cd ", ":edit ", "%edit ", ":ls ", "%ls ", ":save ", "%save "]:
@@ -211,7 +280,10 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
     let recvName = line[objStart ..< objEnd]
     if recvName.len > 0 and not tc.isNil:
       var candidates: seq[string]
-      if recvName in tc.types and tc.types[recvName].kind == tkEnum:
+      let aliasMods = tc.lookupModuleAlias(recvName)
+      if aliasMods.len > 0:
+        candidates = moduleMemberNames(aliasMods)
+      elif recvName in tc.types and tc.types[recvName].kind == tkEnum:
         candidates = tc.types[recvName].enumMembers
       else:
         let (ok, info) = tc.scope.lookupSym(recvName)
@@ -241,6 +313,12 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
   if not tc.isNil:
     for name, _ in tc.globalScope.syms: pool.add(name)
     for name, _ in tc.types: pool.add(name)
+    if not tc.curModule.isNil:
+      for alias, _ in tc.curModule.moduleAliases: pool.add(alias)
+      for b in tc.curModule.activeImports:
+        if b.isNilImport or b.modInfo.isNil: continue
+        for name in moduleMemberNames(@[b.modInfo]):
+          if importAllows(b, name): pool.add(name)
 
   var matches: seq[string]
   for item in pool:

@@ -1,0 +1,48 @@
+# mm.add(2, 3) and mm.counter
+5
+3
+# ?mm
+~Module: && mm && (m298)
+~File: && <DIR>/lib/m298.nash
+~Exports:
+~procs && add
+~variables && counter (var)
+~enum values && green, red
+~types && Color (enum)
+# ?mm.add
+~Procedure: && mm.add
+~Signature: && int
+# ?mm.counter
+~Variable: && var mm.counter
+Value:      3
+# ?mm.Color
+Type:       mm.Color
+Kind:       enum
+Members:    red, green
+# :complete mm.
+completions (replace from col 3):
+  Color
+  add
+  counter
+  green
+  red
+# :complete mm.co
+completions (replace from col 3):
+  counter
+# :complete "import l"
+completions (replace from col 7):
+  lib/
+# :complete "import lib/m2"
+completions (replace from col 7):
+  lib/m298
+  lib/m299chain
+  lib/m299dep
+  lib/m299load
+  lib/m299ok
+# :complete "from lib/m2"
+completions (replace from col 5):
+  lib/m298
+# :modules
+~Module && Imported as && Exports && Path
+~m298 && mm && strict (*) && <DIR>/lib/m298.nash
+NOT: indirect

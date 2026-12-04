@@ -73,3 +73,6 @@ mod-5-import-syntax
 mod-6-ambiguity-overloads
 mod-7-include-export
 mod-8-search-paths
+mod-9-repl
+docs-mod-9-green
+mod-9-fix-table

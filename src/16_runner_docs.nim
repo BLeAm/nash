@@ -24,7 +24,7 @@ const
     "case", "of", "if", "elif", "else", "while", "for", "in", "notin",
     "proc", "return", "break", "continue", "discard", "echo", "block",
     "try", "except", "finally", "raise", "import", "defer", "nil", "ref",
-    "and", "or", "not", "div", "mod", "fromJson"
+    "and", "or", "not", "div", "mod", "fromJson", "from", "include", "export"
   ]
 
   NashBuiltinTypes = [
@@ -72,13 +72,15 @@ const
   NashColonCmds = [
     ":help", ":full_help",
     ":type", ":time", ":timeit", ":history", ":hist", ":load", ":save",
-    ":edit", ":clear", ":cls", ":pwd", ":cd", ":ls", ":reset", ":ast"
+    ":edit", ":clear", ":cls", ":pwd", ":cd", ":ls", ":reset", ":ast",
+    ":modules", ":complete"
   ]
 
   NashMagicCmds = [
     "%help", "%full_help",
     "%history", "%hist", "%load", "%save", "%edit", "%clear", "%cls",
-    "%pwd", "%cd", "%ls", "%reset", "%ast"
+    "%pwd", "%cd", "%ls", "%reset", "%ast",
+    "%modules", "%complete"
   ]
 
 type

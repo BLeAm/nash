@@ -1,0 +1,30 @@
+# ok.answer
+41
+# :modules after the failed import of the chain module: only m299ok
+~Module && Imported as && Exports && Path
+~m299ok && ok && <DIR>/lib/m299ok.nash
+# :complete ch.   (alias must not exist)
+completions (replace from col 3):
+  (none)
+# :complete m299dep.   (the sibling loaded by the failed chain must not be an alias)
+completions (replace from col 8):
+  (none)
+# d2.num after a clean re-import of the sibling
+7
+# :complete m299ok.   (the alias of the failed :load must be gone)
+completions (replace from col 7):
+  (none)
+41
+# :modules: m299dep and m299ok (rows are sorted by path), nothing else
+~Module && Imported as && Exports && Path
+~m299dep && d2 && <DIR>/lib/m299dep.nash
+~m299ok && ok && <DIR>/lib/m299ok.nash
+# :reset, then the checker still works
+State cleared.
+No modules loaded in this session.
+2
+NOT: indirect
+NOT: m299chain
+NOT: m299load
+NOT: m299ok, ok
+NOT: This session re-exports

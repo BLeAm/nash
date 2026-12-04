@@ -1,0 +1,15 @@
+import lib/m299ok as ok
+ok.answer
+import lib/m299chain as ch
+:modules
+:complete ch.
+:complete m299dep.
+import lib/m299dep as d2
+d2.num
+:load lib/m299load.nash
+:complete m299ok.
+ok.answer
+:modules
+:reset
+:modules
+1 + 1

@@ -1,0 +1,14 @@
+import lib/m298 as mm
+mm.add(2, 3)
+mm.counter
+?mm
+?mm.add
+?mm.counter
+?mm.Color
+?mm.nothing
+:complete mm.
+:complete mm.co
+:complete "import l"
+:complete "import lib/m2"
+:complete "from lib/m2"
+:modules
