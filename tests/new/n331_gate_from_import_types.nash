@@ -1,0 +1,9 @@
+# nash-flags: --strict-std
+# `from times import Month, mJan, WeekDay`: those names unqualified, everything else qualified
+from times import Month, mJan, WeekDay
+var m: Month = mJan
+echo m
+echo Month.mDec
+let w: WeekDay = times.dSun
+echo w
+echo WeekDay.dMon

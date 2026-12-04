@@ -899,6 +899,7 @@ proc exprToType(tc: TypeChecker, e: Expr): NType =
       cfail("TypeError", "Generic type '" & e.identName & "' needs type arguments", e.line, tc.curFile)
     if e.identName notin tc.types:
       cfail("TypeError", "Unknown type '" & e.identName & "'", e.line, tc.curFile)
+    tc.requireNativeType(e.identName, e.line)
     return tc.types[e.identName]
   of ekIndex:
     if e.idxTarget.kind == ekIdent:
@@ -1011,7 +1012,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       cfail("TypeError", "Undeclared identifier '" & e.identName & "'" & tc.nativeHint(e.identName), e.line, tc.curFile)
     # mod-6: only the first visit reports a conflict between imports; a node rewritten from `m.x` is already bound
     # (typ set) and a re-check must not raise for it.
-    if e.typ.isNil: tc.checkAmbiguousSym(e.identName, e.line)
+    if e.typ.isNil:
+      tc.checkAmbiguousSym(e.identName, e.line)
+      tc.checkNativeConst(e.identName, info, e.line)     # INVARIANT(20.2 item 6): mJan..dSun need `import times`
     tc.bindIdent(e, info)
   of ekShell:
     if tc.curIsFunc:
@@ -1337,6 +1340,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
       let et = tc.types[e.dotTarget.identName]
       if et.kind == tkEnum:
+        tc.requireNativeType(e.dotTarget.identName, e.line)
         if e.dotField notin et.enumMembers:
           cfail("TypeError", "'" & e.dotField & "' is not a member of enum '" & et.enumName & "'", e.line, tc.curFile)
         e.typ = et; return e.typ
@@ -1528,9 +1532,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         let (okT, qt) = lookupModuleType(cmods, e.callTarget.dotField)
         if okT and qt.kind == tkObject:
           e.callTarget = Expr(line: e.line, kind: ekIdent, identName: qt.objName)
+          e.callStd = true      # INVARIANT(20.2 item 6): the rewritten node must not ask the native type gate when re-checked (6.2)
     if e.callTarget.kind == ekIdent and e.callTarget.identName in tc.types:
       let ot = tc.types[e.callTarget.identName]
       if ot.kind == tkObject:
+        if not e.callStd: tc.requireNativeType(e.callTarget.identName, e.line)
         if e.callArgs.len > 0:
           cfail("TypeError", "Object '" & ot.objName & "' construction requires named fields (field: val)", e.line, tc.curFile)
         var hasStaticDisc = false

@@ -194,7 +194,8 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
   result.types["HtmlNode"] = tHtml
-  # NOTE(design): the date/time types are always visible (no import); see 04b_times.nim
+  # NOTE(design): the date/time types are visible without an import unless strictStd is on (section 20; the gate is
+  # requireNativeType / checkNativeConst in 08b); see 04b_times.nim
   for tt in [tDateTime, tDuration, tTimeInterval, tTimezone, tMonth, tWeekDay]:
     result.types[(if tt.kind == tkEnum: tt.enumName else: tt.objName)] = tt
   for tt in [tMonth, tWeekDay]:
@@ -360,6 +361,9 @@ proc sameType(a, b: NType): bool =
 
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
+# Defined in 08b (section 20): an error for a native stdlib type used without its import (only with strictStd).
+proc requireNativeType(tc: TypeChecker, name: string, line: int)
+
 proc instantiateGenericType(tc: TypeChecker, name: string, args: seq[NType], line: int, tmpl: Stmt = nil): NType
 
 proc newSetType(elem: NType): NType =
@@ -411,6 +415,7 @@ proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
       var qargs: seq[NType]
       for a in tn.tnArgs: qargs.add(tc.resolveType(a))
       return tc.resolveQualifiedType(tn.tnModule, tn.tnName, qargs, tn.line)
+    tc.requireNativeType(tn.tnName, tn.line)      # INVARIANT(20.2 item 6): a qualified type (above) never asks this gate
     tc.checkAmbiguousType(tn.tnName, tn.line)
     if tn.tnArgs.len > 0:
       var targs: seq[NType]

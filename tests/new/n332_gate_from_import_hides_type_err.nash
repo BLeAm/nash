@@ -1,0 +1,6 @@
+# expect-error: Unknown type 'JsonNode' (type of module 'json': add 'import json')
+# nash-flags: --strict-std
+# `from json import toJson` does not offer the type name JsonNode (Nim semantics of `from M import a`)
+from json import toJson
+proc keep(j: JsonNode) =
+  echo "never"

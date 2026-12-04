@@ -1,0 +1,8 @@
+# nash-flags: --strict-std
+# Regex, Rune, seq and Table are core types: no import needed even in strict mode
+let r: Regex = re"a+"
+let u: Rune = "a"
+let ws: seq[Rune] = @[u, u]
+echo u
+echo ws.len
+echo "core ok"

@@ -1,0 +1,9 @@
+# no --strict-std: qualified native types resolve too, and the bare names stay usable without an import
+import times
+var m: times.Month = times.mMar
+echo m
+echo times.Month.mJul
+var d: DateTime = now()
+let doc: HtmlNode = parseHtml("<b>y</b>")
+echo text(selectFirst(doc, "b"))
+echo mSep

@@ -1,0 +1,9 @@
+# helper of n335: a generic type and proc of a module that imports `times` itself
+import times
+
+type Wrap[T] = object
+  item: T
+  month: Month
+
+proc wrap[T](x: T): Wrap[T] =
+  Wrap[T](item: x, month: mApr)

@@ -1,0 +1,10 @@
+# nash-flags: --strict-std
+# a type declared by the script itself is never hidden, even when a native type has the same name
+type Duration = object
+  secs: int
+type Month = enum Jan, Feb, Mar
+let d = Duration(secs: 90)
+echo d.secs
+let m: Month = Feb
+echo ord(m)
+echo m == Feb

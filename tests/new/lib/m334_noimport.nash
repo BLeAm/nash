@@ -1,0 +1,3 @@
+# helper of n334: writes a native type name without importing its module
+proc width(m: Month): int =
+  1

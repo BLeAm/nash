@@ -42,6 +42,41 @@ const
     "getStr", "getInt", "getFloat", "getBool", "toJsonNode"
   ]
 
+# Round 3 (20.2 item 6): the types of the native modules. The enum constants `mJan..mDec` and `dMon..dSun` are the members of
+# the types `Month` and `WeekDay` and belong to `times` as well (they are read from those types, never listed twice).
+# `Regex`, `Rune`, `Process`, `HashSet` stay core.
+const
+  NativeHtmlTypes = ["HtmlNode"]
+  NativeJsonTypes = ["JsonNode"]
+  NativeTimesTypes = ["DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"]
+
+proc nativeTypeNames(modName: string): seq[string] =
+  case modName
+  of "html": @NativeHtmlTypes
+  of "times": @NativeTimesTypes
+  of "json": @NativeJsonTypes
+  else: @[]
+
+# Owner of a type name ("" = core or not a native type).
+proc nativeTypeOwner(name: string): string =
+  if name in NativeHtmlTypes: return "html"
+  if name in NativeTimesTypes: return "times"
+  if name in NativeJsonTypes: return "json"
+  ""
+
+# The canonical NType of a native type (NOT tc.types[name]: a user type of the same name may have replaced that entry).
+proc nativeTypeValue(name: string): NType =
+  case name
+  of "HtmlNode": tHtml
+  of "JsonNode": tJson
+  of "DateTime": tDateTime
+  of "Duration": tDuration
+  of "TimeInterval": tTimeInterval
+  of "Timezone": tTimezone
+  of "Month": tMonth
+  of "WeekDay": tWeekDay
+  else: NType(nil)
+
 proc nativeModuleNames(): seq[string] =
   @["times", "json", "html"]
 
@@ -75,6 +110,15 @@ proc getOrCreateNativeModule(tc: TypeChecker, name: string): ModuleInfo =
                       genericProcs: initTable[string, seq[Stmt]](),
                       isNative: true, nativeName: name)
   sc.homeModule = result
+  # Round 3: `html.HtmlNode`, `times.Month`, `times.mJan` ... use the ordinary qualified lookup (lookupModuleType /
+  # lookupQualifiedSym), which reads these two tables. An unqualified enum constant is still found in the seeded scope of the
+  # importing module; the gate for it sits in the ekIdent branch of 10 (checkNativeConst).
+  for tn in nativeTypeNames(name):
+    result.types[tn] = nativeTypeValue(tn)
+  if name == "times":
+    for tt in [tMonth, tWeekDay]:
+      for idx, mem in tt.enumMembers:
+        sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
   tc.modules[key] = result
 
 proc nativeModuleOwns(mods: seq[ModuleInfo], name: string): bool =
@@ -103,3 +147,32 @@ proc nativeHint(tc: TypeChecker, name: string): string =
   if tc.nativeVisible(name): return ""
   let owner = nativeModuleOf(name)
   " (builtin of module '" & owner & "': add 'import " & owner & "')"
+
+# Same rule as nativeVisible, for any name that the import filters (`except`, `from M import a, b`, `from M import nil`) apply to.
+proc nativeOwnerVisible(tc: TypeChecker, owner, name: string): bool =
+  if not tc.strictStd or tc.curModule.isNil: return true
+  for b in tc.curModule.activeImports:
+    if not b.modInfo.isNative or b.modInfo.nativeName != owner: continue
+    if not b.importAllows(name): continue
+    if b.isFrom or b.modInfo in tc.curModule.moduleAliases.getOrDefault(owner): return true
+  false
+
+# INVARIANT(20.2 item 6): a native type name written WITHOUT a module qualifier needs the import of its module, unless the
+# current module declares a type of that name itself. Qualified names (`html.HtmlNode`) go through resolveQualifiedType and never
+# ask. Only the type NAMES are gated: a value of such a type (returned by a module that imported it) needs no import.
+proc requireNativeType(tc: TypeChecker, name: string, line: int) =
+  let owner = nativeTypeOwner(name)
+  if owner.len == 0 or not tc.strictStd or tc.curModule.isNil: return
+  if name in tc.curModule.ownTypeNames: return
+  if tc.nativeOwnerVisible(owner, name): return
+  cfail("TypeError", "Unknown type '" & name & "' (type of module '" & owner & "': add 'import " & owner & "')",
+        line, tc.curFile)
+
+# The enum constants `mJan..mDec` / `dMon..dSun` (checked by identity of their enum type: a user enum with a member of the
+# same name is not affected). Called on the FIRST visit of an ekIdent (10); a node rewritten from `times.mJan` is already bound.
+proc checkNativeConst(tc: TypeChecker, name: string, info: SymInfo, line: int) =
+  if not tc.strictStd or not info.isEnumConst or info.typ.isNil: return
+  if info.typ != tMonth and info.typ != tWeekDay: return
+  if tc.nativeOwnerVisible("times", name): return
+  cfail("TypeError", "Undeclared identifier '" & name & "' (constant of module 'times': add 'import times')",
+        line, tc.curFile)

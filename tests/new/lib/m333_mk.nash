@@ -1,0 +1,12 @@
+# helper of n333: a module with its own imports; no `*`, so everything is exported
+import times
+import html
+
+proc firstMonth(): Month =
+  mFeb
+
+proc makeDoc(): HtmlNode =
+  parseHtml("<p>hello</p>")
+
+proc paraText(doc: HtmlNode): string =
+  text(selectFirst(doc, "p"))

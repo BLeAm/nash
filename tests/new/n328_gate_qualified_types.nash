@@ -1,0 +1,18 @@
+# nash-flags: --strict-std
+# qualified types and constants work under an alias, where the bare names are hidden
+import times as t
+import html as h
+import json as j
+
+var m: t.Month = t.mJan
+echo m
+echo t.Month.mFeb
+echo t.dSun
+let w: t.WeekDay = t.dMon
+echo w
+let doc: h.HtmlNode = h.parseHtml("<p>x</p>")
+echo h.text(h.selectFirst(doc, "p"))
+let js: j.JsonNode = j.parseJson("[1, 2]")
+echo js.len
+let stamp: t.DateTime = t.now
+echo "ok"

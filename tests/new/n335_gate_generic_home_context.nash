@@ -1,0 +1,9 @@
+# nash-flags: --strict-std
+# a generic is checked in the context of its home module: `Month` and `mApr` in its body need the imports of
+# the lib, not of the script that instantiates it
+import m335_generic
+let w = wrap(42)
+echo w.item
+echo w.month
+let s = wrap("x")
+echo s.item

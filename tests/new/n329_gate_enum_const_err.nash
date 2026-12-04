@@ -1,0 +1,4 @@
+# expect-error: Undeclared identifier 'mJan' (constant of module 'times': add 'import times')
+# nash-flags: --strict-std
+# an enum constant of module times needs the import
+echo mJan
