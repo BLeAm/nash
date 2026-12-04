@@ -7,6 +7,8 @@
 #--config:config.json
 #"""
 type
+  RunMode = enum
+    rCheck, rSizeLimit, rSplitPart, rDefault
   Config = object
     prelude: string
     `include`: seq[string]
@@ -68,7 +70,7 @@ proc writeHeader(rfile:string, config:Config) =
       except:
         res = ""
       res
-  appendFile(rfile, &"#branch: {branch}\n#hash:{ghash}\n")
+  appendFile(rfile, &"#branch: {branch}\n#hash:i {ghash}\n")
 
 proc writeMainList(list: seq[FileModel]) =
   for i, fm in list:
@@ -85,42 +87,45 @@ proc writeMainList(list: seq[FileModel]) =
     appendFile(rfile, fm.content)
     echo "Wrote: " & rfile
 
-if "check" in argv.flags:
-  echo " - " & files.join("\n - ")
-  echo &"\n Including {files.len} file(s) and will write to: {rfile}"
-  quit(0)
 let
   total_size = files.map((f) => fileSize(f)).foldl(0, (f,s) => f+s)
   size_limit = (try: argv.opts['size-limit'].int except: 0) * 1024
   split_part = try: argv.opts['split-part'].int except: 0
 
-if size_limit > 0:
-  var
-    mainList: seq[FileModel] = []
-    curr: FileModel
-  for f in files:
-    let chunk = &"\n#========== begin - {f} ============\n{readFile(f)}\n#========== end - {f} ============\n"
-    if curr.content.len > 0 and curr.content.len + chunk.len > size_limit:
-      mainList.add(curr)
-      curr = FileModel()
+let mode = if 'check' in argv.flags:
+  rCheck
+elif size_limit > 0: rSizeLimit
+elif split_part > 0: rSplitPart
+else: rDefault
 
-    curr.content &= chunk
-    curr.files.add(f)
+case mode
+  of rCheck:
+    echo " - " & files.join("\n - ")
+    echo &"\n Including {files.len} file(s) and will write to: {rfile}"
+  of rSizeLimit:
+    var
+      mainList: seq[FileModel] = []
+      curr: FileModel
+    for f in files:
+      let chunk = &"\n#========== begin - {f} ============\n{readFile(f)}\n#========== end - {f} ============\n"
+      if curr.content.len > 0 and curr.content.len + chunk.len > size_limit:
+        mainList.add(curr)
+        curr = FileModel()
 
-  if curr.content.len  > 0: mainList.add(curr)
-  mainList.writeMainList
-  quit(0)
-elif split_part > 0:
-  discard
+      curr.content &= chunk
+      curr.files.add(f)
 
+    if curr.content.len  > 0: mainList.add(curr)
+    mainList.writeMainList
+  of rSplitPart: discard
+  else:
+    writeHeader(rfile, config)
+    appendFile(rfile,&"\n#files: {files.join(', ')}\n")
+    for f in files:
+      let
+        header = &"\n#========== begin - {f} ============\n"
+        footer = &"\n#========== end - {f} ============\n"
+        data = readFile(f)
+      appendFile(rfile,&"{header}{data}{footer}")
 
-writeHeader(rfile, config)
-appendFile(rfile,&"\n#files: {files.join(', ')}\n")
-for f in files:
-  let
-    header = &"\n#========== begin - {f} ============\n"
-    footer = &"\n#========== end - {f} ============\n"
-    data = readFile(f)
-  appendFile(rfile,&"{header}{data}{footer}")
-
-echo &"Wrote: {rfile}"
+    echo &"Wrote: {rfile}"
