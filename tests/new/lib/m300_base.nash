@@ -1,0 +1,11 @@
+# Level 1 of the n300 chain. No `*` anywhere: legacy module, everything is exported.
+type Celsius = object
+  deg: int
+
+converter intToCelsius(x: int): Celsius = Celsius(deg: x)
+
+proc tempText(c: Celsius): string = $(c.deg) & "C"
+
+proc headOf[T](xs: seq[T]): T = xs[0]
+
+proc pairUp[T](a: T, b: T): seq[T] = @[a, b]

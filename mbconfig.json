@@ -38,7 +38,10 @@
   "./out.txt",
   "./out_20_23.txt",
   "./ARCHITECTURE.md",
-  "./tmp.nims"
+  "./tmp.nims",
+  "./tools.txt",
+  "./blibs/fobin.nim",
+  "./ARCHITECTURE.md.txt"
   ],
 "output": "result.txt"
 }

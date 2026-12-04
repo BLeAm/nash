@@ -1,0 +1,23 @@
+# Level 2 of the n300 chain: its own type built from a level-1 type, generic call on its own type.
+import m300_base
+
+type Reading = object
+  label: string
+  temp: Celsius
+
+proc makeReading(label: string, t: Celsius): Reading =
+  Reading(label: label, temp: t)
+
+proc describe(r: Reading): string =
+  r.label & "=" & tempText(r.temp)
+
+proc firstLabel(rs: seq[Reading]): string =
+  headOf(rs).label
+
+proc hottest(rs: seq[Reading]): Reading =
+  result = rs[0]
+  for r in rs:
+    if r.temp.deg > result.temp.deg:
+      result = r
+
+export m300_base

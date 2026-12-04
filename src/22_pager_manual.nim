@@ -99,7 +99,7 @@ const ManualSource = """
                  and ends the line.
   Reserved words:
 @@KEYWORDS@@
-  Contextual words: as (in `except T as e`), ref.
+  Contextual words: as (in `except T as e` and `import M as A`), ref.
 
 ### Literals
 ```
@@ -334,13 +334,48 @@ type MyErr = object of CatchableError         # own exception type
   before it runs; `nash --check` reports them without running anything.
 
 ## 9. MODULES
-  import helpers      import lib/util      import "dir/file.nash"
-  import a, b
-  The file is looked up as name.nash then name.nsh, first next to the
-  importing file, then in the current directory. Import is allowed only at
-  top level, a module is loaded once, a circular import is an error. All
-  names of a module are merged into one scope (no namespaces yet): a later
-  definition silently wins.
+  A module is a .nash (or .nsh) file checked in its own scope. `m.name` is
+  resolved before the program runs, so modules cost nothing at run time.
+```
+import helpers                  # helpers.f(1) and f(1)
+import lib/util, "dir/x.nash"   # a path; the modules are named util, x
+import lib/math as m            # m.sin(x)
+import util except tmp, Tmp     # every exported name but these
+from lib/math import sin, cos   # sin, cos unqualified; math.cos(x) too
+from lib/math as m import nil   # qualified only: m.sin(x)
+include "snippets/head.nash"    # the file's text, in THIS scope
+export util                     # re-export (also: export util except a)
+```
+  Qualified      m.x (read, assign, m.x += 1), m.f(a), m.f[int](a), m.T,
+                 m.Box[int], m.Obj(x: 1), m.Color.red, `except m.Err`,
+                 `x of m.T`. A local variable named like a module hides
+                 the module name in that scope.
+  Visibility     a module that marks one declaration with `*` (proc,
+                 iterator, func, converter, var, let, const, type, field:
+                 `id*: int`) exports ONLY the marked ones; a module
+                 without any `*` exports everything. A private object
+                 field cannot be read or built outside its module. The
+                 main script is never strict.
+  Names          a name declared in the current file hides an imported
+                 one. Procs of one name from several modules form one
+                 overload set (the same signature twice is an `ambiguous
+                 call`). A variable or type that two imports provide is an
+                 `Ambiguous identifier` / `Ambiguous type` error: write
+                 m.x, or use except / from import.
+  Search         `import foo/bar` tries foo/bar.nash, foo/bar.nsh, then
+                 foo/bar/bar.nash in: the importing file's directory, its
+                 lib/, the current directory, the NASH_PATH directories,
+                 std/ and lib/ next to the nash binary. "./x" and "../x"
+                 are relative to the importing file only, an absolute path
+                 is used as is. `Module not found` lists the directories.
+  Rules          import, include and export are top-level only. A module
+                 runs once however often it is imported; a circular import
+                 or include is an error. `include` shares the private names
+                 of the including file and runs again at every execution.
+                 `export M` needs M imported first and forwards ALL of its
+                 exports.
+  REPL           alias.<Tab>, import <Tab>, ?alias, ?alias.name, :modules
+                 and :complete: see section 12.
 
 ## 10. BUILTIN REFERENCE (generated from BuiltinDocs)
   `?name` or `:help name` shows one entry. A user proc with the same name
@@ -399,6 +434,10 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   keywords, builtins, types, your variables, procs and types
   obj.<Tab>         fields, enum members, methods of the value's type, and
                     user procs whose first parameter has that type
+  alias.<Tab>       the exported names of an imported module (a local
+                    variable of that name wins)
+  import <Tab>      module files (without extension) and directories of the
+                    search path (section 9); also include, from, export
   :<Tab> %<Tab>     REPL commands            :load :cd :ls :edit :save   paths
   inside "..."      file names
   !<Tab>            shell escape: command names (first word, after | ; & (
@@ -412,6 +451,8 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   _N                the value of Out[N], e.g. `_3 + 10`
   name?  ?name      type, signature, value or documentation of a symbol,
                     builtin, type or expression (`xs?` lists its methods)
+  ?alias            an imported module: file, import filters, its exports
+  ?alias.name       one member: signature, value, type or documentation
 ### Commands (':' or '%' prefix, e.g. :whos or %whos)
   :help [topic]     quick help, or the same as `?topic`
   :full_help        this manual
@@ -419,6 +460,9 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   :vars             variables as `var name: type = value`
   :procs            user procs and their types
   :types            user types (enums, objects, aliases)
+  :modules          loaded modules: alias, number of exports and notes
+                    (strict (*), qualified only, from:, except:,
+                    re-exports, indirect)
   :type <expr>      static type of an expression without running it
   :time <stmt>      wall-clock time of a statement or expression
   :timeit <expr>    benchmark with automatic loop scaling
@@ -430,13 +474,28 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   :clear  :cls      clear the screen
   :reset            forget all variables, procs and types
   :ast <code>       statement kinds of the parsed code
+  :complete <line>  print the Tab completions of a line (no terminal
+                    needed; put the line in double quotes to keep spaces)
   :q  :quit  :exit  leave (also Ctrl+D)
-  A failed input is rolled back: the session keeps its previous state.
+  A failed input (also a failed import or :load) is rolled back: the
+  session keeps its previous state.
 
 ## 13. KNOWN LIMITS
   No closure iterators, no sized integers (uint8, int32...), no generic type
-  aliases, no module namespaces (imports merge names), no upcasting of ref
+  aliases, no upcasting of ref
   objects, no `$("cmd")` shell call (use sh("cmd") or $"cmd").
+  Modules: names, procs and variables are per module, but TYPES and
+  converters are not: all modules share one type registry, so two modules
+  must not declare a type of the same name, an unqualified type ignores
+  `from M import` / `except`, and a converter works everywhere once its
+  module is loaded. `export` forwards whole modules only (there is no
+  `export m.sin`), and `from M import a` followed by `export M` still
+  forwards all of M. `object of m.Parent` is not parsed. With `import a as
+  m` and `import b as m` the last module wins for qualified variables. A
+  generic proc of two modules with the same instance signature resolves to
+  the first. `./` and `../` need `/`; symbolic links are not resolved. In
+  the REPL, `from M import <Tab>` does not complete the names of M, and a
+  module that fails at RUN time stays loaded (importing it again is a no-op).
   Sets: `{}` is an empty Table; keys/hasKey/values still typecheck on a set;
   `pop` removes the newest element; `-+-` has no operator form
   (use symmetricDifference). Default values of skipped named arguments are

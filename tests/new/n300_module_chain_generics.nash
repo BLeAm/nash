@@ -1,0 +1,14 @@
+# Three levels (main -> m300_mid -> m300_base) without `*`: a converter, generic procs and an
+# object type travel through `export`; the int literals are converted to Celsius by the converter.
+import m300_mid
+
+let r1 = makeReading("room", 21)
+let rs = @[r1, makeReading("out", 5), makeReading("oven", 180)]
+echo describe(r1)
+echo firstLabel(rs)
+echo describe(hottest(rs))
+echo tempText(30)
+echo m300_mid.tempText(40)
+echo headOf(@[7, 8, 9])
+echo pairUp("a", "b").join("+")
+echo headOf(rs).label

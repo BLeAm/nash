@@ -1,14 +1,14 @@
 #!/usr/bin/env nash
-"""
--o: ชื่อ file output
---check: แค่เช็ค ไม่ write จริง
---size-limit: กำหนดขนาดไฟล์ output ไม่เกินเท่าไหร่ (KB)
---split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
-"""
+#"""
+#-o: ชื่อ file output
+#--check: แค่เช็ค ไม่ write จริง
+#--size-limit: กำหนดขนาดไฟล์ output ไม่เกินเท่าไหร่ (KB)
+#--split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
+#"""
 type
   Config = object
     prelude: string
-    include: seq[string]
+    `include`: seq[string]
     exclude: seq[string]
     output: string
 
@@ -35,8 +35,8 @@ var
     if argv.rest.len > 0:
       argv.rest
     else:
-      if config.include.len > 0:
-        config.include
+      if config.`include`.len > 0:
+        config.`include`
       else:
         var res = walkDirRec(".").filter((e:string) => not(
           e in config.exclude 

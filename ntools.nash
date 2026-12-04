@@ -9,6 +9,9 @@ proc checkSync() =
   !python3 {nashPath}/tools/check_sync.py
 
 proc applyPatch(patch: string, skipBuild:bool=false) =
+  """
+  เครื่องมือช่วย patch
+  """
   var p = if patch.endsWith(".py"): patch else: patch & ".py"
   var res = !?python3 {nashPath}/tools/{p} --dry-run
   if res.code != 0:

@@ -1,0 +1,18 @@
+# Closures and iterators across a 3-level chain of strict modules (main -> m301_mid -> m301_gen).
+import m301_mid
+
+let add10 = makeAdder(10)
+let times2 = (x: int) => x * 2
+let f = compose(add10, times2)
+let g = compose(times2, add10)
+echo f(5)
+echo g(5)
+var total = 0
+for v in evensTo(12):
+  total += v
+echo total
+for v in countTo(3):
+  echo v
+for v in m301_mid.evensTo(4):
+  echo v
+echo bigStep(2)

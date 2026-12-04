@@ -10,6 +10,9 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
                         (the Nim compiler also rejects it, but this names the culprit)
   5. HTML wiring      : every BuiltinDocs row of category "HTML" is in NashBuiltinFuncs (src/16), and every row whose first
                         parameter is an HtmlNode is in HtmlMethods (src/19), whose first parameter is a seq[HtmlNode] in HtmlSeqMethods
+  6. manual           : ManualSource (src/22_pager_manual.nim) keeps lines <= 78 columns (the pager counts lines),
+                        numbered headings `## 1.` .. `## N.` in order, exactly one @@KEYWORDS@@ and one @@BUILTINS@@
+                        line, balanced ``` code fences
 Exit code 0 = everything in sync.
 """
 import re
@@ -29,6 +32,42 @@ def labels(text, indent=None):
     out = []
     for m in re.finditer(pat, text, re.M):
         out += re.findall(r'"([^"]+)"', m.group(1))
+    return out
+
+
+def manual_problems(text, path="src/22_pager_manual.nim"):
+    """Structural checks of ManualSource (check 6). Returns a list of problem strings."""
+    m = re.search(r'const ManualSource = """\n(.*?)\n"""', text, re.S)
+    if not m:
+        return ["ManualSource not found in %s" % path]
+    first = text[:m.start(1)].count("\n") + 1
+    out, nums, fence = [], [], False
+    counts = {"@@KEYWORDS@@": 0, "@@BUILTINS@@": 0}
+    for i, raw in enumerate(m.group(1).split("\n")):
+        no = first + i
+        line = raw.replace("TRIPLEQ", '"' * 3)     # the renderer expands TRIPLEQ before printing
+        if len(line) > 78:
+            out.append("%s:%d: manual line is %d columns (limit 78): %s" % (path, no, len(line), line.strip()[:50]))
+        if line.startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if line in counts:
+            counts[line] += 1
+        if line.startswith("## "):
+            h = re.match(r"## (\d+)\. \S", line)
+            if not h:
+                out.append("%s:%d: manual heading is not of the form `## N. TITLE`: %s" % (path, no, line))
+            else:
+                nums.append(int(h.group(1)))
+    if fence:
+        out.append("%s: a ``` code fence in the manual is never closed" % path)
+    if nums != list(range(1, len(nums) + 1)):
+        out.append("%s: manual headings are not numbered 1..N in order: %s" % (path, nums))
+    for k, c in counts.items():
+        if c != 1:
+            out.append("%s: %s must appear on a line of its own exactly once (found %d)" % (path, k, c))
     return out
 
 
@@ -102,6 +141,8 @@ def main():
             problems.append("'%s' takes an HtmlNode but is missing from HtmlMethods (19)" % n)
         if first == "seq[HtmlNode]" and html_seq_methods is not None and n not in html_seq_methods:
             problems.append("'%s' takes a seq[HtmlNode] but is missing from HtmlSeqMethods (19)" % n)
+
+    problems += manual_problems(read("src/22_pager_manual.nim"))
 
     if problems:
         print("OUT OF SYNC:")

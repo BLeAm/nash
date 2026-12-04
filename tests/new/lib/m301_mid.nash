@@ -1,0 +1,13 @@
+# Level 2 of the n301 chain (strict): an iterator that loops over an iterator of level 1, a closure
+# built from two closures, and a re-export of level 1.
+import m301_gen
+
+iterator evensTo*(n: int): int =
+  for x in countTo(n):
+    if x mod 2 == 0:
+      yield x
+
+proc compose*(f: proc(x: int): int, g: proc(x: int): int): proc(x: int): int =
+  result = (x: int) => g(f(x))
+
+export m301_gen

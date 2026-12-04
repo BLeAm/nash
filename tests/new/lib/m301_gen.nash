@@ -1,0 +1,11 @@
+# Level 1 of the n301 chain. One `*` makes the module strict: only starred names are exported.
+iterator countTo*(n: int): int =
+  for i in 1..n:
+    yield i
+
+proc makeAdder*(k: int): proc(x: int): int =
+  result = (x: int) => x + k
+
+proc hiddenBase(n: int): int = n * 100
+
+proc bigStep*(n: int): int = hiddenBase(n) + 1

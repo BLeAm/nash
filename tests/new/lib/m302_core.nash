@@ -1,0 +1,15 @@
+# Level 1 of the n302 chain (strict): an exception hierarchy and procs that raise it.
+type AppError* = object of CatchableError
+type NotFoundError* = object of AppError
+
+proc scaled(n: int): int = n * 2
+
+proc lookupAge*(tbl: Table[string, int], key: string): int =
+  if key notin tbl:
+    raise newException(NotFoundError, "missing " & key)
+  tbl[key]
+
+proc checkedDouble*(n: int): int =
+  if n < 0:
+    raise newException(AppError, "negative")
+  scaled(n)
