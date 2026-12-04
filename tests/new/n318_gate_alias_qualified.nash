@@ -1,0 +1,5 @@
+# nash-flags: --strict-std
+import html as h
+let doc = h.parseHtml('<b>x</b>')
+echo h.tag(h.selectFirst(doc, "b"))
+echo h.select(doc, "b").len

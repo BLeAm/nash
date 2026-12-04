@@ -82,3 +82,24 @@ proc nativeModuleOwns(mods: seq[ModuleInfo], name: string): bool =
     if m.isNative and nativeModuleOf(name) == m.nativeName:
       return true
   false
+
+# INVARIANT(20.2 item 4): the ONE visibility gate of the native stdlib builtins. A name that no native module owns (a core
+# builtin, an operator-lowering name such as `timeAdd`) is always visible, and so is everything while strictStd is off. Only
+# the bindings of the module being checked count (each file has its own imports). A binding counts when `importAllows` passes
+# AND the module is bound under its own name (plain `import html`, `from html import ...`) or by an explicit `from` list:
+# `import html as h` offers `h.x` but not `x`. Qualified calls never ask this gate (Expr.callStd / Expr.fjStd / viaModule).
+proc nativeVisible(tc: TypeChecker, name: string): bool =
+  if not tc.strictStd: return true
+  let owner = nativeModuleOf(name)
+  if owner.len == 0 or tc.curModule.isNil: return true
+  for b in tc.curModule.activeImports:
+    if not b.modInfo.isNative or b.modInfo.nativeName != owner: continue
+    if not b.importAllows(name): continue
+    if b.isFrom or b.modInfo in tc.curModule.moduleAliases.getOrDefault(owner): return true
+  false
+
+# Suffix of the errors for a native builtin used without its import ("" when the name is visible or not native).
+proc nativeHint(tc: TypeChecker, name: string): string =
+  if tc.nativeVisible(name): return ""
+  let owner = nativeModuleOf(name)
+  " (builtin of module '" & owner & "': add 'import " & owner & "')"

@@ -19,7 +19,7 @@ proc htmlRecvMutable(tc: TypeChecker, e: Expr): bool =
     else: htmlRecvMutable(tc, e.dotTarget)
   else: false
 
-proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int): (bool, NType) =
+proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int, viaModule = false): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
       cfail("TypeError", "'" & name & "' expects " & $lo & (if lo != hi: ".." & $hi else: "") &
@@ -33,6 +33,10 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int)
     let topRes = tmOpResult(name, ta, tb)
     if topRes.isNil: cfail("TypeError", "no '" & name & "' for these operand types", line, tc.curFile)
     return (true, topRes)
+
+  # INVARIANT(20.2 item 4): the import gate of the native stdlib builtins; `viaModule` = the call was written qualified
+  # (`html.f(x)`, `times.now`), which is valid whatever the import filters say. A hidden name is simply "not a builtin" here.
+  if not viaModule and not tc.nativeVisible(name): return (false, nil)
 
   case name
   # Input & Terminal

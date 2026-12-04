@@ -10,6 +10,9 @@ Layout (everything under tests/):
                           meaning "must fail (non-zero exit) and mention <text>".
   tests/**/lib/           helper modules for import tests (never run directly)
 
+A test may carry a header line  # nash-flags: --strict-std  among its first 5 lines (after an optional
+# expect-error: line); those flags are inserted right after the binary: `nash --strict-std file.nash`.
+
 Usage:
   python3 run_tests.py --record              # snapshot current behaviour -> <name>.golden
   python3 run_tests.py                       # run everything
@@ -30,8 +33,10 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-def run_one(cmd_tpl, nash, path, timeout):
-    cmd = shlex.split(cmd_tpl.format(nash=nash, file=os.path.basename(path)))
+def run_one(cmd_tpl, nash, path, timeout, flags=""):
+    if "{flags}" not in cmd_tpl:
+        cmd_tpl = cmd_tpl.replace("{nash}", "{nash} {flags}", 1)
+    cmd = shlex.split(cmd_tpl.format(nash=nash, file=os.path.basename(path), flags=flags))
     try:
         p = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(path)),
                            capture_output=True, text=True, timeout=timeout)
@@ -54,6 +59,16 @@ def first_line_expect(path):
     with open(path, encoding="utf-8") as f:
         m = re.match(r"#\s*expect-error:\s*(.+)", f.readline())
     return m.group(1).strip() if m else None
+
+
+def file_flags(path):
+    """Flags of a `# nash-flags: ...` header among the first 5 lines ("" when there is none)."""
+    with open(path, encoding="utf-8") as f:
+        for _ in range(5):
+            m = re.match(r"#\s*nash-flags:\s*(.+)", f.readline())
+            if m:
+                return m.group(1).strip()
+    return ""
 
 
 def norm(s):
@@ -85,7 +100,7 @@ def main():
         base = f[:-len(".nash")]
         expected, golden = base + ".expected", base + ".golden"
         err_text = first_line_expect(f)
-        out, err, code = run_one(a.cmd, a.nash, f, a.timeout)
+        out, err, code = run_one(a.cmd, a.nash, f, a.timeout, file_flags(f))
 
         if a.record:
             if err_text is None and not os.path.exists(expected):

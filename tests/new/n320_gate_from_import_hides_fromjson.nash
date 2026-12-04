@@ -1,0 +1,7 @@
+# expect-error: Unknown proc 'fromJson'
+# nash-flags: --strict-std
+from json import toJson
+type Item = object
+  id: int
+echo toJson(5)
+let item = fromJson('{"id": 1}', Item)

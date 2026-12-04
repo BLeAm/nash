@@ -38,6 +38,7 @@ type
     activeImports: seq[ImportBinding] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
     moduleAliases: Table[string, seq[ModuleInfo]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
     curReexports: seq[ReExport] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
+    strictStd: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
 
 proc snapshot(tc: TypeChecker): TcSnapshot =
   TcSnapshot(
@@ -75,11 +76,13 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curModule: tc.curModule, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     activeImports: tc.curModule.activeImports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
     moduleAliases: tc.curModule.moduleAliases, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
-    curReexports: tc.curModule.reexports # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    curReexports: tc.curModule.reexports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    strictStd: tc.strictStd # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
   )
 
 proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.scope = s.scope
+  tc.strictStd = s.strictStd # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   # INVARIANT: globalScope / curModule are restored BEFORE globalScope's tables below
   tc.globalScope = s.globalScope # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.modules = s.modules # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state

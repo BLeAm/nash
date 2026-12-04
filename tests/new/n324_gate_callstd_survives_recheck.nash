@@ -1,0 +1,9 @@
+# nash-flags: --strict-std
+import html as h
+proc show(s: string) =
+  echo "s:" & s
+proc show(n: int) =
+  echo "n:" & $n
+let doc = h.parseHtml('<p>a</p><p>b</p>')
+show(h.select(doc, "p").len)
+show(h.tag(h.selectFirst(doc, "p")))

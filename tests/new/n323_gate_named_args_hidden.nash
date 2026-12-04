@@ -1,0 +1,5 @@
+# expect-error: add 'import html'
+# nash-flags: --strict-std
+import "./lib/m322_makenode"
+let n = makeNode()
+echo prettyHtml(n, indent = 4)

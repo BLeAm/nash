@@ -1,0 +1,10 @@
+# nash-flags: --strict-std
+from json import toJson
+from times import nil
+type Item = object
+  id: int
+echo toJson(5)
+let item = json.fromJson('{"id": 3}', Item)
+echo item.id
+let t = times.now
+echo times.toUnix(t) > 0

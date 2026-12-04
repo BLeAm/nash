@@ -82,6 +82,7 @@ type
     loadingStack: seq[string]
     modules: Table[string, ModuleInfo]   # every compiled module by absPath (19.2)
     curModule: ModuleInfo                # INVARIANT: never nil; curModule.scope == globalScope
+    strictStd: bool                      # section 20: builtins of times/json/html need an import (CONTRACT(TcSnapshot): mirrored in 21)
 
 proc newScope(parent: TypeScope = nil): TypeScope =
   TypeScope(syms: initTable[string, SymInfo](), overloads: initTable[string, seq[SymInfo]](), parent: parent)
@@ -164,6 +165,10 @@ proc registerMainModule(tc: TypeChecker, absPath: string) =
   tc.curModule.shortName = splitFile(absPath).name
   tc.modules[absPath] = tc.curModule
 
+# NOTE(design): temporary transition switch of section 20 (rounds 2-4). main() (25) sets it from `--strict-std` before any
+# TypeChecker exists (runScript / checkScript in 16 build their own checker); round 5 removes it and makes the gate permanent.
+var gStrictStd = false
+
 proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   let g = newScope()
   result = TypeChecker(
@@ -176,7 +181,8 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     dirStack: @[baseDir],
     loadedModules: initTable[string, bool](),
     genericTypes: initTable[string, Stmt](),
-    genericProcs: initTable[string, seq[Stmt]]()
+    genericProcs: initTable[string, seq[Stmt]](),
+    strictStd: gStrictStd
   )
   result.curModule = newModuleInfo("", g)   # g is seeded with the date/time enum constants below
   result.types["int"] = tInt
