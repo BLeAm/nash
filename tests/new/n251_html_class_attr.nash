@@ -1,3 +1,4 @@
+import html
 # the non-allocating class and attribute tests behave as before
 let d = parseHtml('<div id=a class=" x  y z " DATA-X=Q><p class=xy>1</p><p class=y>2</p></div>')
 echo d.select(".y").len

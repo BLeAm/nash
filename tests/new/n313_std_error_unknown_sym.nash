@@ -1,0 +1,2 @@
+# expect-error: Module 'html' has no exported symbol 'nope'
+from html import parseHtml, nope

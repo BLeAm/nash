@@ -1,0 +1,4 @@
+:complete "from times import initDa"
+:complete "from times import now, DateT"
+:complete "from json import parseJ"
+:complete "from html as h import selectF"

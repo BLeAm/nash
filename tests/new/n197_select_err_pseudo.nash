@@ -1,3 +1,4 @@
 # expect-error: unsupported pseudo-class ':hover'
+import html
 let doc = parseHtml("<p>x</p>")
 echo len(doc.select("a:hover"))

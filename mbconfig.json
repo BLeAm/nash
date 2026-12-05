@@ -41,7 +41,11 @@
   "./tmp.nims",
   "./tools.txt",
   "./blibs/fobin.nim",
-  "./ARCHITECTURE.md.txt"
+  "./ARCHITECTURE.md.txt",
+  "./code_1of2.txt",
+  "./code_2of2.txt",
+  "./tools-merge.json",
+  "./pack.nash"
   ],
 "output": "result.txt"
 }

@@ -1,3 +1,4 @@
+import html
 # form pseudo-classes read the static attributes
 let f = parseHtml('<h1>t</h1><h6>s</h6><h7>no</h7><form><input type="text" name="a"><input type="checkbox" checked><input type="radio" name="r"><input type="CHECKBOX" checked><select><option selected>o1</option><option>o2</option></select><textarea disabled>t</textarea><button disabled>b</button><p disabled>x</p></form>')
 proc tagList(xs: seq[HtmlNode]): string =

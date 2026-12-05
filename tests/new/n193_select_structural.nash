@@ -1,3 +1,4 @@
+import html
 # html-2-select: structural pseudo-classes
 proc show(ns: seq[HtmlNode]): string =
   var parts: seq[string] = @[]

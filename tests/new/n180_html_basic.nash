@@ -1,3 +1,4 @@
+import html
 let doc = parseHtml('<div id="a" class="x y">Hello <b>World</b>!</div><p>one<p>two')
 echo doc.children.len
 let d = doc.children[0]

@@ -1,0 +1,3 @@
+import html
+proc makeNode*(): HtmlNode =
+  parseHtml("<p>q</p>")

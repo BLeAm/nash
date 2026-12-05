@@ -1,0 +1,8 @@
+# values of native types flow through a module; the script never writes a type name, so it needs no import
+import m333_mk
+let m = firstMonth()
+echo m
+let doc = makeDoc()
+echo paraText(doc)
+let ms = @[firstMonth(), firstMonth()]
+echo ms.len

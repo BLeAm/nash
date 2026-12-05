@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'mJan' (constant of module 'times': add 'import times')
+# an enum constant of module times needs the import
+echo mJan

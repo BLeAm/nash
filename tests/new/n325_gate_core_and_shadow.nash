@@ -1,0 +1,10 @@
+import times
+proc parseHtml(s: string): string =
+  "mine:" & s
+echo parseHtml("x")
+let a = initDateTime(1, mJan, 2024)
+let b = a + initDuration(days = 2)
+echo format(b, "yyyy-MM-dd")
+echo toUpper("ab")
+echo runeLen("héllo")
+echo getCurrentDir().len > 0

@@ -1,0 +1,4 @@
+# expect-error: Unknown type 'DateTime' (type of module 'times': add 'import times')
+# a native type name needs the import of its module (here in a proc signature)
+proc show(d: DateTime) =
+  echo "never"

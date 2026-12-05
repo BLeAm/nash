@@ -1,0 +1,8 @@
+import std/json
+import std/times as st
+import "./lib/json" as localJson
+
+echo json.toJson([10, 20])
+echo st.isLeapYear(2024)
+echo localJson.customLocalJson()
+echo localJson.toJson(99)

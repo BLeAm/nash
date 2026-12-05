@@ -1,0 +1,10 @@
+import html, json, times
+let doc = parseHtml('<p class="a">hi</p>')
+echo select(doc, "p").len
+echo selectFirst(doc, "p").tag
+echo selectFirst(doc, "p").text
+echo toJson(42)
+echo getInt(parseJson("7"))
+echo isLeapYear(2024)
+echo getDaysInYear(2023)
+echo inMinutes(initDuration(hours = 2))

@@ -1,2 +1,3 @@
 # expect-error: 'parseHtml' requires a string
+import html
 let d = parseHtml(5)

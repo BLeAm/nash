@@ -1,0 +1,10 @@
+# qualified and bare native names work side by side after the imports
+import times
+import html
+var m: times.Month = times.mMar
+echo m
+echo times.Month.mJul
+var d: DateTime = now()
+let doc: HtmlNode = parseHtml("<b>y</b>")
+echo text(selectFirst(doc, "b"))
+echo mSep

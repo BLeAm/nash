@@ -899,6 +899,7 @@ proc exprToType(tc: TypeChecker, e: Expr): NType =
       cfail("TypeError", "Generic type '" & e.identName & "' needs type arguments", e.line, tc.curFile)
     if e.identName notin tc.types:
       cfail("TypeError", "Unknown type '" & e.identName & "'", e.line, tc.curFile)
+    tc.requireNativeType(e.identName, e.line)
     return tc.types[e.identName]
   of ekIndex:
     if e.idxTarget.kind == ekIdent:
@@ -1008,10 +1009,12 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
   of ekIdent:
     let (ok, info) = tc.scope.lookupSym(e.identName)
     if not ok:
-      cfail("TypeError", "Undeclared identifier '" & e.identName & "'", e.line, tc.curFile)
+      cfail("TypeError", "Undeclared identifier '" & e.identName & "'" & tc.nativeHint(e.identName), e.line, tc.curFile)
     # mod-6: only the first visit reports a conflict between imports; a node rewritten from `m.x` is already bound
     # (typ set) and a re-check must not raise for it.
-    if e.typ.isNil: tc.checkAmbiguousSym(e.identName, e.line)
+    if e.typ.isNil:
+      tc.checkAmbiguousSym(e.identName, e.line)
+      tc.checkNativeConst(e.identName, info, e.line)     # INVARIANT(20.2 item 6): mJan..dSun need `import times`
     tc.bindIdent(e, info)
   of ekShell:
     if tc.curIsFunc:
@@ -1022,6 +1025,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       of smOutput: tStr
       of smBoth: NType(kind: tkTuple, tupFields: @[("output", tStr), ("code", tInt)])
   of ekFromJson:
+    # INVARIANT(20.2 item 4): `fromJson` is a builtin of module json; the qualified form `json.fromJson(s, T)` sets fjStd
+    if not e.fjStd and not tc.nativeVisible("fromJson"):
+      cfail("TypeError", "Unknown proc 'fromJson'" & tc.nativeHint("fromJson"), e.line, tc.curFile)
     if not sameType(tc.checkExpr(e.fjExpr), tStr):
       cfail("TypeError", "'fromJson' source must be string", e.line, tc.curFile)
     e.fjTargetType = tc.resolveType(e.fjTypeNode)
@@ -1321,10 +1327,20 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
           e[] = callNode[]
           return tc.checkExpr(e)
+        if nativeModuleOwns(mods, fname):
+          let (bOk, bt) = tc.checkBuiltinCall(fname, @[], e.line, true)
+          if bOk:
+            tc.checkFuncBuiltin(fname, e.line)
+            let callNode = Expr(line: e.line, kind: ekCall,
+                                callTarget: Expr(line: e.line, kind: ekIdent, identName: fname),
+                                callArgs: @[], callNamed: @[], callStd: true, typ: bt)
+            e[] = callNode[]
+            return e.typ
         cfail("TypeError", "Undeclared identifier '" & fname & "' in module '" & mname & "'", e.line, tc.curFile)
     if e.dotTarget.kind == ekIdent and e.dotTarget.identName in tc.types:
       let et = tc.types[e.dotTarget.identName]
       if et.kind == tkEnum:
+        tc.requireNativeType(e.dotTarget.identName, e.line)
         if e.dotField notin et.enumMembers:
           cfail("TypeError", "'" & e.dotField & "' is not a member of enum '" & et.enumName & "'", e.line, tc.curFile)
         e.typ = et; return e.typ
@@ -1372,7 +1388,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         if f.name == e.dotField: e.typ = f.typ; return e.typ
       cfail("TypeError", "Object '" & tt.objName & "' has no field '" & e.dotField & "'", e.line, tc.curFile)
     else:
-      cfail("TypeError", "Cannot access field '" & e.dotField & "' on type '" & $tt & "'", e.line, tc.curFile)
+      cfail("TypeError", "Cannot access field '" & e.dotField & "' on type '" & $tt & "'" & tc.nativeHint(e.dotField), e.line, tc.curFile)
   of ekNil:
     e.typ = tNil
   of ekBlock:
@@ -1516,9 +1532,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         let (okT, qt) = lookupModuleType(cmods, e.callTarget.dotField)
         if okT and qt.kind == tkObject:
           e.callTarget = Expr(line: e.line, kind: ekIdent, identName: qt.objName)
+          e.callStd = true      # INVARIANT(20.2 item 6): the rewritten node must not ask the native type gate when re-checked (6.2)
     if e.callTarget.kind == ekIdent and e.callTarget.identName in tc.types:
       let ot = tc.types[e.callTarget.identName]
       if ot.kind == tkObject:
+        if not e.callStd: tc.requireNativeType(e.callTarget.identName, e.line)
         if e.callArgs.len > 0:
           cfail("TypeError", "Object '" & ot.objName & "' construction requires named fields (field: val)", e.line, tc.curFile)
         var hasStaticDisc = false
@@ -1554,6 +1572,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         let mods = tc.lookupModuleAlias(recv.identName)
         if mods.len > 0:
           let modAlias = recv.identName
+          if mname == "fromJson" and e.callArgs.len == 1 and e.callArgs[0].kind == ekFromJson and nativeModuleOwns(mods, mname):
+            e.callArgs[0].fjStd = true     # INVARIANT: the qualified form never asks the import gate, re-checks included
           let (userOk, userT) = tc.userProcAccepts(mname, e.callArgs, e.line, e.callNamed, mods)
           if userOk:
             if hasNamed:
@@ -1600,6 +1620,25 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           if okSym:
             cfail("TypeError", "Cannot call non-proc value '" & modAlias & "." & mname & "' of type '" &
                   $symInfo.typ & "'", e.line, tc.curFile)
+          if nativeModuleOwns(mods, mname):
+            if mname == "fromJson" and e.callArgs.len == 1 and e.callArgs[0].kind == ekFromJson:
+              let fj = e.callArgs[0]
+              e[] = fj[]
+              return tc.checkExpr(e)
+            var bArgs = e.callArgs
+            if hasNamed:
+              if not builtinAcceptsNamed(mname):
+                cfail("TypeError", "'" & mname & "' does not accept named arguments", e.line, tc.curFile)
+              bArgs = tc.arrangeBuiltinNamed(mname, e.callArgs, e.callNamed, e.line, false)
+            let (isB, bt) = tc.checkBuiltinCall(mname, bArgs, e.line, true)
+            if isB:
+              tc.checkFuncBuiltin(mname, e.line)
+              e.callTarget = Expr(line: e.line, kind: ekIdent, identName: mname)
+              e.callArgs = bArgs
+              e.callNamed = @[]
+              e.callStd = true      # INVARIANT: a re-check of this plain call (6.2) must pass the gate too
+              e.typ = bt
+              return e.typ
           cfail("TypeError", "Undeclared proc '" & mname & "' in module '" & modAlias & "'", e.line, tc.curFile)
       let recvT = tc.checkExpr(recv)
       var isFieldProc = false
@@ -1625,7 +1664,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           e.callUser = true
           e.typ = userT
           return e.typ
-        if hasNamed and builtinAcceptsNamed(mname):
+        if hasNamed and builtinAcceptsNamed(mname) and tc.nativeVisible(mname):
           let barr = tc.arrangeBuiltinNamed(mname, ufcsArgs, e.callNamed, e.line,
                                             tc.collectProcCandidates(mname).len > 0)
           if barr.len > 0:
@@ -1634,7 +1673,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             e.callNamed = @[]
         if e.callNamed.len > 0:
           cfail("TypeError", "No proc '" & mname & "' accepts these arguments (named arguments are only " &
-                "supported for user-defined procs; check the parameter names and types)", e.line, tc.curFile)
+                "supported for user-defined procs; check the parameter names and types)" & tc.nativeHint(mname), e.line, tc.curFile)
         let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
         if isB:
           tc.checkFuncBuiltin(mname, e.line)
@@ -1643,10 +1682,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         if ok and sinfo.typ.kind == tkProc:
           tc.checkProcCallSig(sinfo.typ, ufcsArgs, e.line, "'" & mname & "'")
           e.typ = sinfo.typ.procRet; return e.typ
-        cfail("TypeError", "Unknown method or proc '" & mname & "' for type '" & $recvT & "'", e.line, tc.curFile)
+        cfail("TypeError", "Unknown method or proc '" & mname & "' for type '" & $recvT & "'" & tc.nativeHint(mname), e.line, tc.curFile)
 
     if e.callTarget.kind == ekIdent:
       let fnName = e.callTarget.identName
+      let stdOk = e.callStd or tc.nativeVisible(fnName)    # INVARIANT(20.2 item 3): callStd = rewritten qualified call
       let (userOk, userT) = tc.userProcAccepts(fnName, e.callArgs, e.line, e.callNamed)
       if userOk:
         if hasNamed:
@@ -1657,7 +1697,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         e.callUser = true
         e.typ = userT
         return e.typ
-      if hasNamed and builtinAcceptsNamed(fnName):
+      if hasNamed and stdOk and builtinAcceptsNamed(fnName):
         let barr = tc.arrangeBuiltinNamed(fnName, e.callArgs, e.callNamed, e.line,
                                           tc.collectProcCandidates(fnName).len > 0 or fnName in tc.genericProcs)
         if barr.len > 0:
@@ -1670,7 +1710,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           let oargs = tc.arrangeNamedArgs(only[0].typ.procParams, e.callArgs, e.callNamed, e.line, "'" & fnName & "'")
           tc.checkProcCallSig(only[0].typ, oargs, e.line, "'" & fnName & "'")
         cfail("TypeError", "No proc '" & fnName & "' accepts these arguments (named arguments are only " &
-              "supported for user-defined procs; check the parameter names and types)", e.line, tc.curFile)
+              "supported for user-defined procs; check the parameter names and types)" & tc.nativeHint(fnName), e.line, tc.curFile)
       if fnName == "newException":
         ensureExcTypes(tc)
         if e.callArgs.len == 2 and e.callArgs[0].kind == ekDot and e.callArgs[0].dotTarget.kind == ekIdent:
@@ -1689,7 +1729,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if fnName == "getCurrentException" and e.callArgs.len == 0:
         ensureExcTypes(tc)
         e.typ = tc.types["Exception"]; return e.typ
-      let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line)
+      let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line, e.callStd)
       if isB:
         tc.checkFuncBuiltin(fnName, e.line)
         e.typ = bt; return e.typ
@@ -1702,6 +1742,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         for c in overloadSet: sigs.add($c.typ)
         cfail("TypeError", "No overload of '" & fnName & "' accepts these arguments; candidates: " &
               sigs.join(", "), e.line, tc.curFile)
+      # a native builtin that is hidden (no import) and no user symbol of that name: say which import is missing
+      if not stdOk and overloadSet.len == 0 and not tc.scope.lookupSym(fnName)[0]:
+        cfail("TypeError", "Unknown proc '" & fnName & "'" & tc.nativeHint(fnName), e.line, tc.curFile)
 
     let fnT = tc.checkExpr(e.callTarget)
     if fnT.kind != tkProc:

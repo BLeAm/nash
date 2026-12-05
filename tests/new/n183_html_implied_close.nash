@@ -1,3 +1,4 @@
+import html
 let d = parseHtml('<ul><li>a<li>b<ul><li>c</ul><li>d</ul><table><tr><td>1<td>2<tr><td>3</table>')
 let ul = d.children[0]
 echo ul.children.len

@@ -1,3 +1,4 @@
+import html
 # `for n in doc.descendants` works because descendants is a plain seq
 let doc = parseHtml("<div><p>a</p><p>b<i>c</i></p></div>")
 for n in doc.descendants:

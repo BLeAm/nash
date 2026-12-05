@@ -1,0 +1,24 @@
+import times, json, html
+echo "== modules"
+:modules
+echo "== members"
+:complete "times.epochT"
+:complete "times.mJ"
+:complete "times.Mon"
+:complete "times.Month.mA"
+:complete "html.Html"
+:complete "json.Json"
+:complete "json.toJ"
+echo "== import"
+:complete "import ti"
+:complete "import std/js"
+:complete "from ht"
+echo "== inspect"
+?times
+?times.epochTime
+?times.Month
+?times.mJan
+?times.nope
+echo "== plain"
+:complete "parseH"
+echo "== end"

@@ -1,0 +1,3 @@
+# expect-error: Unknown proc 'parseHtml'
+import m339_except
+echo parseHtml("x")

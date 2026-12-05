@@ -1,3 +1,4 @@
 # expect-error: on an immutable HtmlNode
+import html
 let doc = parseHtml('<p>x</p>')
 doc.setText("y")

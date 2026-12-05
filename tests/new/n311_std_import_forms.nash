@@ -1,0 +1,17 @@
+import html as h
+import json except toJsonPretty
+from times as t import initDuration, inSeconds
+from html as hnil import nil
+
+let doc = h.parseHtml("<ul><li>One</li><li>Two</li></ul>")
+let lis = hnil.select(doc, "li")
+echo h.texts(lis).join("/")
+
+let d = initDuration(minutes = 2, seconds = 15)
+echo inSeconds(d)
+echo t.inMinutes(d)
+let dt0 = t.fromUnix(0, t.utc)
+echo t.format(dt0, "yyyy-MM-dd")
+
+let j = json.parseJson('{"k": 42}')
+echo json.getInt(j["k"])

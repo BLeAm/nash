@@ -1,0 +1,4 @@
+# expect-error: add 'import html'
+import "./lib/m322_makenode"
+let n = makeNode()
+echo n.text

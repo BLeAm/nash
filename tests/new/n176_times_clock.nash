@@ -1,3 +1,4 @@
+import times
 let t = now()
 let u = utcNow()
 echo t.year >= 2024, " ", t.zone.name, " ", u.zone.name

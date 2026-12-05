@@ -1,0 +1,17 @@
+echo "== before"
+:complete "Dat"
+:complete "mJ"
+:complete "parseH"
+import times
+echo "== times"
+:complete "Dat"
+:complete "mJ"
+import html as h
+echo "== alias"
+:complete "parseH"
+:complete "h.parseH"
+from json import toJson
+echo "== from"
+:complete "toJ"
+:complete "parseJ"
+echo "== end"

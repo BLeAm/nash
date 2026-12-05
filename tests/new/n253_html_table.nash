@@ -1,3 +1,4 @@
+import html
 # fromHtmlTable
 let doc = parseHtml('<table id=t><thead><tr><th>Name</th><th>Qty</th></tr></thead><tbody><tr><td>Apple</td><td> 3 </td></tr><tr><td>Pear <b>x</b></td><td>12</td></tr></tbody></table>')
 let rows = fromHtmlTable(doc.selectFirst("table"))

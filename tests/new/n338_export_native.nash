@@ -1,0 +1,6 @@
+import m338_chain
+let doc: HtmlNode = parseHtml("<p>hi</p>")
+echo doc.text
+echo m338_chain.parseHtml("<b>q</b>").text
+let m: Month = mMar
+echo m

@@ -1,3 +1,4 @@
+import html
 let d = parseHtml('<p>a &amp; b &lt; c &#65;&#x42; &copy; &unknown;<br>x<img src=a.png alt="q&quot;r"></p><script>if (a<b && c) {}</script>')
 echo d.children[0].text
 echo d.children[0].outerHtml

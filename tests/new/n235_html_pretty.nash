@@ -1,3 +1,4 @@
+import html
 # prettyHtml: one node per line, indented; void, raw text and pre elements are kept as they are
 var doc = parseHtml('<!DOCTYPE html><div class="a"><p>Hello   <b>big</b> world</p><ul><li>one</li><li>  two  </li></ul><br><!-- c --><pre>a  b</pre><span></span></div>')
 echo prettyHtml(doc)

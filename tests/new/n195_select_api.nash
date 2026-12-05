@@ -1,3 +1,4 @@
+import html
 # html-2-select: select on elements, selectFirst, matches, closest, non-element receivers
 proc show(ns: seq[HtmlNode]): string =
   var parts: seq[string] = @[]

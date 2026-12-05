@@ -1,3 +1,4 @@
 # expect-error: on an immutable node list
+import html
 let lis = parseHtml('<p>x</p>').select("p")
 lis.addClass("c")

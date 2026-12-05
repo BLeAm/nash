@@ -1,0 +1,27 @@
+# with the imports every native type name and enum constant can be written unqualified
+import times
+import html
+import json
+
+type Holder = object
+  m: Month
+  w: WeekDay
+
+proc describe(m: Month): string =
+  "month " & $m
+
+proc firstPara(doc: HtmlNode): string =
+  text(selectFirst(doc, "p"))
+
+let h = Holder(m: mMar, w: dSun)
+echo describe(h.m)
+echo h.w
+let doc: HtmlNode = parseHtml("<p>hi</p>")
+echo firstPara(doc)
+let j: JsonNode = parseJson("[1, 2, 3]")
+echo j.len
+let t: DateTime = now()
+let ms: seq[Month] = @[mJan, mFeb]
+echo ms.len
+echo mDec
+echo Month.mApr

@@ -1,0 +1,2 @@
+from m338_chain import parseHtml
+echo m338_chain.text(parseHtml("<i>z</i>"))

@@ -1,0 +1,5 @@
+# expect-error: Unknown type 'Month' (type of module 'times': add 'import times')
+# a module needs its OWN import: the import of the script does not count for it
+import times
+import m334_noimport
+echo "never"

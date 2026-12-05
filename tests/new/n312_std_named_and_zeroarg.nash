@@ -1,0 +1,15 @@
+import times, json, html
+
+var frag = html.parseHtml("<div><a href='https://example.com'>link</a></div>")
+let a = html.selectFirst(frag, "a")
+echo html.attr(a, name = "href", fallback = "none")
+echo html.attr(a, fallback = "missing", name = "title")
+echo html.prettyHtml(frag, indent = 2).splitLines().len
+
+echo json.toJson([1, 2], pretty = false)
+
+let d = times.initDuration(hours = 1, minutes = 30)
+echo times.inMinutes(d)
+
+let dt = times.parse("2025-05-01", pattern = "yyyy-MM-dd", zone = times.utc)
+echo times.format(dt, pattern = "yyyy/MM/dd")

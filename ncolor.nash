@@ -20,7 +20,11 @@ type
     acBrightCyan = 96,
     acBrightWhite = 97
 
-proc acColor(s: string, fgColor: AsciiColor = acDefault, bgColor: AsciiColor = acDefault): string =
+proc acColor(
+  s: string,
+  fgColor: AsciiColor = acDefault,
+  bgColor: AsciiColor = acDefault): string =
+
   var codes: seq[string] = @[]
 
   # จัดการสีตัวอักษร (Foreground)

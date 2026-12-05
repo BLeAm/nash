@@ -1,3 +1,4 @@
+import html
 # filterSel / notSel keep the order of the list
 let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
 let lis = doc.select("li")

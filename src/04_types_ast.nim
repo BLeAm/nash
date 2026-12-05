@@ -173,6 +173,7 @@ type
       callNamed: seq[tuple[name: string, val: Expr]]
       callUser: bool
       callUfcsArgs: seq[Expr]     # runtime cache of @[receiver] & callArgs for `x.f(...)` (filled by the VM on first run)
+      callStd: bool               # section 20: rewritten from a qualified native call (`html.f(x)`, `times.now`); a re-check skips the import gate
     of ekShell:
       shMode: ShellMode
       shParts: seq[Expr]
@@ -190,6 +191,7 @@ type
       fjExpr: Expr
       fjTypeNode: TypeNode
       fjTargetType: NType
+      fjStd: bool                 # section 20: written as `json.fromJson(s, T)`; skips the import gate
     of ekBlock:
       blkLabel: string
       blkBody: seq[Stmt]

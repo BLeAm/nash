@@ -1,3 +1,4 @@
+import html
 # setAttr / removeAttr / addClass / removeClass / toggleClass / setText / setHtml on one node (a `var` receiver is required)
 var doc = parseHtml('<ul id="m"><li class="a b">one</li><li>two</li></ul>')
 var ul = doc.selectFirst("ul")

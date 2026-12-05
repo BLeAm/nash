@@ -13,6 +13,8 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
   6. manual           : ManualSource (src/22_pager_manual.nim) keeps lines <= 78 columns (the pager counts lines),
                         numbered headings `## 1.` .. `## N.` in order, exactly one @@KEYWORDS@@ and one @@BUILTINS@@
                         line, balanced ``` code fences
+  7. stdlib modules   : every BuiltinDocs row of category "HTML", "Date/Time", "JSON" is in the corresponding table in
+                        src/08b_std_modules.nim, and those tables list only documented builtins of that category
 Exit code 0 = everything in sync.
 """
 import re
@@ -143,6 +145,26 @@ def main():
             problems.append("'%s' takes a seq[HtmlNode] but is missing from HtmlSeqMethods (19)" % n)
 
     problems += manual_problems(read("src/22_pager_manual.nim"))
+
+    std_mod = read("src/08b_std_modules.nim")
+    cat_to_const = {
+        "HTML": ("html", "NativeHtmlBuiltins"),
+        "Date/Time": ("times", "NativeTimesBuiltins"),
+        "JSON": ("json", "NativeJsonBuiltins"),
+    }
+    doc_by_cat = {}
+    for n, _, cat in re.findall(r'BuiltinDoc\(name: "([^"]+)", sig: "((?:[^"\\]|\\.)*)", category: "([^"]*)"', docs):
+        doc_by_cat.setdefault(cat, set()).add(n)
+    for cat, (mod_name, const_name) in cat_to_const.items():
+        listed = name_list(std_mod, r"\b" + const_name + r" = \[(.*?)\]")
+        if listed is None:
+            problems.append("%s not found in src/08b_std_modules.nim" % const_name)
+            continue
+        expected = doc_by_cat.get(cat, set())
+        for n in sorted(expected - listed):
+            problems.append("BuiltinDocs '%s' (category %s) is missing from %s (08b)" % (n, cat, const_name))
+        for n in sorted(listed - expected):
+            problems.append("%s (08b) lists '%s' which is not in BuiltinDocs category %s" % (const_name, n, cat))
 
     if problems:
         print("OUT OF SYNC:")
