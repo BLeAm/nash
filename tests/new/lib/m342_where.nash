@@ -1,0 +1,1 @@
+proc libScriptDir(): string = getScriptPath()

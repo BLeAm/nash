@@ -1,3 +1,4 @@
+import times
 import ncolor
 let
   nashPath = "/repos/nsh"

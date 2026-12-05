@@ -349,6 +349,8 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     return (true, tStr)
   of "getCurrentDir":
     reqCount(0, 0); return (true, tStr)
+  of "getScriptPath", "getNashBinPath":
+    reqCount(0, 0); return (true, tStr)
   of "args":
     reqCount(0, 0); return (true, NType(kind: tkSeq, seqElem: tStr))
   of "quit":

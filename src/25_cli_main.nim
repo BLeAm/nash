@@ -14,6 +14,7 @@ proc printUsage() =
 
 proc main() =
   let argv = commandLineParams()
+  nashScriptDir = getCurrentDir()      # replaced below when a script file is run
   if argv.len == 0:
     if stdin.isatty():
       let tc = newTypeChecker()
@@ -54,6 +55,7 @@ proc main() =
       stderr.writeLine("nash: cannot open '" & path & "'")
       quit(2)
     let absPath = absolutePath(path)
+    nashScriptDir = parentDir(normalizedPath(absPath))
     let tc = newTypeChecker(parentDir(absPath))
     tc.loadedModules[absPath] = true
     let vm = newVM(tc, argv[2 .. ^1])
@@ -67,6 +69,7 @@ proc main() =
     if not fileExists(path):
       stderr.writeLine("nash: cannot open '" & path & "'")
       quit(2)
+    nashScriptDir = parentDir(normalizedPath(absolutePath(path)))
     quit(runScript(readFile(path), path, argv[1 .. ^1]))
 
 when isMainModule:
