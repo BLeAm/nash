@@ -53,7 +53,8 @@ var
             or
           e.endsWith(".py")
         )).join(" ")
-        shOut(&"blibs/fobin {res}").split(" ")
+        let scrPath = getScriptPath()
+        shOut(&"{scrPath}/blibs/fobin {res}").split(" ")
 proc writeHeader(rfile:string, config:Config) =
   writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var
@@ -89,7 +90,12 @@ proc writeMainList(list: seq[FileModel]) =
     echo "Wrote: " & rfile
 
 let
-  total_size = files.map((f) => fileSize(f)).foldl(0, (f,s) => f+s)
+  total_size = files.map(proc(f:string): int =
+    try:
+      fileSize(f)
+    except:
+      0
+  ).foldl(0, (f,s) => f+s)
   size_limit = (try: argv.opts['size-limit'].int except: 0) * 1024
   split_part = try: argv.opts['split-part'].int except: 0
 
