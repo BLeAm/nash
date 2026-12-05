@@ -1,5 +1,6 @@
-# no --strict-std: qualified native types resolve too, and the bare names stay usable without an import
+# qualified and bare native names work side by side after the imports
 import times
+import html
 var m: times.Month = times.mMar
 echo m
 echo times.Month.mJul

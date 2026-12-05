@@ -13,11 +13,7 @@ proc printUsage() =
   echo "  nash -v | --version        show the version"
 
 proc main() =
-  var argv = commandLineParams()
-  # TODO(maint): temporary transition switch of section 20 (see gStrictStd in 08); removed by round 5
-  while argv.len > 0 and argv[0] == "--strict-std":
-    gStrictStd = true
-    argv.delete(0)
+  let argv = commandLineParams()
   if argv.len == 0:
     if stdin.isatty():
       let tc = newTypeChecker()

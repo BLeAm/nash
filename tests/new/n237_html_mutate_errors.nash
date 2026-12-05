@@ -1,3 +1,4 @@
+import html
 # every failing mutation raises a catchable ValueError and changes nothing
 var doc = parseHtml('<div><p>x</p></div>')
 var d = doc.selectFirst("div")

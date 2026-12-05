@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 import html as h
 proc show(s: string) =
   echo "s:" & s

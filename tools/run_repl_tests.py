@@ -14,8 +14,6 @@ replaced by <DIR>, blank lines are dropped.
     NOT: text        `text` must not occur anywhere in stdout
 <name>.stderr    (optional) every non-empty line must occur in stderr
 A Nim crash trace in stderr fails the test.
-A `.repl` file may carry the header line `# nash-flags: --strict-std` among its first 5 lines: the flags are put before the
-default arguments (a leading switch of the binary) and the line is removed from the input.
 """
 import argparse
 import glob
@@ -27,7 +25,6 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 PROMPT = re.compile(r"In \[\d+\]: |\s*\.\.\.: ")
 CRASH = ("Traceback (most recent call last)", "SIGSEGV", "SIGABRT")
-FLAGS = re.compile(r"#\s*nash-flags:\s*(.*)$")
 
 
 def clean(text, test_dir):
@@ -60,17 +57,9 @@ def run_one(nash, extra, repl_file, timeout):
     base = os.path.splitext(repl_file)[0]
     with open(repl_file, encoding="utf-8") as f:
         src = f.read()
-    flags = []
-    lines = src.split("\n")
-    for i in range(min(5, len(lines))):
-        m = FLAGS.match(lines[i])
-        if m:
-            flags += m.group(1).split()
-            lines[i] = ""
-    src = "\n".join(lines)
     env = dict(os.environ)
     env.pop("NASH_PATH", None)
-    proc = subprocess.run([nash] + flags + extra, input=src, cwd=test_dir, capture_output=True, text=True,
+    proc = subprocess.run([nash] + extra, input=src, cwd=test_dir, capture_output=True, text=True,
                           timeout=timeout, env=env, errors="replace")
     out = clean(proc.stdout, test_dir)
     err = "\n".join(clean(proc.stderr, test_dir))

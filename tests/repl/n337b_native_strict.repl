@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 echo "== before"
 :complete "Dat"
 :complete "mJ"

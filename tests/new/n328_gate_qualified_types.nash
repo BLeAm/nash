@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 # qualified types and constants work under an alias, where the bare names are hidden
 import times as t
 import html as h

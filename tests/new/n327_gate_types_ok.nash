@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 # with the imports every native type name and enum constant can be written unqualified
 import times
 import html

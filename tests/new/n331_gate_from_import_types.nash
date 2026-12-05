@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 # `from times import Month, mJan, WeekDay`: those names unqualified, everything else qualified
 from times import Month, mJan, WeekDay
 var m: Month = mJan

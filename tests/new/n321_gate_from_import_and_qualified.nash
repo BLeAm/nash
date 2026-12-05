@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 from json import toJson
 from times import nil
 type Item = object

@@ -1,5 +1,4 @@
 # expect-error: Unknown type 'Month' (type of module 'times': add 'import times')
-# nash-flags: --strict-std
 # a module needs its OWN import: the import of the script does not count for it
 import times
 import m334_noimport

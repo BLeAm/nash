@@ -1,3 +1,4 @@
+import html
 # append / prepend / before / after / replaceWith / remove with newElement and newText
 var doc = parseHtml('<ul><li>b</li></ul>')
 var ul = doc.selectFirst("ul")

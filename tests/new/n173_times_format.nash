@@ -1,3 +1,4 @@
+import times
 let d = initDateTime(5, mMar, 2024, 14, 30, 15, 123_000_000, fixedZone(7 * 3600))
 echo d
 echo format(d, "yyyy-MM-dd HH:mm:ss")

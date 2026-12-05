@@ -121,26 +121,46 @@ proc getOrCreateNativeModule(tc: TypeChecker, name: string): ModuleInfo =
         sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
   tc.modules[key] = result
 
+# True when `m` is the native module `owner`, or re-exports it (`export`, also through a chain) without excluding `name`.
+proc forwardsNative(m: ModuleInfo, owner, name: string, seen: var seq[ModuleInfo]): bool =
+  if m.isNative: return m.nativeName == owner
+  if m in seen: return false
+  seen.add(m)
+  for rx in m.reexports:
+    if name notin rx.excluded and forwardsNative(rx.modInfo, owner, name, seen): return true
+  false
+
+proc forwardsNative(m: ModuleInfo, owner, name: string): bool =
+  var seen: seq[ModuleInfo]
+  forwardsNative(m, owner, name, seen)
+
 proc nativeModuleOwns(mods: seq[ModuleInfo], name: string): bool =
+  let owner = nativeModuleOf(name)
+  if owner.len == 0: return false
   for m in mods:
-    if m.isNative and nativeModuleOf(name) == m.nativeName:
+    if forwardsNative(m, owner, name): return true
+  false
+
+# Same rule for any name that the import filters (`except`, `from M import a, b`, `from M import nil`) apply to. Only the
+# bindings of the module being checked count. A native binding counts when it is bound under its own name or by a `from`
+# list (`import html as h` offers `h.x` but not `x`); a file module counts when it re-exports the native module.
+proc nativeOwnerVisible(tc: TypeChecker, owner, name: string): bool =
+  if tc.curModule.isNil: return true
+  for b in tc.curModule.activeImports:
+    if not b.importAllows(name): continue
+    if b.modInfo.isNative:
+      if b.modInfo.nativeName == owner and
+         (b.isFrom or b.modInfo in tc.curModule.moduleAliases.getOrDefault(owner)): return true
+    elif forwardsNative(b.modInfo, owner, name):
       return true
   false
 
 # INVARIANT(20.2 item 4): the ONE visibility gate of the native stdlib builtins. A name that no native module owns (a core
-# builtin, an operator-lowering name such as `timeAdd`) is always visible, and so is everything while strictStd is off. Only
-# the bindings of the module being checked count (each file has its own imports). A binding counts when `importAllows` passes
-# AND the module is bound under its own name (plain `import html`, `from html import ...`) or by an explicit `from` list:
-# `import html as h` offers `h.x` but not `x`. Qualified calls never ask this gate (Expr.callStd / Expr.fjStd / viaModule).
+# builtin, an operator-lowering name such as `timeAdd`) is always visible. Qualified calls never ask this gate
+# (Expr.callStd / Expr.fjStd / viaModule).
 proc nativeVisible(tc: TypeChecker, name: string): bool =
-  if not tc.strictStd: return true
   let owner = nativeModuleOf(name)
-  if owner.len == 0 or tc.curModule.isNil: return true
-  for b in tc.curModule.activeImports:
-    if not b.modInfo.isNative or b.modInfo.nativeName != owner: continue
-    if not b.importAllows(name): continue
-    if b.isFrom or b.modInfo in tc.curModule.moduleAliases.getOrDefault(owner): return true
-  false
+  owner.len == 0 or tc.nativeOwnerVisible(owner, name)
 
 # Suffix of the errors for a native builtin used without its import ("" when the name is visible or not native).
 proc nativeHint(tc: TypeChecker, name: string): string =
@@ -148,21 +168,12 @@ proc nativeHint(tc: TypeChecker, name: string): string =
   let owner = nativeModuleOf(name)
   " (builtin of module '" & owner & "': add 'import " & owner & "')"
 
-# Same rule as nativeVisible, for any name that the import filters (`except`, `from M import a, b`, `from M import nil`) apply to.
-proc nativeOwnerVisible(tc: TypeChecker, owner, name: string): bool =
-  if not tc.strictStd or tc.curModule.isNil: return true
-  for b in tc.curModule.activeImports:
-    if not b.modInfo.isNative or b.modInfo.nativeName != owner: continue
-    if not b.importAllows(name): continue
-    if b.isFrom or b.modInfo in tc.curModule.moduleAliases.getOrDefault(owner): return true
-  false
-
 # INVARIANT(20.2 item 6): a native type name written WITHOUT a module qualifier needs the import of its module, unless the
 # current module declares a type of that name itself. Qualified names (`html.HtmlNode`) go through resolveQualifiedType and never
 # ask. Only the type NAMES are gated: a value of such a type (returned by a module that imported it) needs no import.
 proc requireNativeType(tc: TypeChecker, name: string, line: int) =
   let owner = nativeTypeOwner(name)
-  if owner.len == 0 or not tc.strictStd or tc.curModule.isNil: return
+  if owner.len == 0 or tc.curModule.isNil: return
   if name in tc.curModule.ownTypeNames: return
   if tc.nativeOwnerVisible(owner, name): return
   cfail("TypeError", "Unknown type '" & name & "' (type of module '" & owner & "': add 'import " & owner & "')",
@@ -171,7 +182,7 @@ proc requireNativeType(tc: TypeChecker, name: string, line: int) =
 # The enum constants `mJan..mDec` / `dMon..dSun` (checked by identity of their enum type: a user enum with a member of the
 # same name is not affected). Called on the FIRST visit of an ekIdent (10); a node rewritten from `times.mJan` is already bound.
 proc checkNativeConst(tc: TypeChecker, name: string, info: SymInfo, line: int) =
-  if not tc.strictStd or not info.isEnumConst or info.typ.isNil: return
+  if not info.isEnumConst or info.typ.isNil: return
   if info.typ != tMonth and info.typ != tWeekDay: return
   if tc.nativeOwnerVisible("times", name): return
   cfail("TypeError", "Undeclared identifier '" & name & "' (constant of module 'times': add 'import times')",

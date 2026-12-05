@@ -1,3 +1,4 @@
+import html
 # the complete HTML 4 entity table (sorted, binary search); unknown names and names without `;` stay as written
 let d = parseHtml("<p>&Aacute;&eacute; &alpha;&beta; &frac12; &hearts; &copy; &apos;x&apos; &bogus; &amp;lt;</p>")
 echo d.selectFirst("p").text

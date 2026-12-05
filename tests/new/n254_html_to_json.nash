@@ -1,3 +1,4 @@
+import html, json
 # htmlToJson
 let d = parseHtml('<!--c--><p id=a class="x y">Hi <b>there</b></p>')
 let j = d.htmlToJson

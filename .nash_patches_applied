@@ -83,3 +83,7 @@ mod-import1
 mod-import2
 mod-import3
 mod-import4
+mod-import5
+mod-import5-docs
+mod-import6-inspect
+mod-import7-cleanup

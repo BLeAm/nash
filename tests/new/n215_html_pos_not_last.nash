@@ -1,3 +1,4 @@
 # expect-error: only supported in the last part of a selector
+import html
 let doc = parseHtml('<ul><li>a</li></ul>')
 echo doc.select("ul:first li").len

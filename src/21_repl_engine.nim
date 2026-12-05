@@ -38,7 +38,6 @@ type
     activeImports: seq[ImportBinding] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
     moduleAliases: Table[string, seq[ModuleInfo]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
     curReexports: seq[ReExport] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
-    strictStd: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
 
 proc snapshot(tc: TypeChecker): TcSnapshot =
   TcSnapshot(
@@ -76,13 +75,11 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curModule: tc.curModule, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     activeImports: tc.curModule.activeImports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
     moduleAliases: tc.curModule.moduleAliases, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
-    curReexports: tc.curModule.reexports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
-    strictStd: tc.strictStd # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    curReexports: tc.curModule.reexports # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
   )
 
 proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.scope = s.scope
-  tc.strictStd = s.strictStd # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   # INVARIANT: globalScope / curModule are restored BEFORE globalScope's tables below
   tc.globalScope = s.globalScope # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.modules = s.modules # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
@@ -435,6 +432,10 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
     result = true
     echo CBold & CCyan & "Generic proc:" & CReset & " " & qn & CDim & "  (" & $gps.len & " template(s))" & CReset
 
+# Section 20: `?` still describes a native name that is not imported, and says which import makes it usable.
+proc printNeedsImport(owner: string) =
+  echo CBold & CCyan & "Module:" & CReset & "     " & owner & CDim & " (not imported: add 'import " & owner & "')" & CReset
+
 proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
   let name = rawTarget.strip()
   if name.len == 0:
@@ -465,6 +466,7 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
            "  " & CDim & "[" & doc.category & "]" & CReset
       echo CBold & CCyan & "Signature:" & CReset & "  " & highlightNashLine(doc.sig, tc)
       echo CBold & CCyan & "Docstring:" & CReset & "  " & doc.desc
+      if not nativeNameShown(tc, name): printNeedsImport(nativeModuleOf(name))
       break
 
   if name in tc.types:
@@ -486,6 +488,7 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
         echo "  " & CCyan & fd.name & CReset & ": " & $fd.typ & CDim & cond & CReset
     else:
       echo CBold & CCyan & "Definition:" & CReset & " " & $t
+    if not nativeTypeShown(tc, name, t): printNeedsImport(nativeTypeOwner(name))
 
   if name in tc.globalScope.syms:
     foundAny = true
@@ -493,6 +496,7 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
     if info.isEnumConst:
       echo CBold & CCyan & "Enum Value:" & CReset & " " & CMagenta & name & CReset &
            " (ord = " & $info.slot & ", type = " & $info.typ & ")"
+      if not nativeConstShown(tc, name, info): printNeedsImport("times")
     elif info.typ.kind == tkProc:
       echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & name & CReset
       echo CBold & CCyan & "Signature:" & CReset & "  " & $info.typ

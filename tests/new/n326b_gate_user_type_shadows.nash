@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 # a type declared by the script itself is never hidden, even when a native type has the same name
 type Duration = object
   secs: int

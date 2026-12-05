@@ -9,7 +9,8 @@ proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int)
   if item.kind == 2:
     let es = m.exportScope()
     for name in item.names:
-      let inNative = m.isNative and nativeModuleOf(name) == m.nativeName
+      let owner = nativeModuleOf(name)
+      let inNative = owner.len > 0 and forwardsNative(m, owner, name)
       if not inNative and name notin es.syms and name notin es.overloads and name notin m.types and
           name notin m.genericTypes and name notin m.genericProcs:
         cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)

@@ -1,3 +1,4 @@
 # expect-error: invalid an+b expression 'x'
+import html
 let doc = parseHtml("<p>x</p>")
 echo len(doc.select("li:nth-child(x)"))

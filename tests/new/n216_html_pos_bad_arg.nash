@@ -1,3 +1,4 @@
 # expect-error: needs an integer argument
+import html
 let doc = parseHtml('<ul><li>a</li></ul>')
 echo doc.select("li:eq(x)").len

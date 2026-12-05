@@ -1,3 +1,4 @@
+import html
 # cloneNode: a detached copy, deep by default
 var src = parseHtml('<ul class="m"><li>x</li></ul>')
 var orig = src.selectFirst("ul")

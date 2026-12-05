@@ -1,5 +1,4 @@
 # expect-error: Unknown type 'Month' (type of module 'times': add 'import times')
-# nash-flags: --strict-std
 # `import times as t` offers t.Month and t.mJan, but not the bare type name
 import times as t
 echo t.mJan

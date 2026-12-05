@@ -1,3 +1,4 @@
+import html
 # a node has one parent: inserting an attached node MOVES it; parseHtmlFragment gives detached nodes
 var doc = parseHtml('<div id="a"><p>one</p><p>two</p></div><div id="b"></div>')
 var a = doc.selectFirst("#a")

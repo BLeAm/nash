@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 import html, json, times
 let doc = parseHtml('<p class="a">hi</p>')
 echo select(doc, "p").len

@@ -1,3 +1,4 @@
+import html
 # select / selectFirst over a node list: merged in document order, no repeats
 let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
 let uls = doc.select("ul")

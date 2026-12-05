@@ -1,3 +1,4 @@
+import times
 let d = initDateTime(5, mMar, 2024, 14, 30, 15, zone = fixedZone(7 * 3600))
 let h = initDuration(hours = 1, minutes = 30)
 echo h

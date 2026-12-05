@@ -1,3 +1,4 @@
+import html
 # :eq :first :last :gt :lt :even :odd index the list of matches; see ARCHITECTURE.md 18.4
 let doc = parseHtml('<div id="a"><ul class="m"><li class="x">one</li><li>two</li><li class="x">three</li><li>four</li></ul><ul class="n"><li>five</li><li class="x">six</li></ul></div><p id="b">para</p>')
 proc names(xs: seq[HtmlNode]): string =

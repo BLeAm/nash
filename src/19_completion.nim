@@ -182,30 +182,34 @@ proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
     for name, _ in m.genericProcs: addMemberName(result, name)
   result.sort()
 
-# NOTE(design): under --strict-std (TypeChecker.strictStd) the identifier completion offers a native stdlib name (08b) only when the
-# current module may use it unqualified (the predicates of the type checker); with the gate off every name is offered, as before.
+# NOTE(design): the identifier completion offers a native stdlib name (08b) only when the current module may use it
+# unqualified (the predicates of the type checker).
 proc sameNativeRef(a, b: NType): bool =
   cast[pointer](a) == cast[pointer](b)
 
 proc nativeNameShown(tc: TypeChecker, name: string): bool =
-  if tc.isNil or not tc.strictStd or tc.curModule.isNil: return true
+  if tc.isNil or tc.curModule.isNil: return true
   let owner = nativeTypeOwner(name)
   if owner.len > 0: return nativeOwnerVisible(tc, owner, name)
   nativeVisible(tc, name)
 
 # A user type that replaced a native type of the same name in tc.types is not the native one and stays visible.
 proc nativeTypeShown(tc: TypeChecker, name: string, t: NType): bool =
-  if tc.isNil or not tc.strictStd or tc.curModule.isNil: return true
+  if tc.isNil or tc.curModule.isNil: return true
   let owner = nativeTypeOwner(name)
   if owner.len == 0 or not sameNativeRef(t, nativeTypeValue(name)): return true
   nativeOwnerVisible(tc, owner, name)
 
 # The constants mJan..mDec / dMon..dSun are identified by the enum type (a user enum with such a member is untouched).
 proc nativeConstShown(tc: TypeChecker, name: string, info: SymInfo): bool =
-  if tc.isNil or not tc.strictStd or tc.curModule.isNil or not info.isEnumConst: return true
+  if tc.isNil or tc.curModule.isNil or not info.isEnumConst: return true
   if sameNativeRef(info.typ, nativeTypeValue("Month")) or sameNativeRef(info.typ, nativeTypeValue("WeekDay")):
     return nativeOwnerVisible(tc, "times", name)
   true
+
+# A throw-away ModuleInfo of a native module, enough for moduleMemberNames (the checker's tables are not touched).
+proc nativeModuleView(name: string): ModuleInfo =
+  ModuleInfo(shortName: name, isNative: true, nativeName: name)
 
 # Module names for `import <prefix>`: .nash / .nsh files without the extension, directories with a trailing `/`.
 # The directories are the ones resolveImportPath (11) searches (`./x`, `../x` only the importing file's directory).
@@ -250,6 +254,30 @@ proc completeModuleName(prefix: string, tc: TypeChecker, withNative = true): seq
       if n.startsWith(base) and (dirPart & n) notin result: result.add(dirPart & n)
   result.sort()
 
+# The names `from <spec> import` can list: a native module (registry, 08b) or a file module that this session has already
+# loaded. Tab never loads, checks or runs a module, so an unloaded file offers nothing.
+proc fromImportNames(spec: string, tc: TypeChecker): seq[string] =
+  var raw = spec.strip()
+  let asPos = raw.find(" as ")
+  if asPos >= 0: raw = raw[0 ..< asPos].strip()
+  raw = raw.strip(chars = {'"'})
+  if raw.len == 0: return @[]
+  let natName = resolveNativeModuleName(raw)
+  if natName.len > 0:
+    return moduleMemberNames(@[nativeModuleView(natName)])
+  if tc.isNil: return @[]
+  try:
+    let absPath = resolveImportPath(tc, raw, 0)
+    if absPath notin tc.modules: return @[]
+    let m = tc.modules[absPath]
+    result = moduleMemberNames(@[m])
+    for owner in nativeModuleNames():      # names the module forwards with `export <native>`
+      for name in moduleMemberNames(@[nativeModuleView(owner)]):
+        if forwardsNative(m, owner, name): addMemberName(result, name)
+    result.sort()
+  except CatchableError:
+    result = @[]
+
 proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceStart: int, matches: seq[string]] =
   let head = if cursor <= line.len: line[0 ..< cursor] else: line
   let trimmedHead = head.strip(leading = true, trailing = false)
@@ -274,6 +302,20 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
       if cmd.startsWith(trimmedHead): m.add(cmd)
     m.sort()
     return (leadLen, m)
+
+  # 1a. `from M import a, b<Tab>`: the names of M
+  if trimmedHead.startsWith("from "):
+    let impPos = trimmedHead.find(" import ")
+    if impPos >= 0:
+      let listed = trimmedHead[impPos + " import ".len .. ^1].split(',')
+      let prefix = listed[^1].strip(leading = true, trailing = false)
+      var matches: seq[string]
+      if ' ' notin prefix:
+        var taken: seq[string]
+        for i in 0 ..< listed.high: taken.add(listed[i].strip())
+        for name in fromImportNames(trimmedHead["from ".len ..< impPos], tc):
+          if name.startsWith(prefix) and name notin taken: matches.add(name)
+      return (cursor - prefix.len, matches)
 
   # 1b. Module names after `import` / `include` / `from` / `export` (only the module position: not after `as`, `except`, `import`)
   for kw in ["import ", "include ", "from ", "export "]:

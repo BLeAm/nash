@@ -1,0 +1,2 @@
+import m341_util
+:complete "from m341_util import m341"

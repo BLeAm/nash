@@ -1,4 +1,3 @@
-# nash-flags: --strict-std
 # values of native types flow through a module; the script never writes a type name, so it needs no import
 import m333_mk
 let m = firstMonth()

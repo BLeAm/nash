@@ -1,3 +1,4 @@
 # expect-error: unterminated attribute selector
+import html
 let doc = parseHtml("<p>x</p>")
 echo len(doc.select("a[href"))

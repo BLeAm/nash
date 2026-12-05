@@ -1,3 +1,4 @@
+import html
 # parents with more than 16 kids use the per-query sibling index: results must equal the plain scan, and a DOM change between queries must be seen
 var h = "<ul>"
 for i in 1..40:

@@ -1,3 +1,4 @@
+import html
 # the attribute / class / text mutators and remove also take a `seq[HtmlNode]` (a `var` list); the list is a snapshot
 var doc = parseHtml('<ul><li>a</li><li class="k">b</li><li>c</li></ul>')
 var lis = doc.select("li")

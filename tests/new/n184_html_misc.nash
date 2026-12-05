@@ -1,3 +1,4 @@
+import html
 let d = parseHtml('<!DOCTYPE html><!-- hi --><DIV ID=main Data-X="1" hidden>t</span></DIV><br/>after')
 echo d.childNodes.len
 echo d.childNodes[0].nodeKind

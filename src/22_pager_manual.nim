@@ -275,7 +275,7 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   startsWith endsWith find contains count repeat toLower toUpper insert ...
   (see section 10 for every signature).
   Dates and times: DateTime, Duration, TimeInterval, Timezone and the enums
-  Month (mJan..mDec), WeekDay (dMon..dSun) are always available. now()
+  Month (mJan..mDec), WeekDay (dMon..dSun) need `import times`. now()
   utcNow() initDateTime(5, mMar, 2024) fromUnix(t) format(dt, "yyyy-MM-dd")
   parse(s, pattern) parseIso(s) inZone(dt, fixedZone(3600)) ... ; operators
   + - * < <= == > >= != work on them: dt + initDuration(days = 1), dt +
@@ -285,6 +285,7 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
 
 ### HTML (HtmlNode)
 ```
+import html
 let doc = parseHtml("<ul id=a><li class=x>One</li><li>Two</li></ul>")
 for li in doc.select("#a > li"): echo li.text         # CSS selector
 echo doc.selectFirst("li.x").attr("class")            # x
@@ -375,14 +376,14 @@ export util                     # re-export (also: export util except a)
                  `export M` needs M imported first and forwards ALL of its
                  exports.
   Native         times, json and html are native modules: no file is
-                 read. They take every import form above (`import
-                 times`, `from json import toJson`, `import html as h`)
-                 and work qualified: times.now, html.HtmlNode,
-                 times.Month.mJan. Their names are visible without an
-                 import, unless the temporary switch --strict-std is
-                 given: then a name of a module that is not imported is
-                 an error (`Unknown proc 'parseHtml' (builtin of module
-                 'html': add 'import html')`).
+                 read. Their builtins, types and constants need an import.
+                 They take every import form above (`import times`,
+                 `from json import toJson`, `import html as h`) and work
+                 qualified: times.now, html.HtmlNode, times.Month.mJan.
+                 `import html as h` offers h.parseHtml but not parseHtml.
+                 Without the import: `Unknown proc 'parseHtml' (builtin of
+                 module 'html': add 'import html')`. Each file needs its
+                 own import, or imports a module that does `export html`.
   REPL           alias.<Tab>, import <Tab>, ?alias, ?alias.name, :modules
                  and :complete: see section 12.
 
@@ -440,8 +441,8 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   Ctrl+C            cancel the current input        Ctrl+D   exit
   History is kept in ~/.nash_history.
 ### Tab completion (Tab / Shift+Tab cycle through the menu)
-  keywords, builtins, types, your variables, procs and types (with
-                    --strict-std: times, json, html names once imported)
+  keywords, builtins, types, your variables, procs and types
+                    (times, json, html names once imported)
   obj.<Tab>         fields, enum members, methods of the value's type, and
                     user procs whose first parameter has that type
   alias.<Tab>       the exported names of an imported module (a local
@@ -451,6 +452,8 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
                     search path (section 9); also include, from, export.
                     times, json, html (and std/times ...) are offered too,
                     but not after include
+  from M import <Tab>  names of a native module, or of a file module
+                    that this session has already loaded
   :<Tab> %<Tab>     REPL commands            :load :cd :ls :edit :save   paths
   inside "..."      file names
   !<Tab>            shell escape: command names (first word, after | ; & (
@@ -508,7 +511,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   m` and `import b as m` the last module wins for qualified variables. A
   generic proc of two modules with the same instance signature resolves to
   the first. `./` and `../` need `/`; symbolic links are not resolved. In
-  the REPL, `from M import <Tab>` does not complete the names of M, and a
+  the REPL, `from M import <Tab>` knows only loaded modules, and a
   module that fails at RUN time stays loaded (importing it again is a no-op).
   Sets: `{}` is an empty Table; keys/hasKey/values still typecheck on a set;
   `pop` removes the newest element; `-+-` has no operator form
@@ -521,11 +524,9 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   formatting tags are not re-parented; entities are the HTML 4 names (and
   &apos;) and need their `;`; `:hover` and pseudo-elements are errors;
   loadHtml(url) shells out to curl (no cookies, headers or POST).
-  Native modules (--strict-std): a type NAME needs the import, a VALUE of
-  that type does not; `x of DateTime` is not checked for the import;
-  whether names forwarded by `export html` of another file pass the check
-  is untested; the REPL does not complete the names after `from times
-  import`.
+  Native modules: a type NAME needs the import, a VALUE of that type does
+  not; `x of DateTime` is not checked for the import; `from times import
+  now` does not offer DateTime.
   Untyped lambdas cannot be inferred inside seq/table literals, object
   construction, case/if branches or as the body of another lambda: annotate
   the parameters there. Command-call syntax is not allowed inside a larger

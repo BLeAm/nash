@@ -1,3 +1,4 @@
+import html
 # loadHtml: error paths of a URL (no network needed) and a file
 try:
   #discard loadHtml("http://127.0.0.1:1/", 2)

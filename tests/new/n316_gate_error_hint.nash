@@ -1,4 +1,3 @@
 # expect-error: builtin of module 'html': add 'import html'
-# nash-flags: --strict-std
 let doc = parseHtml("<p>hi</p>")
 echo doc.text
