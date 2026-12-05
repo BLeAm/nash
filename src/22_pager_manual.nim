@@ -90,6 +90,10 @@ const ManualSource = """
   imported module calls it; in the REPL, with -e and with stdin it is the
   directory nash was started in (`-i script.nash`: the script's).
   getNashBinPath() is the directory of the nash binary. Both are absolute.
+  getScrLibPath() is the directory of the file the call is written in: in
+  an imported library it is the library's directory. Code without a file
+  (REPL, -e, stdin) gets the same value as getScriptPath(); an `include`d
+  file counts as the file that includes it.
 
 ## 3. SOURCE BASICS
   Blocks         indentation (spaces only, tabs are an error); a block

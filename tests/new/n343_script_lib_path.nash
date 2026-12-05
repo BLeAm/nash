@@ -1,0 +1,5 @@
+import m343_lib
+echo extractFilename(m343Dir())
+echo extractFilename(m343Top)
+echo extractFilename(getScrLibPath())
+echo getScrLibPath() == getScriptPath()

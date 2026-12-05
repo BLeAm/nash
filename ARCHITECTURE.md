@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 68** (2026-12-05). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 69** (2026-12-05). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -66,13 +66,14 @@ rev 65 = docs only (`mod-import5-docs`): manual (22) and section 20 describe the
 rev 66 = `mod-import6-inspect`: `?name` of a `times` / `json` / `html` name that is not imported also prints which import it needs (21); REPL tests n340, n340b (not yet run).
 rev 67 = `mod-import7-cleanup`: `from M import <Tab>` completes native and already loaded modules (19); `TypeChecker.strictStd` removed (08, 08b, 19, 21); work board and verified state updated; REPL tests n341, n341b (confirmed green).
 rev 68 = `script-paths`: core builtins `getScriptPath()` (main script directory; start directory for REPL / `-e` / stdin; global `nashScriptDir` in 12, set by 25) and `getNashBinPath()` (binary directory); n342, n342b (confirmed green).
+rev 69 = `script-lib-path`: core builtin `getScrLibPath()` (directory of the file containing the call; rewritten to a literal by the checker (10), a VM builtin only for file-less code); n343, n343b (not yet run).
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
 > the maintainer applies changes, builds, tests and merges. Read sections 0 and 14 before proposing code.
 > Keep this file up to date (rule R8).
 
-Last verified state (rev 68: 266 passed, REPL 10 tests, check_sync.py 48 / 244 / 250): `python3 run_tests.py --nash <binary>` reports 265 passed, 0 failed, 0 skipped (it includes `tests/repl/_start.nash` and `mtest.nash`); `python3 tools/run_repl_tests.py` reports 9 tests, 0 failed; `python3 tools/check_sync.py` is in sync (48 lexer words, 242 builtins typed, 248 documented rows).
+Last verified state (rev 68, reported by the maintainer): `python3 run_tests.py --nash <binary>` reports 267 passed, 0 failed, 0 skipped (it includes `tests/repl/_start.nash` and `mtest.nash`); `python3 tools/run_repl_tests.py` reports 11 tests, 0 failed; `python3 tools/check_sync.py` is in sync (48 lexer words, 245 builtins typed, 251 documented rows).
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
