@@ -86,6 +86,10 @@ const ManualSource = """
   Exit status: 0 ok; 1 runtime error or unhandled exception; 2 compile
   error (syntax or type error), unreadable file, bad option. Errors are
   written to stderr. quit(code) exits with `code`.
+  getScriptPath() is the directory of the main script, also when an
+  imported module calls it; in the REPL, with -e and with stdin it is the
+  directory nash was started in (`-i script.nash`: the script's).
+  getNashBinPath() is the directory of the nash binary. Both are absolute.
 
 ## 3. SOURCE BASICS
   Blocks         indentation (spaces only, tabs are an error); a block

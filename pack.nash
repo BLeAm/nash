@@ -6,6 +6,7 @@
 #--split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
 #--config:config.json
 #"""
+import json
 type
   RunMode = enum
     rCheck, rSizeLimit, rSplitPart, rDefault

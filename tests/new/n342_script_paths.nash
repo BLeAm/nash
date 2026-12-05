@@ -1,0 +1,9 @@
+import m342_where
+let here = getScriptPath()
+echo extractFilename(here)
+echo fileExists(here / "n342_script_paths.nash")
+echo libScriptDir() == here
+let bin = getNashBinPath()
+echo dirExists(bin), " ", absolutePath(bin) == bin
+setCurrentDir("..")
+echo getScriptPath() == here

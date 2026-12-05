@@ -32,6 +32,10 @@ type
     excStack: seq[Val]   # exceptions currently being handled (bare `raise`, getCurrentException)
     yieldStack: seq[YieldCtx]   # active inline-iterator loops (innermost last)
 
+# getScriptPath(): the directory of the main script, or the directory nash was started in (REPL, -e, stdin).
+# Set once by main() (25); a global because `:reset` (24) builds a new VM.
+var nashScriptDir = ""
+
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(
     types: tc.types,
