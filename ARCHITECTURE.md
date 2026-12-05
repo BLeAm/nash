@@ -639,6 +639,9 @@ less than the core (they are maintained like the rest of the code, R3). Contract
   words are generated from `BuiltinDocs` / `nashKeywords()`. RULE: a change that adds or alters syntax, a REPL command or a key binding
   updates `ManualSource` in the same patch. Keep its lines within 78 columns (the pager counts lines, not wrapped rows). `python3 tools/check_sync.py` enforces
   this since mod-10 (check 6): lines <= 78 columns (TRIPLEQ expanded), headings `## N. TITLE` numbered 1..N, one `@@KEYWORDS@@` and one `@@BUILTINS@@` line, closed code fences.
+  Pager search (rev 70, `displayWithPager`, 22): `/text` Enter searches forward, `?text` backward, `n` / `N` repeat in the same / the opposite
+  direction (wraps around), Esc clears the highlight (a second Esc leaves), smartcase. The search runs on the ANSI-stripped text (`pgStripAnsi`),
+  the hits are mapped back onto the coloured line (`pgHighlight`); search units are lines. A new key binding goes into `ManualSource` (sections 1, 12).
 
 ---
 

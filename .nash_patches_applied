@@ -89,3 +89,4 @@ mod-import6-inspect
 mod-import7-cleanup
 script-paths
 script-lib-path
+claude-pager-search
