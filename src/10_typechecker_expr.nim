@@ -1729,6 +1729,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if fnName == "getCurrentException" and e.callArgs.len == 0:
         ensureExcTypes(tc)
         e.typ = tc.types["Exception"]; return e.typ
+      # getScrLibPath(): only the checker knows which file a call is written in, so it becomes a string literal here. With no
+      # file (REPL, -e, stdin) it stays a builtin call and the VM (13) answers with nash's start directory.
+      if fnName == "getScrLibPath" and e.callArgs.len == 0 and tc.curFile.len > 0:
+        e[] = Expr(line: e.line, kind: ekStr, strVal: parentDir(normalizedPath(tc.curFile)), typ: tStr)[]
+        return e.typ
       let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line, e.callStd)
       if isB:
         tc.checkFuncBuiltin(fnName, e.line)

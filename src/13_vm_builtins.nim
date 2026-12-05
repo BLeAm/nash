@@ -553,6 +553,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "getCurrentDir": return (true, Val(kind: vkStr, vStr: getCurrentDir()))
     of "getScriptPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))
     of "getNashBinPath": return (true, Val(kind: vkStr, vStr: getAppDir()))
+    of "getScrLibPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))   # file-less code only (see 10)
     of "setCurrentDir": setCurrentDir(av(0).vStr); return (true, Val(kind: vkVoid))
     of "args":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it)))))

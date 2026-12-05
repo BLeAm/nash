@@ -1,0 +1,3 @@
+import m343_replib
+extractFilename(m343ReplDir())
+getScrLibPath() == getScriptPath()

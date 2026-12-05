@@ -1,0 +1,2 @@
+let m343Top = getScrLibPath()
+proc m343Dir(): string = getScrLibPath()
