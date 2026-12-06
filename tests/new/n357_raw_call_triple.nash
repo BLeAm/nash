@@ -1,0 +1,9 @@
+# name"""text""": triple-quoted raw string passed to the proc
+proc mirror(s: string): string = s
+proc size(s: string): int = s.len
+echo mirror"""a "quoted" word"""
+echo size"""abc"""
+echo size"""
+ab\ncd"""
+echo mirror"after"
+echo size""""x""""

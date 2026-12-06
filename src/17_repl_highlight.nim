@@ -152,6 +152,27 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
         if i < line.len: inc i
         result.add(CFgOrange & line[start ..< i] & CReset)
         continue
+      if word notin NashKeywords and word notin ["true", "false"] and i < line.len and line[i] in {'"', '\''}:
+        # CONTRACT(06->17): `name"text"`, `name'text'` and `name"""text"""` (Nim's generalized raw string call) are one token for the lexer.
+        let pq = line[i]
+        if pq == '"' and line.continuesWith("\"\"\"", i):
+          i += 3
+          while i < line.len and not line.continuesWith("\"\"\"", i): inc i
+          if i < line.len:
+            i += 3
+            while i < line.len and line[i] == '"': inc i
+        else:
+          inc i
+          while i < line.len:
+            if line[i] == pq:
+              if i + 1 < line.len and line[i+1] == pq:
+                i += 2
+                continue
+              break
+            inc i
+          if i < line.len: inc i
+        result.add(CFgOrange & line[start ..< i] & CReset)
+        continue
       if word in NashKeywords:
         result.add(CBold & CBlue & word & CReset)
       elif word in ["true", "false", "result"]:

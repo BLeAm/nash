@@ -97,3 +97,6 @@ claude-docs-rev70
 claude-proc-docstring
 claude-proc-docstring-repl-test
 import-inspect-doc
+claude-command-call-operands
+docs-rev74-command-call-confirmed
+claude-command-call-rest

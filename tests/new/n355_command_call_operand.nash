@@ -1,0 +1,25 @@
+# a command call as the right operand of an operator, after a prefix operator and in a for header
+proc plusOne(i: int): int = i + 1
+proc mirror(s: string): string = s
+proc add3(a: int, b: int, c: int): int = a + b + c
+echo 1 + plusOne 1
+if 2 == plusOne 1:
+  echo "yes"
+if 2 == plusOne 1: echo "inline"
+var a = 1
+var b = 2
+echo b == plusOne a
+let r = 10 + add3 1, 2, 3
+echo r
+let w = "abc"
+if not w.startsWith "x":
+  echo "no x"
+for m in mirror "ab":
+  echo m
+let k = 7
+if k == 0:
+  echo "zero"
+elif k == plusOne 6:
+  echo "seven"
+let xs = @[10, 20, 30]
+echo 5 + xs [1]
