@@ -36,11 +36,14 @@ let
       "result.txt"
 var
   files = block:
+    var masterResult:set[string]
     if argv.rest.len > 0:
-      argv.rest
+      for pat in argv.rest:
+        masterResult += walkFiles(pat).toHashSet
     else:
       if config.`include`.len > 0:
-        config.`include`
+        for pat in config.`include`:
+          masterResult += walkFiles(pat).toHashSet
       else:
         var res = walkDirRec(".").filter((e:string) => not(
           e in config.exclude 
@@ -54,7 +57,8 @@ var
           e.endsWith(".py")
         )).join(" ")
         let scrPath = getScriptPath()
-        shOut(&"{scrPath}/blibs/fobin {res}").split(" ")
+        masterResult += shOut(&"{scrPath}/blibs/fobin {res}").split(" ").toHashSet
+    masterResult.toSeq
 proc writeHeader(rfile:string, config:Config) =
   writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var

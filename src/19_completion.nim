@@ -10,7 +10,7 @@ const
                 "runeAtPos", "runeSubStr", "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace",
                 "isCombining", "validateUtf8", "insert"]
   SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
-                "map", "filter", "any", "all", "foldl", "find", "contains", "count", "join"]
+                "map", "filter", "any", "all", "foldl", "find", "contains", "toHashSet","count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
   SetMethods = ["len", "card", "incl", "excl", "contains", "containsOrIncl", "missingOrExcl", "union",
                 "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset",
