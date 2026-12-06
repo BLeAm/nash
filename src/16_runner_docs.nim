@@ -140,7 +140,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "dirExists", sig: "dirExists(path: string): bool", category: "File I/O", desc: "Return true if the directory exists."),
   BuiltinDoc(name: "listFiles", sig: "listFiles(dir: string = \".\"): seq[string]", category: "File I/O", desc: "List all files in `dir`."),
   BuiltinDoc(name: "listDir", sig: "listDir(dir: string = \".\"): seq[tuple[kind: string, path: string]]", category: "File I/O", desc: "List entries in `dir` with kind (\"file\", \"dir\", \"symlink\") and path."),
-  BuiltinDoc(name: "walkFiles", sig: "walkFiles(pattern: string): seq[string]", category: "File I/O", desc: "Return all files matching a glob pattern (e.g. \"*.nash\")."),
+  BuiltinDoc(name: "walkFiles", sig: "walkFiles(pattern: string): seq[string]", category: "File I/O", desc: "Return the files that match a glob pattern, sorted. Wildcards: * ? [a-z] [!x] [[:digit:]]; ** = any directory depth; {a,b} and {1..9} brace expansion; extended patterns ?(a|b) *(a|b) +(a|b) @(a|b) !(a|b); a leading dot must be written; a backslash escapes. See :full_help section 10."),
   BuiltinDoc(name: "getEnv", sig: "getEnv(key: string, default: string = \"\"): string", category: "OS/Env", desc: "Get an environment variable or return `default`."),
   BuiltinDoc(name: "putEnv", sig: "putEnv(key: string, val: string)", category: "OS/Env", desc: "Set an environment variable."),
   BuiltinDoc(name: "getCurrentDir", sig: "getCurrentDir(): string", category: "OS/Env", desc: "Return the current working directory."),

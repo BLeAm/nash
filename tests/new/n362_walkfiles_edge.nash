@@ -1,0 +1,32 @@
+# walkFiles patterns: walkfiles edge
+proc touch(p: string) =
+  createDir(parentDir(p))
+  writeFile(p, "x")
+
+proc show(label: string, xs: seq[string]) =
+  echo label & ": " & join(xs, " ")
+
+if dirExists("g362"):
+  removeDir("g362")
+touch("g362/a1.txt")
+touch("g362/x(y).dat")
+touch("g362/x{y}.dat")
+touch("g362/sp ace.txt")
+
+show("plain-paren", walkFiles("g362/x(y).dat"))
+show("escaped-paren", walkFiles("g362/x\\(y\\).dat"))
+show("escaped-brace", walkFiles("g362/x\\{y\\}.dat"))
+show("space", walkFiles("g362/sp ace.txt"))
+show("braces-literal", walkFiles("g362/{a1}.txt"))
+show("unclosed-brace", walkFiles("g362/{a1.txt"))
+show("unclosed-set", walkFiles("g362/[a1.txt"))
+show("unclosed-ext", walkFiles("g362/@(a1.txt"))
+show("empty", walkFiles(""))
+show("named", walkFiles(pattern = "g362/a1.*"))
+try:
+  echo walkFiles("{1..100}{1..100}{1..100}").len
+except ValueError as e:
+  if e.msg.contains("brace expansion"):
+    echo "caught"
+
+removeDir("g362")

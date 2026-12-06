@@ -607,6 +607,94 @@ export util                     # re-export (also: export util except a)
   `?name` or `:help name` shows one entry. A user proc with the same name
   and fitting argument types takes precedence. Every builtin accepts named
   arguments (section 6) except those listed there.
+### walkFiles: file patterns (glob)
+  walkFiles(pattern) returns the FILES whose path matches `pattern`, as a
+  seq[string] sorted by path. The pattern is a path: every part between
+  slashes is matched against the entries of one directory. Paths keep the
+  form of the pattern ("src/*.nash" gives "src/a.nash", "./x/*" gives
+  "./x/a"). No match is an empty seq, not an error. Only files (and
+  symbolic links to files) are listed, never directories. Nash has its own
+  matcher, so a pattern means the same on every platform.
+### 1. Wildcards (inside one path part, they never match a slash)
+  *             any run of characters, also none: *.nash  a*  *test*
+  ?             exactly one character: file?.txt (file1.txt, not file.txt)
+  [abc]         one character of the set: [abc].txt
+  [a-z]         one character of a range; mix freely: [a-cx-z0-9]
+  [!abc]        one character NOT in the set ([^abc] works too)
+  [[:digit:]]   one character of a class: alpha digit alnum upper lower
+                space blank punct xdigit cntrl graph print
+  A name that starts with a dot is hidden: it is not matched by * ? [..]
+  or **, so "*.txt" skips ".notes.txt". Write the dot yourself to include
+  hidden names: ".*.txt", ".config/*". The entries . and .. never match.
+### 2. Alternatives and sequences: {..} (brace expansion)
+  {a,b,c}       a or b or c: src/*.{nash,nsh}  {lib,tests}/*.nash
+  {1..5}        a number sequence 1 2 3 4 5; {5..1} counts down
+  {1..10..3}    with a step: 1 4 7 10
+  {01..10}      zero padded when an end has a leading zero: 01 02 .. 10
+  {a..e}        a letter sequence: a b c d e
+  Braces nest ({a,b{1,2}}) and may be used several times in one pattern.
+  The pattern is first expanded into plain patterns, in the order written,
+  and each of them is searched: "{b,a}.txt" lists b.txt before a.txt. The
+  files of one expanded pattern are sorted, a file found twice is listed
+  once, and a name that does not exist simply gives nothing (the braces do
+  not invent files). A { that opens no valid expression stays an ordinary
+  character: "{x}" (no comma, no sequence), "{}" and "{a,b" are literal.
+  One pattern may expand to at most 10000 patterns, else walkFiles raises
+  ValueError ("brace expansion produces more than 10000 patterns").
+### 3. Extended patterns: ?(..) *(..) +(..) @(..) !(..)
+  Like Bash extglob (always on). The alternatives are separated by | and
+  are patterns themselves: they may hold * ? [..] and other extended
+  patterns.
+  ?(a|b)        zero or one of the alternatives
+  *(a|b)        zero or more of them, one after the other
+  +(a|b)        one or more of them
+  @(a|b)        exactly one of them
+  !(a|b)        any text that is NOT a whole alternative
+  Examples for the files foo.c foo.h bar.c bar.h readme:
+```
+*.@(c|h)         bar.c bar.h foo.c foo.h    # one of two endings
+!(*.h)           bar.c foo.c readme         # everything but .h files
+!(foo).c         bar.c                      # a stem other than foo
+*.!(h)           bar.c foo.c                # an ending other than h
++([a-z]).h       bar.h foo.h                # letters only, 1 or more
+ba?(r).c         bar.c                      # "ba" then optionally "r"
+```
+  A ( without a preceding ? * + @ ! is an ordinary character, so
+  "f(1).txt" is the file f(1).txt. The five forms need a closing ): with
+  none, the characters stay ordinary ("*(x" is * then "(x"). Note the
+  change for old scripts: "*(1)" used to mean * followed by "(1)".
+### 4. Any depth: **
+  A path part that is exactly ** stands for zero or more directories.
+  A ** at the end lists every file below. Hidden directories are not
+  entered, and a symbolic link to a directory is not followed (so a link
+  cannot make a loop). "a**b" is just * twice, not recursive.
+```
+**/*.nim              every .nim file below the current directory
+src/**/*.{nash,nsh}   nash files of src and of every directory below it
+tests/**/n3[0-9]*.nash
+src/**                every file below src
+```
+### 5. Special characters in names
+  A backslash makes the next character literal: "a\*b.txt" is the file
+  a*b.txt, "x\{1,2\}" the file x{1,2}, "f\(1\).txt" the file f(1).txt,
+  "\?(x)" a ? and then (x). A set works as well: "a[*]b.txt". On Windows
+  a backslash is a path separator like /, so use sets ("a[*]b") there. In
+  a Nash string write the backslash twice ("a\\*b.txt") or use r"a\*b.txt".
+### 6. Using walkFiles
+```
+for f in walkFiles("src/**/*.nash"):
+  echo f
+let logs = walkFiles("logs/app-{2024,2025}-??.log")
+if walkFiles("build/*.o").len == 0:
+  echo "nothing built yet"
+let rest = walkFiles("docs/!(*.md)")       # all files of docs but .md
+```
+  Differences from a shell: there is no ~ or $VAR expansion (use
+  expandTilde and getEnv), only existing files come back (no directories,
+  no pattern text left over when nothing matches), the matching is case
+  sensitive, and the Zsh extras (qualifiers like *(.), (#i), <1-9>, ^pat,
+  ***/) are not supported. A pattern that ends with / lists nothing.
+  For directories use listDir, or walkDirRec(root, true) and filter.
 @@BUILTINS@@
 
 ## 11. SHELL INTEGRATION
@@ -741,6 +829,11 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   formatting tags are not re-parented; entities are the HTML 4 names (and
   &apos;) and need their `;`; `:hover` and pseudo-elements are errors;
   loadHtml(url) shells out to curl (no cookies, headers or POST).
+  walkFiles: Nash matches the patterns itself (see section 10): no ~ or
+  $VAR, no Zsh qualifiers or ***/; ** skips hidden and symlinked
+  directories; matching is case sensitive; one pattern may expand to at
+  most 10000 patterns; extended patterns are always on, so a literal (
+  after ? * + @ ! needs a backslash.
   Native modules: a type NAME needs the import, a VALUE of that type does
   not; `x of DateTime` is not checked for the import; `from times import
   now` does not offer DateTime.

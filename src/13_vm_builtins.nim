@@ -544,7 +544,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: entries)))
     of "walkFiles":
       var fs: seq[Val]
-      for p in walkFiles(av(0).vStr): fs.add(Val(kind: vkStr, vStr: p))
+      try:
+        for p in globFiles(av(0).vStr): fs.add(Val(kind: vkStr, vStr: p))
+      except GlobError as e:
+        rfail("walkFiles: " & e.msg, line, "ValueError")
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
     of "getEnv":
       let def = if args.len == 2: av(1).vStr else: ""

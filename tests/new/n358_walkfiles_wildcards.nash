@@ -1,0 +1,37 @@
+# walkFiles patterns: walkfiles wildcards
+proc touch(p: string) =
+  createDir(parentDir(p))
+  writeFile(p, "x")
+
+proc show(label: string, xs: seq[string]) =
+  echo label & ": " & join(xs, " ")
+
+if dirExists("g358"):
+  removeDir("g358")
+touch("g358/a1.txt")
+touch("g358/a2.txt")
+touch("g358/ab.txt")
+touch("g358/b1.txt")
+touch("g358/.hidden.txt")
+touch("g358/c.md")
+touch("g358/f10.txt")
+touch("g358/f2.txt")
+touch("g358/sub/x.txt")
+
+show("star", walkFiles("g358/*.txt"))
+show("question", walkFiles("g358/a?.txt"))
+show("set", walkFiles("g358/a[12].txt"))
+show("range", walkFiles("g358/[a-b]1.txt"))
+show("not1", walkFiles("g358/[!a]*.txt"))
+show("not2", walkFiles("g358/[^a]*.txt"))
+show("class", walkFiles("g358/[[:alpha:]][[:digit:]].txt"))
+show("hidden", walkFiles("g358/.*.txt"))
+show("middle", walkFiles("g358/*/x.txt"))
+show("literal", walkFiles("g358/c.md"))
+show("missing", walkFiles("g358/none.txt"))
+show("dir", walkFiles("g358/su*"))
+show("slash", walkFiles("g358/sub/"))
+show("sorted", walkFiles("g358/f*.txt"))
+show("dotslash", walkFiles("./g358/*.md"))
+
+removeDir("g358")

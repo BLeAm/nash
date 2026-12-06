@@ -1,0 +1,28 @@
+# walkFiles patterns: walkfiles globstar
+proc touch(p: string) =
+  createDir(parentDir(p))
+  writeFile(p, "x")
+
+proc show(label: string, xs: seq[string]) =
+  echo label & ": " & join(xs, " ")
+
+if dirExists("g361"):
+  removeDir("g361")
+touch("g361/a.nash")
+touch("g361/lib/b.nash")
+touch("g361/lib/deep/c.nash")
+touch("g361/lib/deep/d.txt")
+touch("g361/.hid/e.nash")
+touch("g361/other/f.txt")
+
+show("all-nash", walkFiles("g361/**/*.nash"))
+show("everything", walkFiles("g361/**"))
+show("deep-braces", walkFiles("g361/**/deep/*.{nash,txt}"))
+show("one", walkFiles("g361/**/c.nash"))
+show("below-lib", walkFiles("g361/lib/**/*.nash"))
+show("twice", walkFiles("g361/**/**/c.nash"))
+show("hidden-dir", walkFiles("g361/.hid/**"))
+show("subdirs-only", walkFiles("g361/*/**"))
+show("none", walkFiles("g361/**/zzz"))
+
+removeDir("g361")

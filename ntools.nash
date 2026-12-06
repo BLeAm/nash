@@ -11,7 +11,9 @@ proc checkSync() =
 
 proc applyPatch(patch: string, skipBuild:bool=false) =
   """
-  เครื่องมือช่วย patch
+  เครื่องมือช่วย patch โดยจะเริ่มจาก --dry-run ก่อน แล้วค่อย patch
+  จากนั้น build ในชื่อของ git branch และ timestamp (สามารถข้ามได้ด้วย skipBuild)
+  แล้วรัน tests และ checkSync ให้
   """
   var p = if patch.endsWith(".py"): patch else: patch & ".py"
   var res = !?python3 {nashPath}/tools/{p} --dry-run
@@ -39,6 +41,7 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
       echo "build is not completed".acColor(acRed)
       return
   echo &"Testing - {new_nash_name}".acColor(acYellow)
-  runTest(&"/repos/nsh/{new_nash_name}")
+  let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
+  runTest(&"/repos/nsh/{nash_bin}")
   checkSync()
 
