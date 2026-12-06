@@ -437,7 +437,11 @@ proc first[T](xs: seq[T]): T = xs[0]          # generic proc
   proc that returns a value it is the result, not a doc; a one-line body
   (`proc f() = "x"`) is never a doc. Only fmt"..." / &"..." interpolate.
   Calls: f(a, b)   x.f(a) (UFCS)   foo a, b (command call at the start of
-  a statement or after = var let return discard). The callee may be any
+  a statement, after = var let return discard, as an if/elif/while
+  condition, after `in` of a for loop and as the right operand of an
+  operator: `if 2 == plusOne 1:`, `echo 1 + plusOne 1`). A name directly
+  followed by a quote is a call with a raw string: f"text" is f(r"text").
+  The callee may be any
   method chain: "a.bak".endsWith ".bak", names().filter (e) => e.len > 2.
   Named arguments (procs, builtins, object construction):
 ```

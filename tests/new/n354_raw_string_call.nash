@@ -1,0 +1,14 @@
+# name"text" is name(r"text"): raw string, no escapes
+proc mirror(s: string): string = s
+proc shout(s: string): string = s & "!"
+echo mirror"test"
+echo shout"hi there"
+echo mirror"a\nb"
+echo "test" == mirror"test"
+let t = mirror'x y'
+echo t
+echo shout"x".len
+if "test" == mirror"test":
+  echo "yes1"
+for m in mirror"ab":
+  echo m

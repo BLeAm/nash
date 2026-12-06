@@ -33,6 +33,8 @@ proc parseStmt(p: var Parser): Stmt
 proc parseBlock(p: var Parser): seq[Stmt]
 proc parseTypeNode(p: var Parser): TypeNode
 proc parseExprOrCommand(p: var Parser): Expr
+proc isCommandCallStart(p: Parser, inOperand = false): bool
+proc parseCommandCall(p: var Parser): Expr
 
 proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
   var buf = ""
@@ -533,6 +535,9 @@ proc parseUnary(p: var Parser): Expr =
   let ln = p.cur.line
   if p.cur.kind == tokNot or p.cur.kind == tokDollar or (p.cur.kind == tokOp and isPrefixOpLexeme(p.cur.lexeme)):
     let op = p.advance().lexeme
+    # NOTE(design): Nim accepts a command call as the operand of a prefix operator (`not w.endsWith "x"`).
+    if p.isCommandCallStart(inOperand = true):
+      return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseCommandCall())
     return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseUnary())
   p.parsePrimary()
 
@@ -561,20 +566,25 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr =
     let prec = binPrec(p.cur)
     if prec < minPrec: break
     let opTok = p.advance()
-    let rhs = p.parseExpr(prec + 1)
+    # NOTE(design): as in Nim, a command call may be the right operand (`2 == plusOne 1`, `1 + foo a`); its arguments run to the
+    # end of the expression, so `1 + foo 2 + 3` is `1 + foo(2 + 3)`.
+    let rhs = if p.isCommandCallStart(inOperand = true): p.parseCommandCall() else: p.parseExpr(prec + 1)
     result = Expr(line: opTok.line, kind: ekBinary, binOp: opTok.lexeme, binLeft: result, binRight: rhs)
 
 # ---- command-call syntax:  `foo a, b`  ==  `foo(a, b)` ----
-# Recognised at the start of a statement and as the right-hand side of `=` / var / let / return / yield / discard, never inside a
-# larger expression. Rule: a dotted name, WHITESPACE, then a token of the same line that can only start an argument.
+# Recognised at the start of a statement, as the right-hand side of `=` / var / let / return / yield / discard, as the condition of
+# `if` / `elif` / `while`, as the iterable of `for`, and (rev 73) as the right operand of a binary operator or the operand of a prefix
+# operator (`inOperand`). Rule: a dotted name, WHITESPACE, then a token of the same line that can only start an argument.
 # `foo (x)` is an ordinary call already; `foo -x` / `foo +x` stay binary operators (write `foo(-x)`).
 # CONTRACT(06->07): relies on Token.spBefore, set by tokenize.
 # Does the token at index `j` start the first argument of a command call? (whitespace before it, on line `line`,
 # and a token that can only start an argument.)
-proc startsCommandArg(p: Parser, j: int, line: int): bool =
+proc startsCommandArg(p: Parser, j: int, line: int, inOperand = false): bool =
   if j >= p.toks.len: return false
   let t = p.toks[j]
   if not t.spBefore or t.line != line: return false
+  # INVARIANT: in operand position `xs [1]` stays an index (`5 + xs [1]`), as before rev 73.
+  if inOperand and t.kind == tokLBracket: return false
   if t.kind == tokLParen:
     # `foo (x) => x + 1`: only when the matching ')' is followed by '=>' (otherwise `foo (x)` is an ordinary call)
     return p.parenIsLambdaHead(j)
@@ -585,12 +595,12 @@ proc startsCommandArg(p: Parser, j: int, line: int): bool =
   else:
     result = false
 
-proc isCommandCallStart(p: Parser): bool =
+proc isCommandCallStart(p: Parser, inOperand = false): bool =
   if p.cur.kind != tokIdent: return false
   var j = p.pos + 1
   while j + 1 < p.toks.len and p.toks[j].kind == tokDot and p.toks[j + 1].kind == tokIdent:
     j += 2
-  result = p.startsCommandArg(j, p.cur.line)
+  result = p.startsCommandArg(j, p.cur.line, inOperand)
 
 # The arguments of a command call (`a, b, name = v` up to the end of the line); `target` is the callee expression.
 proc parseCommandArgs(p: var Parser, target: Expr, ln: int): Expr =
@@ -1016,7 +1026,7 @@ proc parseStmt(p: var Parser): Stmt =
     while p.match(tokComma):
       vars.add(p.parseForTarget(unpack))
     discard p.expect(tokIn, "Expected 'in' in 'for' loop")
-    let iter = p.parseExpr()
+    let iter = p.parseExprOrCommand()
     discard p.expect(tokColon, "Expected ':' after 'for' header")
     let loopBody = unpack & p.parseBlock()
     return Stmt(line: ln, kind: skFor, forVars: vars, forIter: iter, forBody: loopBody)

@@ -497,6 +497,16 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         of "xor", "shl", "shr", "ashr": tokOp
         of "true", "false": tokBool
         else: tokIdent
+      if k == tokIdent and i < src.len and src[i] in {'"', '\''}:
+        # NOTE(design): Nim's generalized raw string literal: `f"text"` is `f(r"text")` (no escapes, a doubled quote is one quote).
+        # The `(` has no whitespace before it (spBefore stays false), so the result is an ordinary call, never a command call.
+        let ln = line
+        let rawArg = readRawStr(src, i, ln, file, src[i])
+        result.add(Token(kind: tokIdent, lexeme: word, line: ln))
+        result.add(Token(kind: tokLParen, lexeme: "(", line: ln))
+        result.add(Token(kind: tokStr, lexeme: rawArg, line: ln))
+        result.add(Token(kind: tokRParen, lexeme: ")", line: ln))
+        continue
       result.add(Token(kind: k, lexeme: word, line: line))
     else:
       cfail("LexerError", "Unexpected character '" & $ch & "'", line, file)
