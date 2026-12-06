@@ -96,6 +96,29 @@ proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string 
     inc i
   cfail("LexerError", "Unterminated raw string literal", line, file)
 
+# The raw string after a name: `f"x"`, `f'x'` and Nim's triple-quoted `f"""x"""` (a newline right after the opening quotes is dropped,
+# the LAST three quotes of a run close the string, so `f""""x""""` holds `"x"`). `i` is at the opening quote; `line` advances over the
+# newlines of a triple-quoted string. A plain `r"""..."""` still goes through readRawStr (unchanged).
+proc readGenRawStr(src: string, i: var int, line: var int, file = ""): string =
+  if src[i] == '"' and i + 2 < src.len and src[i+1] == '"' and src[i+2] == '"':
+    i += 3
+    if i < src.len and src[i] == '\r': inc i
+    if i < src.len and src[i] == '\n':
+      inc i
+      inc line
+    while i < src.len:
+      if i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
+        while i + 3 < src.len and src[i+3] == '"':
+          result.add('"')
+          inc i
+        i += 3
+        return
+      if src[i] == '\n': inc line
+      if src[i] != '\r': result.add(src[i])
+      inc i
+    cfail("LexerError", "Unterminated triple-quoted raw string literal", line, file)
+  result = readRawStr(src, i, line, file, src[i])
+
 # ---- statement-list parentheses: `( stmt; stmt; value )` and the same over several lines ----
 # NOTE(design): line breaks inside brackets are normally dropped. Inside a `(` tokenize emits them as "soft" tokNewline tokens (lexeme
 # "s<column of the next line>", or "s;" for an explicit ';'). resolveParenBlocks keeps them, turned into real tokNewline / tokIndent /
@@ -501,7 +524,7 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         # NOTE(design): Nim's generalized raw string literal: `f"text"` is `f(r"text")` (no escapes, a doubled quote is one quote).
         # The `(` has no whitespace before it (spBefore stays false), so the result is an ordinary call, never a command call.
         let ln = line
-        let rawArg = readRawStr(src, i, ln, file, src[i])
+        let rawArg = readGenRawStr(src, i, line, file)
         result.add(Token(kind: tokIdent, lexeme: word, line: ln))
         result.add(Token(kind: tokLParen, lexeme: "(", line: ln))
         result.add(Token(kind: tokStr, lexeme: rawArg, line: ln))

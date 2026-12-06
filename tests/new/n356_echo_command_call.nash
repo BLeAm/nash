@@ -1,0 +1,12 @@
+# a command call as an argument of echo; `[` does not start one (echo xs [1] + 1 is an index)
+proc plusOne(i: int): int = i + 1
+proc add3(a: int, b: int, c: int): int = a + b + c
+let w = "abc"
+echo plusOne 1
+echo "x", plusOne 2
+echo add3 1, 2, 3
+echo w.startsWith "a"
+echo "a.bak".endsWith ".bak"
+let xs = @[10, 20, 30]
+echo xs [1] + 1
+echo plusOne 1 + 1

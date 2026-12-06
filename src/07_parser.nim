@@ -634,6 +634,15 @@ proc parseExprOrCommand(p: var Parser): Expr =
   if result.kind == ekDot and p.startsCommandArg(p.pos, p.prevLine):
     result = p.parseCommandArgs(result, result.line)
 
+# An argument of `echo`: a command call is allowed (`echo plusOne 1`, `echo w.startsWith "a"`), but `[` never starts its first
+# argument, so `echo xs [1] + 1` is still an index. The arguments of a command call run to the end of the line, as in Nim
+# (`echo add3 1, 2, 3` passes all three numbers to add3).
+proc parseEchoArg(p: var Parser): Expr =
+  if p.isCommandCallStart(inOperand = true): return p.parseCommandCall()
+  result = p.parseExpr()
+  if result.kind == ekDot and p.startsCommandArg(p.pos, p.prevLine, inOperand = true):
+    result = p.parseCommandArgs(result, result.line)
+
 # `defer: X` followed by statements S  ==>  `try: S finally: X`  (runs X when the block is left)
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
   for i in 0 ..< stmts.len:
@@ -988,8 +997,8 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var args: seq[Expr]
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      args.add(p.parseExpr())
-      while p.match(tokComma): args.add(p.parseExpr())
+      args.add(p.parseEchoArg())
+      while p.match(tokComma): args.add(p.parseEchoArg())
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skEcho, echoArgs: args)
 
