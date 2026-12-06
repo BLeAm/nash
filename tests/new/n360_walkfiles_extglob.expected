@@ -1,0 +1,12 @@
+optional: g360/ba.txt g360/baz.txt
+zero-or-more: g360/ba.txt g360/baz.txt g360/bazz.txt
+one-or-more: g360/baz.txt g360/bazz.txt
+exactly-one: g360/barr.txt g360/baz.txt
+not-h: g360b/bar.c g360b/foo.c g360b/readme
+not-stem: g360b/bar.c
+not-ext: g360b/bar.c g360b/foo.c
+either: g360b/bar.c g360b/bar.h g360b/foo.c g360b/foo.h
+with-braces: g360b/foo.c g360b/foo.h g360b/bar.c g360b/bar.h
+repeat-groups: g360b/bar.c g360b/bar.h g360b/foo.c g360b/foo.h
+not-two: g360b/bar.c g360b/bar.h g360b/foo.c g360b/foo.h g360b/readme
+nested: g360b/bar.h g360b/foo.h

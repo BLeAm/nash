@@ -1,0 +1,9 @@
+all-nash: g361/a.nash g361/lib/b.nash g361/lib/deep/c.nash
+everything: g361/a.nash g361/lib/b.nash g361/lib/deep/c.nash g361/lib/deep/d.txt g361/other/f.txt
+deep-braces: g361/lib/deep/c.nash g361/lib/deep/d.txt
+one: g361/lib/deep/c.nash
+below-lib: g361/lib/b.nash g361/lib/deep/c.nash
+twice: g361/lib/deep/c.nash
+hidden-dir: g361/.hid/e.nash
+subdirs-only: g361/lib/b.nash g361/lib/deep/c.nash g361/lib/deep/d.txt g361/other/f.txt
+none:

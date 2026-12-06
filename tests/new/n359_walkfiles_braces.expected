@@ -1,0 +1,14 @@
+pair: g359/a.txt g359/b.txt
+order: g359/b.txt g359/a.txt
+ext: g359/a.txt g359/b.txt g359/f01.txt g359/f02.txt g359/f03.txt g359/f1.txt g359/f10.txt g359/f2.txt g359/c.md
+seq: g359/f1.txt g359/f2.txt
+down: g359/f2.txt g359/f1.txt
+step: g359/f1.txt g359/f10.txt
+pad: g359/f01.txt g359/f02.txt g359/f03.txt
+letters: g359/a.txt g359/b.txt g359/c.md
+nested: g359/a.txt g359/f1.txt g359/f2.txt
+product: g359/a.txt g359/b.txt
+dup: g359/a.txt
+literal1:
+literal2:
+single: g359/a.txt

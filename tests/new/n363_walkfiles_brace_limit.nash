@@ -1,0 +1,2 @@
+# expect-error: brace expansion produces more than
+echo walkFiles("{1..100}{1..100}{1..100}").len

@@ -1,0 +1,11 @@
+plain-paren: g362/x(y).dat
+escaped-paren: g362/x(y).dat
+escaped-brace: g362/x{y}.dat
+space: g362/sp ace.txt
+braces-literal:
+unclosed-brace:
+unclosed-set:
+unclosed-ext:
+empty:
+named: g362/a1.txt
+caught

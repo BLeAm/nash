@@ -1,0 +1,15 @@
+star: g358/a1.txt g358/a2.txt g358/ab.txt g358/b1.txt g358/f10.txt g358/f2.txt
+question: g358/a1.txt g358/a2.txt g358/ab.txt
+set: g358/a1.txt g358/a2.txt
+range: g358/a1.txt g358/b1.txt
+not1: g358/b1.txt g358/f10.txt g358/f2.txt
+not2: g358/b1.txt g358/f10.txt g358/f2.txt
+class: g358/a1.txt g358/a2.txt g358/b1.txt g358/f2.txt
+hidden: g358/.hidden.txt
+middle: g358/sub/x.txt
+literal: g358/c.md
+missing:
+dir:
+slash:
+sorted: g358/f10.txt g358/f2.txt
+dotslash: ./g358/c.md

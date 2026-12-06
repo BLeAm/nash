@@ -1,0 +1,37 @@
+# walkFiles patterns: walkfiles extglob
+proc touch(p: string) =
+  createDir(parentDir(p))
+  writeFile(p, "x")
+
+proc show(label: string, xs: seq[string]) =
+  echo label & ": " & join(xs, " ")
+
+if dirExists("g360"):
+  removeDir("g360")
+if dirExists("g360b"):
+  removeDir("g360b")
+touch("g360/ba.txt")
+touch("g360/baz.txt")
+touch("g360/bazz.txt")
+touch("g360/barr.txt")
+touch("g360b/foo.c")
+touch("g360b/foo.h")
+touch("g360b/bar.c")
+touch("g360b/bar.h")
+touch("g360b/readme")
+
+show("optional", walkFiles("g360/ba?(z).txt"))
+show("zero-or-more", walkFiles("g360/ba*(z).txt"))
+show("one-or-more", walkFiles("g360/ba+(z).txt"))
+show("exactly-one", walkFiles("g360/ba@(z|rr).txt"))
+show("not-h", walkFiles("g360b/!(*.h)"))
+show("not-stem", walkFiles("g360b/!(foo).c"))
+show("not-ext", walkFiles("g360b/*.!(h)"))
+show("either", walkFiles("g360b/@(*.c|*.h)"))
+show("with-braces", walkFiles("g360b/{foo,bar}.@(c|h)"))
+show("repeat-groups", walkFiles("g360b/+(f|b)@(oo|ar).?"))
+show("not-two", walkFiles("g360b/!(foo|bar)*"))
+show("nested", walkFiles("g360b/@(foo|b@(a|x)r).h"))
+
+removeDir("g360")
+removeDir("g360b")
