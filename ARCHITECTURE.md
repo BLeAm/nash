@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 69** (2026-12-05). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 70** (2026-12-06). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -67,6 +67,7 @@ rev 66 = `mod-import6-inspect`: `?name` of a `times` / `json` / `html` name that
 rev 67 = `mod-import7-cleanup`: `from M import <Tab>` completes native and already loaded modules (19); `TypeChecker.strictStd` removed (08, 08b, 19, 21); work board and verified state updated; REPL tests n341, n341b (confirmed green).
 rev 68 = `script-paths`: core builtins `getScriptPath()` (main script directory; start directory for REPL / `-e` / stdin; global `nashScriptDir` in 12, set by 25) and `getNashBinPath()` (binary directory); n342, n342b (confirmed green).
 rev 69 = `script-lib-path`: core builtin `getScrLibPath()` (directory of the file containing the call; rewritten to a literal by the checker (10), a VM builtin only for file-less code); n343, n343b (not yet run).
+rev 70 = `pager-search-parser-fixes`: `:full_help` pager search (`/text`, `?text`, `n`, `N`, Esc clears; `pgStripAnsi`, `pgHighlight`, `pgJump`, `pgReadPattern`, 22); inline `if` expression with an `elif` chain and with `elif` / `else:` on the following lines, at the same indentation or indented (`skipToElifElse`, 07); a command call as the condition of `if` / `elif` / `while` and of the inline `if` (`parseExprOrCommand`, 07); unnamed tuple types `(string, int)`, `tuple[string, int]`, `(name: string, age: int)` (`tupleFieldIsNamed`, `parseTupleFieldList`, 07); `tokenize(src, file, firstLine)` so a parse, type or run time error inside `{expr}` of an interpolated string names the real line (06, 07); `insert` in the string completion list (19) and its `BuiltinDocs` row (16); n344, n344b, n345-n350 (confirmed green: 275 passed, `check_sync` in sync).
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -238,7 +239,8 @@ Errors: compile-time `cfail(kind, msg, line, file)` raises `NashCompileError`; r
   `tkAny` matches everything. `tkObject` has `objFields`, `objParent` (inheritance), `objGenName/objGenArgs`
   (generic instantiation). `tkProc` has `procParams`, `procRet`, `procIsIter`, `procIsPure` (func).
 * `TypeNode`: type syntax (`tnNamed` incl. generic args `tnArgs`, `tnSeq`, `tnTable`, `tnTuple`, `tnProc`,
-  `tnObject`, `tnEnum`).
+  `tnObject`, `tnEnum`). `tnTuple` is written `tuple[a: int, b: string]`, `tuple[string, int]` or without the keyword `(string, int)` /
+  `(a: int, b: string)`; unnamed fields have the name "" and `(T)` is just `T` (`parseTupleFieldList`, 07).
 * `Expr` (kind `ek*`) and `Stmt` (kind `sk*`) are `ref object` variants. The typechecker writes results into
   them (`typ`, `vaKind/vaSlot/vaOwnerProc`, `fastOp`, `callUser`, `forSlots`, …).
 * `Val` (kind `vk*`): ints/floats/strings/bools plus ref wrappers (`SeqRef`, `TabRef`, `TupRef`, `ObjRef`, …).
@@ -441,7 +443,8 @@ A user proc named `mitems`/`mpairs`/`mvalues` takes precedence. Outside a `for` 
   The parser accepts both `name = value` and `name: value` in every call.
 * **Command-call syntax:** `foo a, b` is parsed as `foo(a, b)`; the callee may be a dotted name (`xs.add 5`) and `name = value`
   arguments are accepted (`say "x", level = 2`). It is recognised only (1) at the start of a statement (also an inline body such as
-  `if c: foo a`) and (2) as the right-hand side of `=`, `var`/`let`, `return`/`yield` and `discard` (`parseExprOrCommand`, 07); never
+  `if c: foo a`), (2) as the right-hand side of `=`, `var`/`let`, `return`/`yield` and `discard` and (3) as the condition of `if` / `elif` /
+  `while` and of the inline `if` expression (`if word.endsWith ".py": a else: b`; `parseExprOrCommand`, 07); never
   inside a larger expression (`1 + foo a` is an error, as in Nim) and there is no trailing-block form (`foo x:`). `isCommandCallStart`
   needs a dotted name, WHITESPACE (`Token.spBefore`, set by the lexer: whitespace or a line break directly before the token), then a
   token of the same line that can only start an argument: identifier, int/float/string/bool/nil literal, `not`, `@`, `[`, `{`, `$x`
@@ -916,7 +919,7 @@ named arguments for procs and builtins, and `set[T]`/`HashSet[T]`, are done too.
 | In hot VM paths never bind a heap-owning element of an AST seq/field with `for x in ...` or `let x = seq[i]` (use index access) | perf on `fib(35)`: the copy of `s.ifBranches` entries and of `ProcParamType` showed up as allocation, `rememberCycle` and `eqcopy_`/`eqdestroy_` time; first profile top: `evalExpr` 25%, `callProc` 11%, `=destroy(Val)` 11%, `execStmt` 11% |
 | Untyped lambda parameters are never inferred from the body; the expected proc type is pushed down (`hintLambda`, `Expr.lamHint`) before the lambda is checked | Nim-like (`sugar`) lambdas without a bidirectional inference engine; generic calls check lambdas last so that `T` is already bound |
 | `mitems`/`mpairs`/`mvalues` are a copy-back `for` loop (`Stmt.forMut`, `execMutFor`), not aliasing references | value semantics without `var` references; the write-back in a `finally` keeps partial changes on `break`/`return`/exceptions like Nim's aliasing would |
-| Command calls are parsed only at statement level and as the right-hand side of `=`/var/let/return/discard, and need whitespace + an unambiguous argument start (`Token.spBefore`); `foo -x` stays binary | matches Nim where it matters, cannot change the meaning of any existing expression (`a -1`, `a - 1`, `a[i]`, `f (x)`) |
+| Command calls are parsed only at statement level, as the right-hand side of `=`/var/let/return/discard and as the condition of `if`/`elif`/`while` (rev 70), and need whitespace + an unambiguous argument start (`Token.spBefore`); `foo -x` stays binary | matches Nim where it matters, cannot change the meaning of any existing expression (`a -1`, `a - 1`, `a[i]`, `f (x)`) |
 | Named arguments of builtins are arranged in the type checker from the `BuiltinDocs` `sig` text (parameter names, parsed default expressions); 09/13 stay positional | one source of truth for builtin signatures, no per-builtin change; same lowering as user procs |
 | `!cmd` completion takes command/variable names from `bash -c 'compgen ...'` and file names from the native `completeFilePath`; the ghost hint skips bash | the user's shell knows its commands; a process per key press would make typing lag |
 | The `:full_help` manual is a markup text rendered at run time, with builtins and keywords generated from the tables | the hand-written builtin list of the old manual had already fallen behind; generated parts cannot |

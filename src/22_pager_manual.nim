@@ -342,9 +342,9 @@ let (a, b) = (1, "x")     # tuple destructuring
 ```
   Types: int float bool string void | seq[T] | Table[K, V] | HashSet[T]
   (also OrderedSet[T], set[T]: one type, insertion order) | tuple[a: int,
-  b: string] | object | enum | ref object | proc(x: int): int | JsonNode |
-  Regex | Process | HtmlNode. User types: `type Name = ...` (also generic,
-  see 6).
+  b: string] | (string, int) (an unnamed tuple, also tuple[string, int]) |
+  object | enum | ref object | proc(x: int): int | JsonNode | Regex |
+  Process | HtmlNode. User types: `type Name = ...` (also generic, see 6).
   Value semantics: `var b = a` copies a seq/Table/tuple/object. For sharing
   use `type Node = ref object` or newRef(x); isNil(r), deref(r).
   Conversions: int(x) float(x) bool(x) $x (to string) parseInt parseFloat
@@ -372,6 +372,9 @@ elif x < 0:
 else:
   echo "zero"
 let kind = if x > 0: "pos" else: "other"      # also as an expression
+let sign = if x > 0: 1 elif x < 0: -1 else: 0   # elif works as well
+if name.endsWith ".py":                       # a command call as condition
+  echo "python"
 while n < 10:
   echo n
   n += 1

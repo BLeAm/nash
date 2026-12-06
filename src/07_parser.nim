@@ -32,6 +32,7 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr
 proc parseStmt(p: var Parser): Stmt
 proc parseBlock(p: var Parser): seq[Stmt]
 proc parseTypeNode(p: var Parser): TypeNode
+proc parseExprOrCommand(p: var Parser): Expr
 
 proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
   var buf = ""
@@ -59,7 +60,10 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
         cfail("ParseError", "Unclosed '{' in string interpolation", line, file)
       let innerCode = raw[start ..< i].strip()
       inc i
-      var subParser = Parser(toks: tokenize(innerCode, file), pos: 0, file: file)
+      # the tokens of `{expr}` carry the line of the string (plus the line breaks before the '{' in a multi-line string),
+      # so a parse, type or run time error in it names the right line instead of always 1
+      let innerLine = line + raw[0 ..< start].count('\n')
+      var subParser = Parser(toks: tokenize(innerCode, file, innerLine), pos: 0, file: file)
       let subExpr = subParser.parseExpr()
       result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
     elif raw[i] == '}' and i + 1 < raw.len and raw[i+1] == '}':
@@ -103,23 +107,43 @@ proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
       if not p.match(tokComma): break
     discard p.expect(tokRParen)
 
+# Does the tuple field list at the cursor start with named fields (`a: int` / `a, b: int`)? Otherwise it is a list of types
+# (`tuple[string, int]`, `(string, seq[int])`).
+proc tupleFieldIsNamed(p: Parser): bool =
+  var j = p.pos
+  while j + 1 < p.toks.len and p.toks[j].kind == tokIdent and p.toks[j + 1].kind == tokComma: j += 2
+  result = j + 1 < p.toks.len and p.toks[j].kind == tokIdent and p.toks[j + 1].kind == tokColon
+
+# The fields of a tuple type after its opening bracket, up to and including `closer` (']' of `tuple[..]`, ')' of `(..)`).
+proc parseTupleFieldList(p: var Parser, closer: TokKind): seq[tuple[name: string, typ: TypeNode]] =
+  if p.match(closer): return
+  while true:
+    if p.tupleFieldIsNamed():
+      var names = @[p.advance().lexeme]
+      while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
+      discard p.expect(tokColon)
+      let ft = p.parseTypeNode()
+      for n in names: result.add((n, ft))
+    else:
+      result.add(("", p.parseTypeNode()))
+    if not p.match(tokComma): break
+    if p.cur.kind == closer: break
+  discard p.expect(closer)
+
 proc parseTypeNode(p: var Parser): TypeNode =
   let ln = p.cur.line
   if p.match(tokTuple):
     discard p.expect(tokLBracket, "Expected '[' after 'tuple'")
-    var fields: seq[tuple[name: string, typ: TypeNode]]
-    if not p.match(tokRBracket):
-      while true:
-        if p.cur.kind == tokIdent and (p.peek().kind == tokColon or p.peek().kind == tokComma):
-          var names = @[p.advance().lexeme]
-          while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
-          discard p.expect(tokColon)
-          let ft = p.parseTypeNode()
-          for n in names: fields.add((n, ft))
-        else:
-          fields.add(("", p.parseTypeNode()))
-        if not p.match(tokComma): break
-      discard p.expect(tokRBracket)
+    let fields = p.parseTupleFieldList(tokRBracket)
+    return TypeNode(line: ln, kind: tnTuple, tnTupFields: fields)
+
+  if p.match(tokLParen):
+    # Nim's tuple type without the keyword: `(string, int)`, `(name: string, age: int)`; `(T)` is just T
+    let fields = p.parseTupleFieldList(tokRParen)
+    if fields.len == 0:
+      cfail("ParseError", "Expected a type, got '()'", ln, p.file)
+    if fields.len == 1 and fields[0].name.len == 0:
+      return fields[0].typ
     return TypeNode(line: ln, kind: tnTuple, tnTupFields: fields)
 
   if p.match(tokProc):
@@ -186,6 +210,22 @@ proc parenIsLambdaHead(p: Parser, j: int): bool =
     inc k
   result = k < p.toks.len and p.toks[k].kind == tokArrow
 
+# A multi-line inline `if` expression: `elif` / `else:` may start the next line, at the same indentation as the `if`
+# (`var s = if a: 1` NEWLINE `elif b: 2` NEWLINE `else: 3`) or indented (the lexer then emits an INDENT, and a DEDENT after the
+# last branch). Moves to that `elif` / `else` and returns the number of INDENT tokens it passed; otherwise it changes nothing.
+# NOTE(design): an inline `if` without `else:` is an error anyway, so looking for the next line can't take a token of an
+# enclosing statement.
+proc skipToElifElse(p: var Parser): int =
+  var j = p.pos
+  var ind = 0
+  while j < p.toks.len and p.toks[j].kind in {tokNewline, tokIndent}:
+    if p.toks[j].kind == tokIndent: inc ind
+    inc j
+  if j > p.pos and j < p.toks.len and p.toks[j].kind in {tokElif, tokElse}:
+    p.pos = j
+    return ind
+  0
+
 proc parsePrimary(p: var Parser): Expr =
   let ln = p.cur.line
   case p.cur.kind
@@ -241,7 +281,7 @@ proc parsePrimary(p: var Parser): Expr =
     let ifStart = p.pos
     let ifPrev = p.prevLine
     discard p.advance()
-    let cond = p.parseExpr()
+    let cond = p.parseExprOrCommand()
     discard p.expect(tokColon, "Expected ':' in inline 'if' expression")
     if p.cur.kind == tokNewline:
       # multi-line `if ...:` / `elif` / `else:` used as an expression:
@@ -250,10 +290,30 @@ proc parsePrimary(p: var Parser): Expr =
       p.prevLine = ifPrev
       return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
     let tExpr = p.parseExpr()
+    result = Expr(line: ln, kind: ekIfExpr, ifeCond: cond, ifeThen: tExpr)
+    var tail = result
+    var openIndents = p.skipToElifElse()
+    while p.cur.kind == tokElif:
+      # `if a: x elif b: y else: z` is nested ekIfExpr nodes: the `elif` is the `else` of the one before
+      let eln = p.advance().line
+      let c2 = p.parseExprOrCommand()
+      discard p.expect(tokColon, "Expected ':' after 'elif' condition")
+      let t2 = p.parseExpr()
+      let node = Expr(line: eln, kind: ekIfExpr, ifeCond: c2, ifeThen: t2)
+      tail.ifeElse = node
+      tail = node
+      openIndents += p.skipToElifElse()
     discard p.expect(tokElse, "Inline 'if' expression requires 'else:'")
     discard p.expect(tokColon, "Expected ':' after 'else'")
-    let eExpr = p.parseExpr()
-    result = Expr(line: ln, kind: ekIfExpr, ifeCond: cond, ifeThen: tExpr, ifeElse: eExpr)
+    tail.ifeElse = p.parseExpr()
+    while openIndents > 0:
+      # the DEDENT that closes an indented `elif` / `else:` continuation
+      var j = p.pos
+      while j < p.toks.len and p.toks[j].kind == tokNewline: inc j
+      if j < p.toks.len and p.toks[j].kind == tokDedent:
+        p.pos = j + 1
+        dec openIndents
+      else: break
   of tokIdent:
     if p.cur.lexeme == "fromJson" and p.peek().kind == tokLParen:
       discard p.advance(); discard p.advance()
@@ -925,13 +985,13 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var branches: seq[tuple[cond: Expr, body: seq[Stmt]]]
     var elseBody: seq[Stmt]
-    let c0 = p.parseExpr()
+    let c0 = p.parseExprOrCommand()
     discard p.expect(tokColon, "Expected ':' after 'if' condition")
     branches.add((c0, p.parseBlock()))
     while true:
       while p.match(tokNewline): discard
       if p.match(tokElif):
-        let ec = p.parseExpr()
+        let ec = p.parseExprOrCommand()
         discard p.expect(tokColon, "Expected ':' after 'elif' condition")
         branches.add((ec, p.parseBlock()))
       elif p.match(tokElse):
@@ -943,7 +1003,7 @@ proc parseStmt(p: var Parser): Stmt =
 
   of tokWhile:
     discard p.advance()
-    let cond = p.parseExpr()
+    let cond = p.parseExprOrCommand()
     discard p.expect(tokColon, "Expected ':' after 'while' condition")
     return Stmt(line: ln, kind: skWhile, whileCond: cond, whileBody: p.parseBlock())
 

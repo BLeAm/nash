@@ -1,0 +1,10 @@
+# unnamed tuple types: (string, int), tuple[string, int] and (int), which is just int
+var a: (string, int)
+a = ("x", 1)
+let (s, n) = a
+echo s & ":" & $n
+var b: tuple[string, int] = ("q", 2)
+let (s2, n2) = b
+echo s2 & ":" & $n2
+var d: (int) = 5
+echo d + 1

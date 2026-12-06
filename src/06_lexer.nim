@@ -232,10 +232,10 @@ proc resolveParenBlocks(toks: var seq[Token]) =
       outp.add(toks[idx])
   toks = outp
 
-proc tokenize(src: string, file = ""): seq[Token] =
+proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
   var
     i = 0
-    line = 1
+    line = firstLine       # `firstLine` > 1 for the {expr} of an interpolated string (07), so its errors name the real line
     indentStack = @[0]
     parenDepth = 0
     parenKinds: seq[char]     # innermost bracket kind: '(' '[' '{'

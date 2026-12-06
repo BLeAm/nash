@@ -1,0 +1,5 @@
+# named fields in the `(..)` form of a tuple type, also `x, y: int` for several fields
+var c: (name: string, age: int) = (name: "bo", age: 3)
+echo c.name & " " & $c.age
+var e: (x, y: int) = (x: 1, y: 2)
+echo e.x + e.y
