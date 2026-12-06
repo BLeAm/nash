@@ -1,0 +1,20 @@
+# inline if expression: elif chains, a command call as condition, `elif` / `else:` on the next lines;
+# `if` / `elif` statements take a command call as condition too
+let word = "mod"
+let a = if word == "test": "T" elif word == "mod": "M" else: "other"
+echo a
+var s = if word.endsWith '.py': word else: word & '.py'
+echo s
+let n = 5
+let kind = if n < 0: "neg" elif n == 0: "zero" elif n < 10: "small" else: "big"
+echo kind
+let m = if word == "x": 1
+elif word == "mod": 2
+else: 3
+echo m
+let p = if word.startsWith "m": "yes" else: "no"
+echo p
+if word.endsWith "x":
+  echo "no"
+elif word.endsWith "od":
+  echo "stmt elif ok"

@@ -1,0 +1,8 @@
+# insert works on a string variable
+var s = "world"
+s.insert("hello ", 0)
+echo s
+s.insert("!", s.len)
+echo s
+s.insert("XY", 5)
+echo s

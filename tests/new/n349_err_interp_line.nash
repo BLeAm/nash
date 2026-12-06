@@ -1,0 +1,4 @@
+# expect-error: line 4
+var n = 0
+echo "start"
+echo &"result {1/n}"

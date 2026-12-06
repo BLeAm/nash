@@ -1,0 +1,8 @@
+# inline if expression continued on indented lines
+let n = 7
+let size = if n < 5: "small"
+           elif n < 10: "medium"
+           else: "large"
+echo size
+let after = 1
+echo after

@@ -1,0 +1,16 @@
+# unnamed tuple types in a parameter, a result and a seq
+proc swap(p: (string, int)): (int, string) =
+  let (x, y) = p
+  return (y, x)
+let r = swap(("k", 7))
+let (n, s) = r
+echo $n & s
+var items: seq[(string, int)]
+items.add(("a", 1))
+items.add(("b", 2))
+var total = 0
+for it in items:
+  let (k, v) = it
+  total += v
+  echo k
+echo total

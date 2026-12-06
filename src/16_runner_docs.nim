@@ -281,7 +281,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "reversed", sig: "reversed(xs: seq[T] | string): seq[T] | string", category: "Seq", desc: "A reversed copy of `xs`; a string is reversed by code points (not bytes)."),
   BuiltinDoc(name: "deduplicate", sig: "deduplicate(xs: seq[T]): seq[T]", category: "Seq", desc: "A copy of `xs` without repeated elements."),
   BuiltinDoc(name: "delete", sig: "delete(s: var seq[T], i: int)", category: "Seq", desc: "Remove the element at index `i` (raises IndexDefect when out of range)."),
-  BuiltinDoc(name: "insert", sig: "insert(s: var seq[T], item: T, i: int = 0)", category: "Seq", desc: "Insert `item` before index `i` of a mutable seq (or of a string variable, with a string `item`); default 0, `i == len(s)` appends, IndexDefect when out of range."),
+  BuiltinDoc(name: "insert", sig: "insert(s: var seq[T] | var string, item: T | string, i: int = 0)", category: "String/Seq", desc: "Insert `item` before index `i` of a mutable seq, or of a string variable (then `item` is a string); default 0, `i == len(s)` appends, IndexDefect when out of range."),
   BuiltinDoc(name: "any", sig: "any(xs: seq[T], pred: proc(x: T): bool): bool", category: "Seq/Functional", desc: "True when `pred` holds for at least one element."),
   BuiltinDoc(name: "all", sig: "all(xs: seq[T], pred: proc(x: T): bool): bool", category: "Seq/Functional", desc: "True when `pred` holds for every element."),
   BuiltinDoc(name: "getOrDefault", sig: "getOrDefault(t: Table[K,V], key: K, default: V): V", category: "Table/JSON", desc: "The value for `key`, or `default` when the key is missing."),

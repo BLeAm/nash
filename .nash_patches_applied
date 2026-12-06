@@ -90,3 +90,7 @@ mod-import7-cleanup
 script-paths
 script-lib-path
 claude-pager-search
+claude-parser-fixes
+claude-parser-fixes2
+claude-parser-tests
+claude-docs-rev70
