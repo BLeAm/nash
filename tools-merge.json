@@ -4,7 +4,9 @@
 "include":[
   "tools/patch_engine.py",
   "tools/patch_template.py",
-  "tools/check_sync.py"
+  "tools/check_sync.py",
+  "tools/run_repl_tests.py",
+  "run_tests.py"
 ],
 "exclude":[],
 "output": "tools.txt"

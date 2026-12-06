@@ -1,0 +1,9 @@
+proc impAdd(a: int, b: int = 1): int =
+  "Add two numbers.\nSecond line."
+  a + b
+
+proc impFirst[T](xs: seq[T]): T =
+  "First element."
+  xs[0]
+
+var impCounter = 5

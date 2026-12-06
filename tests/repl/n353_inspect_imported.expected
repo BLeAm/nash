@@ -1,0 +1,11 @@
+~Procedure: && impAdd
+~Signature: && proc impAdd(a: int, b: int = 1): int
+~Docstring: && Add two numbers.
+~Second line.
+~Generic proc: && impFirst
+~Signature: && proc impFirst[T]
+~Docstring: && First element.
+~Variable: && impCounter
+~Type: && int
+~Value: && 5
+NOT: Expression:

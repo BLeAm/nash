@@ -11,3 +11,5 @@ var
   else: argv.rest[0]
 
 !nim c -d:danger {arch} -o:./{output} nash.nim
+!strip {output}
+!cp {output} nash_latest

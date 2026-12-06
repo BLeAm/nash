@@ -94,3 +94,6 @@ claude-parser-fixes
 claude-parser-fixes2
 claude-parser-tests
 claude-docs-rev70
+claude-proc-docstring
+claude-proc-docstring-repl-test
+import-inspect-doc

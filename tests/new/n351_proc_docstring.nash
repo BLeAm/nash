@@ -1,0 +1,58 @@
+# Doc strings of procs (07): a plain string literal alone on the first line of a block body is documentation,
+# unless it is the value of the proc. None of this may change the result of a call.
+proc oneLiner(): string = "hello"
+
+proc onlyValue(): string =
+  "value"
+
+proc docThenValue(): string =
+  "this is a doc"
+  "value2"
+
+proc docVoid() =
+  "doc of a void proc"
+
+proc docVoidThenEcho() =
+  "prints something"
+  echo "in docVoidThenEcho"
+
+proc docBlock(x: int): int =
+  """
+  Multi line
+  doc.
+  """
+  result = x + 1
+
+proc plainBraces(): string =
+  "text with {braces} is still a plain string"
+  "ok"
+
+proc fmtValue(n: int): string =
+  &"n={n}"
+
+proc withDefault(a: int, b: int = 10): int =
+  "adds a and b"
+  a + b
+
+iterator countTo(n: int): int =
+  "yields 1..n"
+  for i in 1 .. n:
+    yield i
+
+proc first[T](xs: seq[T]): T =
+  "first element of a seq"
+  xs[0]
+
+echo oneLiner()
+echo onlyValue()
+echo docThenValue()
+docVoid()
+echo "after docVoid"
+docVoidThenEcho()
+echo docBlock(41)
+echo plainBraces()
+echo fmtValue(3)
+echo withDefault(1)
+echo withDefault(1, 2)
+for i in countTo(3): echo i
+echo first(@[7, 8, 9])

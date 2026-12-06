@@ -788,7 +788,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       elif seenDefault:
         cfail("TypeError", "Required parameter '" & p.name & "' cannot follow default parameter", s.line, tc.curFile)
       pTypes.add(ProcParamType(name: p.name, typ: pt, isVar: p.isVar,
-                               hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr))
+                               hasDefault: not p.defaultExpr.isNil, defaultExpr: p.defaultExpr,
+                               defaultSrc: p.defaultSrc))
     let retT = tc.resolveType(s.procRet)
     if s.procIsIter:
       if retT.kind == tkVoid:
@@ -801,7 +802,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       cfail("TypeError", "converter '" & s.procName & "' must take exactly one (non-var) parameter and return a value",
             s.line, tc.curFile)
     let fnT = NType(kind: tkProc, procParams: pTypes, procRet: retT, procIsIter: s.procIsIter,
-                    procIsPure: s.procIsFunc)
+                    procIsPure: s.procIsFunc, procDoc: s.procDoc)
     s.procResolvedType = fnT
     let (isG, pSlot) = tc.declareProcSym(s.procName, fnT)
     s.procIsGlobal = isG

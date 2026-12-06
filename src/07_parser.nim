@@ -93,6 +93,7 @@ proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
       var isVar = false
       var t: TypeNode = nil
       var defExpr: Expr = nil
+      var defSrc = ""
       if allowUntyped and p.cur.kind != tokColon:
         discard     # untyped lambda parameter(s): the type comes from the context (hintLambda, 08)
       else:
@@ -102,8 +103,9 @@ proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
         if p.cur.kind == tokAssign and p.cur.lexeme == "=":
           discard p.advance()
           defExpr = p.parseExpr()
+          defSrc = exprToSrc(defExpr)
       for n in names:
-        result.add(ParamDecl(name: n, typ: t, isVar: isVar, defaultExpr: defExpr))
+        result.add(ParamDecl(name: n, typ: t, isVar: isVar, defaultExpr: defExpr, defaultSrc: defSrc))
       if not p.match(tokComma): break
     discard p.expect(tokRParen)
 
@@ -1130,8 +1132,18 @@ proc parseStmt(p: var Parser): Stmt =
     if p.match(tokColon): ret = p.parseTypeNode()
     discard p.expect(tokAssign, "Expected '=' before proc body")
     var body: seq[Stmt]
+    var procDoc = ""
     if p.cur.kind == tokNewline:
       body = p.parseBlock()
+      # RULE(doc string, rev 71; shown by `?name`, 21): a plain string literal (`"..."`, `'...'`, a triple-quoted string, `r"..."`; an
+      # interpolated `fmt"..."` / `&"..."` is another token and never matches) that is the whole FIRST statement of a block body
+      # is the doc when more statements follow OR the proc returns void. With more statements it is removed from the body (no run
+      # time cost); as the only statement of a void proc it stays (an empty body is never produced). As the only statement of a
+      # value-returning proc it is the result, and a one-line body (`proc f() = "x"`, the `else` branch) is never a doc.
+      if body.len > 0 and body[0].kind == skExpr and body[0].exprStmt.kind == ekStr and
+         (body.len > 1 or (ret.kind == tnNamed and ret.tnName == "void")):
+        procDoc = cleanDocString(body[0].exprStmt.strVal)
+        if body.len > 1: body.delete(0)
     else:
       body = @[p.parseStmt()]      # parseStmt consumes the line end itself (same as parseBlock's one-line form)
     var genId = 0
@@ -1141,7 +1153,8 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skProc, procName: name, procExported: exported,
                 procParams: params, procRet: ret, procBody: body,
                 procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl,
-                procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId)
+                procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId,
+                procDoc: procDoc)
 
   of tokReturn:
     let isYield = p.cur.lexeme == "yield"

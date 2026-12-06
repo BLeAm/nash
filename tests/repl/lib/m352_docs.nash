@@ -1,0 +1,28 @@
+proc greet(name: string, times: int = 1, loud: bool = false): string =
+  """
+  Builds a greeting.
+  times is how often it is repeated.
+  """
+  result = name
+
+proc area(w: float, h: float): float =
+  "Area of a rectangle."
+  w * h
+
+proc bump(x: var int) =
+  "Adds one to x."
+  x += 1
+
+proc plain(a: int): int = a
+
+proc over(a: int): int =
+  "int version"
+  a
+
+proc over(a: string): string =
+  "string version"
+  a
+
+proc first[T](xs: seq[T]): T =
+  "First element."
+  xs[0]

@@ -431,6 +431,11 @@ proc first[T](xs: seq[T]): T = xs[0]          # generic proc
 ```
   Overloading by parameter types; the best match wins, a tie is an error.
   User procs shadow builtins of the same name when their types fit.
+  Doc string: a string literal alone on the first line of a block body,
+  followed by more statements (or in a proc that returns nothing), is the
+  documentation of the proc; `?name` prints it. As the only statement of a
+  proc that returns a value it is the result, not a doc; a one-line body
+  (`proc f() = "x"`) is never a doc. Only fmt"..." / &"..." interpolate.
   Calls: f(a, b)   x.f(a) (UFCS)   foo a, b (command call at the start of
   a statement or after = var let return discard). The callee may be any
   method chain: "a.bak".endsWith ".bak", names().filter (e) => e.len > 2.
@@ -673,6 +678,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   _N                the value of Out[N], e.g. `_3 + 10`
   name?  ?name      type, signature, value or documentation of a symbol,
                     builtin, type or expression (`xs?` lists its methods)
+                    a user proc: parameter names, defaults, doc string
   ?alias            an imported module: file, import filters, its exports
                     (a native module shows `built in` as its file)
   ?alias.name       one member: signature, value, type or documentation
@@ -681,7 +687,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   :full_help        this manual (pager keys: j k Space b g G / ? n N q)
   :whos             table of all variables (kind, type, value)
   :vars             variables as `var name: type = value`
-  :procs            user procs and their types
+  :procs            user procs: signature and first line of the doc string
   :types            user types (enums, objects, aliases)
   :modules          loaded modules: alias, number of exports and notes
                     (native, strict (*), qualified only, from:, except:,

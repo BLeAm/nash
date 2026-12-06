@@ -124,7 +124,8 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
       of ":procs":
         for name, info in tc.globalScope.syms:
           if info.typ.kind == tkProc:
-            echo "  ", CYellow & name & CReset, ": ", $info.typ
+            let pdoc = docFirstLine(info.typ.procDoc)
+            echo "  ", procSigColored(tc, name, info.typ), (if pdoc.len > 0: CDim & "   # " & pdoc & CReset else: "")
       of ":pwd":
         echo getCurrentDir()
       of ":cd":

@@ -1,0 +1,9 @@
+
+:load lib/m352_docs.nash
+?greet
+?area
+?bump
+?plain
+?over
+?first
+:procs

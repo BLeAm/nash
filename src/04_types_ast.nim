@@ -33,6 +33,7 @@ type
     isVar: bool
     hasDefault: bool
     defaultExpr: Expr
+    defaultSrc: string          # the default value as written (display only: `?name`, `:procs`; empty = not recorded)
 
   NType = ref object
     isRef: bool
@@ -64,6 +65,7 @@ type
       procRet: NType
       procIsIter: bool
       procIsPure: bool
+      procDoc: string             # doc string of a user proc (07 extracts it, 11 copies it); display only, not part of the type identity
 
   TypeNodeKind = enum
     tnNamed, tnSeq, tnTable, tnTuple, tnEnum, tnObject, tnProc
@@ -108,6 +110,7 @@ type
     typ: TypeNode
     isVar: bool
     defaultExpr: Expr
+    defaultSrc: string          # exprToSrc(defaultExpr), taken by the parser before the checker can rewrite the expression
 
   ShellMode = enum
     smExitCode, smOutput, smBoth
@@ -294,6 +297,7 @@ type
       procGenericNames: seq[string]
       procGenericConstraints: seq[seq[string]]
       procGenericId: int          # index into the parser's table of generic declaration tokens
+      procDoc: string             # doc string (cleaned), empty when the proc has none; see the rule at the `tokProc` branch of parseStmt (07)
     of skTry:
       tryBody: seq[Stmt]
       excVar: string
@@ -498,4 +502,65 @@ proc `$`(t: NType): string =
       ps.add((if p.isVar: "var " else: "") & $p.typ)
     result = "proc(" & ps.join(", ") & "): " & $t.procRet
   if t.isRef and t.kind != tkHtml: result = "ref " & result
+
+# ---- display helpers: a default value as source text, and a doc string without its source indentation (rev 71) ----
+# `exprToSrc` is called by the parser (07) right after it parsed a default value, i.e. BEFORE the checker rewrites the expression
+# in place (6.2), and by `?name` / `:procs` (21) as a fallback. It is display only: a form it does not know prints as `...`.
+proc exprToSrc(e: Expr): string
+
+proc srcOperand(x: Expr): string =
+  if not x.isNil and x.kind in {ekBinary, ekIfExpr}: "(" & exprToSrc(x) & ")"
+  else: exprToSrc(x)
+
+proc exprToSrc(e: Expr): string =
+  if e.isNil: return ""
+  case e.kind
+  of ekInt: result = $e.intVal
+  of ekFloat: result = $e.floatVal
+  of ekBool: result = $e.boolVal
+  of ekNil: result = "nil"
+  of ekStr:
+    result = "\"" & e.strVal.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") & "\""
+  of ekIdent: result = e.identName
+  of ekUnary:
+    let sp = if e.unOp.len > 0 and e.unOp[^1] in {'a'..'z', 'A'..'Z'}: " " else: ""
+    result = e.unOp & sp & srcOperand(e.unExpr)
+  of ekBinary:
+    result = srcOperand(e.binLeft) & " " & e.binOp & " " & srcOperand(e.binRight)
+  of ekIfExpr:
+    result = "if " & exprToSrc(e.ifeCond) & ": " & exprToSrc(e.ifeThen) & " else: " & exprToSrc(e.ifeElse)
+  of ekSeqLit:
+    var items: seq[string]
+    for x in e.seqItems: items.add(exprToSrc(x))
+    result = "@[" & items.join(", ") & "]"
+  of ekTupleLit:
+    var items: seq[string]
+    for ti in e.tupItems: items.add((if ti.name.len > 0: ti.name & ": " else: "") & exprToSrc(ti.val))
+    result = "(" & items.join(", ") & ")"
+  of ekDot:
+    result = srcOperand(e.dotTarget) & "." & e.dotField
+  of ekCall:
+    var args: seq[string]
+    for a in e.callArgs: args.add(exprToSrc(a))
+    for na in e.callNamed: args.add(na.name & " = " & exprToSrc(na.val))
+    result = exprToSrc(e.callTarget) & "(" & args.join(", ") & ")"
+  else:
+    result = "..."
+
+# Python's `inspect.cleandoc`: the first line is stripped, the common indentation of the other lines is removed, blank lines at
+# the start and at the end are dropped. A one-line doc string stays as it is (trimmed).
+proc cleanDocString(s: string): string =
+  let lines = s.replace("\r", "").split('\n')
+  var minInd = high(int)
+  for i in 1 ..< lines.len:
+    let st = lines[i].strip(trailing = false)
+    if st.len > 0: minInd = min(minInd, lines[i].len - st.len)
+  if minInd == high(int): minInd = 0
+  var cleaned: seq[string]
+  for i, l in lines:
+    if i == 0: cleaned.add(l.strip())
+    else: cleaned.add((if l.len > minInd: l.substr(minInd) else: "").strip(leading = false))
+  while cleaned.len > 0 and cleaned[0].len == 0: cleaned.delete(0)
+  while cleaned.len > 0 and cleaned[^1].len == 0: cleaned.setLen(cleaned.len - 1)
+  result = cleaned.join("\n")
 

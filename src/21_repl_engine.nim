@@ -343,6 +343,115 @@ proc printTypeInfo(name: string, t: NType) =
   else:
     echo CBold & CCyan & "Definition:" & CReset & " " & $t
 
+# ---- user procs in `?name`, `?alias.name` and `:procs` (rev 71): parameter names, `var`, defaults and the doc string ----
+# NOTE(design): `$` of a proc type (04) stays `proc(string, int): string` (error messages, sigKey); only these helpers print names.
+proc typeNodeSrc(tn: TypeNode): string =
+  if tn.isNil: return "?"
+  case tn.kind
+  of tnNamed:
+    result = (if tn.tnModule.len > 0: tn.tnModule & "." else: "") & tn.tnName
+    if tn.tnArgs.len > 0:
+      var a: seq[string]
+      for x in tn.tnArgs: a.add(typeNodeSrc(x))
+      result.add("[" & a.join(", ") & "]")
+  of tnSeq:
+    result = "seq[" & typeNodeSrc(tn.tnSeqElem) & "]"
+  of tnTable:
+    result = "Table[" & typeNodeSrc(tn.tnTabKey) & ", " & typeNodeSrc(tn.tnTabVal) & "]"
+  of tnTuple:
+    var a: seq[string]
+    for f in tn.tnTupFields: a.add((if f.name.len > 0: f.name & ": " else: "") & typeNodeSrc(f.typ))
+    result = "tuple[" & a.join(", ") & "]"
+  of tnProc:
+    var a: seq[string]
+    for f in tn.tnProcParams: a.add((if f.isVar: "var " else: "") & typeNodeSrc(f.typ))
+    result = "proc(" & a.join(", ") & ")"
+    if not tn.tnProcRet.isNil and not (tn.tnProcRet.kind == tnNamed and tn.tnProcRet.tnName == "void"):
+      result.add(": " & typeNodeSrc(tn.tnProcRet))
+  of tnEnum: result = "enum"
+  of tnObject: result = "object"
+  if tn.isRef: result = "ref " & result
+
+proc procDeclName(name: string): string =
+  if isPlainIdent(name): name else: "`" & name & "`"
+
+# `proc add2(a: int, b: int = 1): int` (iterator / func likewise); a void result is not printed.
+proc procSigStr(name: string, t: NType): string =
+  let kw = if t.procIsIter: "iterator" elif t.procIsPure: "func" else: "proc"
+  var ps: seq[string]
+  for p in t.procParams:
+    var s = (if p.name.len > 0: p.name & ": " else: "") & (if p.isVar: "var " else: "") & $p.typ
+    if p.hasDefault:
+      var ds = p.defaultSrc
+      if ds.len == 0 and not p.defaultExpr.isNil: ds = exprToSrc(p.defaultExpr)
+      if ds.len == 0: ds = "..."
+      s.add(" = " & ds)
+    ps.add(s)
+  result = kw & " " & procDeclName(name) & "(" & ps.join(", ") & ")"
+  if not t.procRet.isNil and t.procRet.kind != tkVoid: result.add(": " & $t.procRet)
+
+# `proc name[T: A | B](x: T, n: int = 0): T` of a generic template (still the parsed declaration).
+proc genericProcSigStr(name: string, s: Stmt): string =
+  let kw = if s.procIsIter: "iterator" elif s.procIsFunc: "func" elif s.procIsConv: "converter" else: "proc"
+  var gs: seq[string]
+  for i, g in s.procGenericNames:
+    var c = g
+    if i < s.procGenericConstraints.len and s.procGenericConstraints[i].len > 0:
+      c.add(": " & s.procGenericConstraints[i].join(" | "))
+    gs.add(c)
+  var ps: seq[string]
+  for p in s.procParams:
+    var x = p.name & ": " & (if p.isVar: "var " else: "") & typeNodeSrc(p.typ)
+    if not p.defaultExpr.isNil:
+      var ds = p.defaultSrc
+      if ds.len == 0: ds = exprToSrc(p.defaultExpr)
+      if ds.len == 0: ds = "..."
+      x.add(" = " & ds)
+    ps.add(x)
+  result = kw & " " & procDeclName(name) & "[" & gs.join(", ") & "](" & ps.join(", ") & ")"
+  if not s.procRet.isNil and not (s.procRet.kind == tnNamed and s.procRet.tnName == "void"):
+    result.add(": " & typeNodeSrc(s.procRet))
+
+proc colorSig(tc: TypeChecker, sig: string): string =
+  result = sig
+  try: result = highlightNashLine(sig, tc)
+  except CatchableError: discard
+
+proc procSigColored(tc: TypeChecker, name: string, t: NType): string =
+  colorSig(tc, procSigStr(name, t))
+
+proc docFirstLine(doc: string): string =
+  let nl = doc.find('\n')
+  if nl < 0: doc else: doc[0 ..< nl]
+
+proc printDocstring(doc: string) =
+  if doc.len == 0: return
+  let lines = doc.split('\n')
+  echo CBold & CCyan & "Docstring:" & CReset & "  " & lines[0]
+  for i in 1 ..< lines.len: echo " ".repeat(12) & lines[i]
+
+proc printProcSigDoc(tc: TypeChecker, name: string, t: NType) =
+  echo CBold & CCyan & "Signature:" & CReset & "  " & procSigColored(tc, name, t)
+  printDocstring(t.procDoc)
+
+# Every overload of `name` that the checker offers (`info` first), one `Signature:` (+ `Docstring:`) block each.
+proc printUserProcOverloads(tc: TypeChecker, name: string, info: SymInfo) =
+  var cands = @[info]
+  cands.add(tc.collectProcCandidates(name))
+  var seen: seq[string]
+  for c in cands:
+    if c.typ.isNil or c.typ.kind != tkProc: continue
+    let k = sigKey(c.typ)
+    if k in seen: continue
+    seen.add(k)
+    printProcSigDoc(tc, name, c.typ)
+
+proc printGenericTemplates(tc: TypeChecker, name: string, tmpls: seq[Stmt]) =
+  for s in tmpls:
+    if s.isNil or s.kind != skProc: continue
+    echo CBold & CCyan & "Signature:" & CReset & "  " & colorSig(tc, genericProcSigStr(name, s))
+    printDocstring(s.procDoc)
+
 # `?alias`: file, import filters and the exported names of a module, grouped.
 proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
   for m in mods:
@@ -394,7 +503,7 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
     result = true
     echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & qn & CReset
     for c in cands:
-      echo CBold & CCyan & "Signature:" & CReset & "  " & $c.typ
+      printProcSigDoc(tc, member, c.typ)
   else:
     let (ok, info) = tc.lookupQualifiedSym(mods, member)
     if ok:
@@ -404,7 +513,7 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
              " (ord = " & $info.slot & ", type = " & $info.typ & ")"
       elif info.typ.kind == tkProc:
         echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & qn & CReset
-        echo CBold & CCyan & "Signature:" & CReset & "  " & $info.typ
+        printProcSigDoc(tc, member, info.typ)
       else:
         let vStr = if info.slot < vm.globals.len: valToColorStr(vm.globals[info.slot], true) else: "<uninit>"
         echo CBold & CCyan & "Variable:" & CReset & "   " &
@@ -431,6 +540,7 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
   if gps.len > 0:
     result = true
     echo CBold & CCyan & "Generic proc:" & CReset & " " & qn & CDim & "  (" & $gps.len & " template(s))" & CReset
+    printGenericTemplates(tc, member, gps)
 
 # Section 20: `?` still describes a native name that is not imported, and says which import makes it usable.
 proc printNeedsImport(owner: string) =
@@ -490,6 +600,12 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
       echo CBold & CCyan & "Definition:" & CReset & " " & $t
     if not nativeTypeShown(tc, name, t): printNeedsImport(nativeTypeOwner(name))
 
+  if name in tc.genericProcs:
+    foundAny = true
+    echo CBold & CCyan & "Generic proc:" & CReset & " " & CBold & CYellow & name & CReset &
+         CDim & "  (" & $tc.genericProcs[name].len & " template(s))" & CReset
+    printGenericTemplates(tc, name, tc.genericProcs[name])
+
   if name in tc.globalScope.syms:
     foundAny = true
     let info = tc.globalScope.syms[name]
@@ -499,13 +615,41 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
       if not nativeConstShown(tc, name, info): printNeedsImport("times")
     elif info.typ.kind == tkProc:
       echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & name & CReset
-      echo CBold & CCyan & "Signature:" & CReset & "  " & $info.typ
+      printUserProcOverloads(tc, name, info)
     else:
       let vStr = if info.slot < vm.globals.len: valToColorStr(vm.globals[info.slot], true) else: "<uninit>"
       echo CBold & CCyan & "Variable:" & CReset & "   " &
            (if info.mutable: "var " else: "let ") & CBold & name & CReset
       echo CBold & CCyan & "Type:" & CReset & "       " & CCyan & $info.typ & CReset
       echo CBold & CCyan & "Value:" & CReset & "      " & vStr
+
+  # A proc, generic proc or variable that this module sees only through an import (`import m`,
+  # `from m import x`) is not in globalScope.syms; describe it like a local one.
+  if name notin tc.globalScope.syms and not tc.curModule.isNil:
+    var impMods: seq[ModuleInfo]
+    for b in tc.curModule.activeImports:
+      if b.modInfo.isNil or b.modInfo.isNative or b.isNilImport: continue
+      if importAllows(b, name) and b.modInfo notin impMods: impMods.add(b.modInfo)
+    let impProcs = tc.collectProcCandidates(name)
+    if impProcs.len > 0:
+      foundAny = true
+      echo CBold & CCyan & "Procedure:" & CReset & "  " & CBold & CYellow & name & CReset
+      printUserProcOverloads(tc, name, impProcs[0])
+    let impGen = collectModuleGenericProcs(impMods, name)
+    if impGen.len > 0:
+      foundAny = true
+      echo CBold & CCyan & "Generic proc:" & CReset & " " & CBold & CYellow & name & CReset &
+           CDim & "  (" & $impGen.len & " template(s))" & CReset
+      printGenericTemplates(tc, name, impGen)
+    if impProcs.len == 0 and impGen.len == 0:
+      let (okSym, sinfo) = lookupSym(tc.scope, name)
+      if okSym and not sinfo.typ.isNil and not sinfo.isEnumConst and sinfo.typ.kind != tkProc:
+        foundAny = true
+        let vStr = if sinfo.slot < vm.globals.len: valToColorStr(vm.globals[sinfo.slot], true) else: "<uninit>"
+        echo CBold & CCyan & "Variable:" & CReset & "   " &
+             (if sinfo.mutable: "var " else: "let ") & CBold & name & CReset
+        echo CBold & CCyan & "Type:" & CReset & "       " & CCyan & $sinfo.typ & CReset
+        echo CBold & CCyan & "Value:" & CReset & "      " & vStr
 
   if not foundAny:
     let snap = tc.snapshot()
