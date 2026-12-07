@@ -1,0 +1,12 @@
+proc boom(a, b: int): int =
+  if a == 2 or b == 2: raise newException(ValueError, "boom")
+  a - b
+var xs = @[3, 1, 2, 5]
+try:
+  xs.sort((a, b) => boom(a, b))
+  echo "not reached"
+except ValueError:
+  echo "caught"
+echo xs
+xs.sort()
+echo xs

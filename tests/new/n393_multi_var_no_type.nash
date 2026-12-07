@@ -1,0 +1,2 @@
+# expect-error: Variable declaration requires a type or '= value'
+var a, b

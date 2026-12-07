@@ -40,12 +40,12 @@ var
       masterResult:set[string]
       exclList:set[string]
     if argv.rest.len > 0:
-      for pat in argv.rest:
-        masterResult += walkFiles(pat).toHashSet
+      var all = walkDirRec('.')
+      masterResult = all.globFilter(argv.rest).toHashSet
     else:
       if config.`include`.len > 0:
-        for pat in config.`include`:
-          masterResult += walkFiles(pat).toHashSet
+        var all = walkDirRec('.')
+        masterResult = all.globFilter(config.`include`).toHashSet
       else:
         masterResult = walkDirRec(".").filter((f) => not(
           f.startsWith("./.")
@@ -59,7 +59,8 @@ var
       nowHash = now().toUnix
       filename = &"/tmp/pack_args_{nowHash}"
     writeFile(filename, prepare)
-    shOut(&"{scrPath}/blibs/fobin {filename}")
+    !?{scrPath}/blibs/fobin {filename}
+    # shOut(&"{scrPath}/blibs/fobin {filename}")
     masterResult = filename.readFile.split(' ').toHashSet
     !rm {filename}
 
@@ -69,17 +70,18 @@ proc writeHeader(rfile:string, config:Config) =
   var
     branch = block:
       var res = !?git branch --show-current
-      if res.code != 0:
+      if res.code == 0:
         res.output
       else:
         ""
+      res.output
     ghash = block:
       var res = !?git rev-parse --short HEAD
-      if res.code != 0:
+      if res.code == 0:
         res.output
       else:
         ""
-  writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n#branch: {branch}\n#hash:i {ghash}\n")
+  writeFile(rfile,config.prelude & fmt"\nEach file's content separated by a #=========== (filename) ======== comment.\n\n#branch: {branch}\n#hash: {ghash}\n")
 
 proc writeMainList(list: seq[FileModel]) =
   for i, fm in list:
@@ -131,12 +133,12 @@ case mode
   of rSplitPart: discard
   else:
     writeHeader(rfile, config)
-    appendFile(rfile,&"\n#files: {files.join(', ')}\n")
+    var wData = &"\n#files: {files.join(', ')}\n"
     for f in files:
       let
         header = &"\n#========== begin - {f} ============\n"
         footer = &"\n#========== end - {f} ============\n"
-        data = readFile(f)
-      appendFile(rfile,&"{header}{data}{footer}")
-
-    echo &"Wrote: {rfile}"
+        data = try: readFile(f) except: ""
+      wData &= &"{header}{data}{footer}"
+    rfile.appendFile(wData)
+    echo &"Wrote: {files.len} file(s) into -> {rfile}"

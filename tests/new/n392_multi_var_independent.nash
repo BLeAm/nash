@@ -1,0 +1,10 @@
+var xs, ys = @[1, 2]
+xs.add(3)
+echo xs.len, " ", ys.len
+var calls = 0
+proc tick(): int =
+  calls += 1
+  calls
+var p, q = tick()
+echo p, " ", q
+echo calls

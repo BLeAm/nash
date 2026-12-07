@@ -19,6 +19,17 @@ proc htmlRecvMutable(tc: TypeChecker, e: Expr): bool =
     else: htmlRecvMutable(tc, e.dotTarget)
   else: false
 
+# CONTRACT(09->05): true when `cmpVals` (05) defines the default order of `t`: int, float, string, bool, enum, tuples of those.
+proc sortableType(t: NType): bool =
+  if t.isNil: return false
+  case t.kind
+  of tkInt, tkFloat, tkStr, tkBool, tkEnum: result = true
+  of tkTuple:
+    result = true
+    for f in t.tupFields:
+      if not sortableType(f.typ): return false
+  else: result = false
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int, viaModule = false): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -361,7 +372,16 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
   of "getCurrentDir":
     reqCount(0, 0); return (true, tStr)
   of "getScriptPath", "getNashBinPath", "getScrLibPath":
-    reqCount(0, 0); return (true, tStr)
+    # optional followSymlink: bool (default true). getScrLibPath arrives with 3 args after the rewrite in 10:
+    # (followSymlink, realDir, rawDir), the two dirs being string literals made by the checker.
+    let slRewritten = name == "getScrLibPath" and args.len == 3 and
+                      args[1].kind == ekStr and args[2].kind == ekStr
+    if not slRewritten: reqCount(0, 1)
+    if args.len >= 1:
+      let ft = argT(0)
+      if ft.kind != tkBool:
+        cfail("TypeError", "'" & name & "' argument 1 (followSymlink) must be bool, got " & $ft, line, tc.curFile)
+    return (true, tStr)
   of "args":
     reqCount(0, 0); return (true, NType(kind: tkSeq, seqElem: tStr))
   of "quit":
@@ -639,6 +659,27 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
        not sameType(fn.procRet, initT):
       cfail("TypeError", "'foldl' requires (seq[T] or HashSet[T], init: R, proc(acc: R, x: T): R)", line, tc.curFile)
     return (true, initT)
+  of "sort", "sorted":
+    reqCount(1, 2)
+    let t0 = argT(0)
+    if not isSeqLike(t0):
+      cfail("TypeError", "'" & name & "' requires seq[T] or HashSet[T], got '" & $t0 & "'", line, tc.curFile)
+    if name == "sort" and not tc.isMutableLVal(args[0]):
+      cfail("TypeError", "Cannot call 'sort' on immutable " & (if t0.kind == tkTable: "set" else: "seq") &
+            "; declare with 'var' (or use 'sorted')", line, tc.curFile)
+    let sortElem = elemOf(t0)
+    if args.len == 2:
+      hintLambdaTypes(args[1], @[sortElem, sortElem])
+      let fn = argT(1)
+      if fn.kind != tkProc or fn.procParams.len != 2 or not sameType(sortElem, fn.procParams[0].typ) or
+         not sameType(sortElem, fn.procParams[1].typ) or not sameType(fn.procRet, tInt):
+        cfail("TypeError", "'" & name & "' requires a compare proc(a: T, b: T): int for T = '" & $sortElem & "', got '" & $fn & "'",
+              line, tc.curFile)
+    elif not sortableType(sortElem):
+      cfail("TypeError", "'" & name & "' needs a compare proc for elements of type '" & $sortElem &
+            "' (without one, T must be int, float, string, bool, enum or a tuple of those)", line, tc.curFile)
+    if name == "sort": return (true, tVoid)
+    return (true, NType(kind: tkSeq, seqElem: sortElem))
   # Table & JsonNode operations
   of "hasKey":
     reqCount(2, 2)

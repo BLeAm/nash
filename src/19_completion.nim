@@ -9,12 +9,12 @@ const
                 "parseBool", "parseJson", "fromJson", "reversed", "toRunes", "runes", "runeLen", "runeAt",
                 "runeAtPos", "runeSubStr", "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace",
                 "isCombining", "validateUtf8", "insert", "globMatch"]
-  SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
+  SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "sort", "sorted", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "toHashSet","count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
   SetMethods = ["len", "card", "incl", "excl", "contains", "containsOrIncl", "missingOrExcl", "union",
                 "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset",
-                "items", "toSeq", "add", "pop", "del", "map", "filter", "any", "all", "foldl", "clear", "toJson",
+                "items", "toSeq", "sort", "sorted", "add", "pop", "del", "map", "filter", "any", "all", "foldl", "clear", "toJson",
                 "toJsonPretty"]
   JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
   ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",
@@ -194,6 +194,69 @@ proc nativeNameShown(tc: TypeChecker, name: string): bool =
   if owner.len > 0: return nativeOwnerVisible(tc, owner, name)
   nativeVisible(tc, name)
 
+# Receiver kinds skipped by extraMethodsForType: plain types already have curated lists in methodsForType, and every
+# builtin taking a string/int first (readFile, getEnv, fromUnix, isLeapYear, ...) would only flood `s.<Tab>`.
+const extraMethodsSkipKinds = {tkAny, tkInt, tkFloat, tkBool, tkStr, tkVoid, tkNil, tkProc}
+
+proc docFirstParamTypes(sig: string): seq[string] =
+  ## Type(s) of the first parameter in a BuiltinDocs sig text.
+  ## "format(dt: DateTime, pattern: string): string" -> @["DateTime"]
+  ## "f(n: HtmlNode | seq[HtmlNode])"                  -> @["HtmlNode", "seq[HtmlNode]"]
+  ## "now(): DateTime"                                 -> @[]
+  let lp = sig.find('(')
+  if lp < 0: return
+  var i = lp + 1
+  var depth = 0
+  var seg = ""
+  while i < sig.len:
+    let c = sig[i]
+    if c in {'[', '('}: inc depth
+    elif c in {']', ')'}:
+      if depth == 0: break
+      dec depth
+    elif c == ',' and depth == 0: break
+    seg.add c
+    inc i
+  let colon = seg.find(':')
+  if colon < 0: return
+  var ty = seg[colon + 1 .. ^1]
+  let eq = ty.find('=')
+  if eq >= 0: ty = ty[0 ..< eq]
+  ty = ty.strip
+  if ty.startsWith("var "): ty = ty[4 .. ^1].strip
+  for part in ty.split('|'):
+    let pt = part.strip
+    if pt.len > 0: result.add pt
+
+proc tmRecvFits(code: string, t: NType): bool =
+  if tmTypeFits(code, t): return true
+  let want = tmCodeType(code)
+  want.kind == t.kind and $want == $t
+
+proc extraMethodsForType(tc: TypeChecker, t: NType): seq[string] =
+  ## Builtins callable as `x.f(...)` (UFCS) whose first parameter accepts t:
+  ##  A) native times procs, typed exactly via tmSigOf (04b)
+  ##  B) any other builtin whose BuiltinDocs sig (16) names t's type as its first parameter
+  if t.isNil or t.kind in extraMethodsSkipKinds: return
+  for name in NativeTimesBuiltins:
+    let sig = tmSigOf(name)
+    if sig.params.len == 0: continue                  # now, utc, epochTime, ...: no receiver
+    if not tmRecvFits(sig.params[0], t): continue
+    if not nativeNameShown(tc, name): continue        # times not imported -> hidden like the names themselves
+    if name notin result: result.add(name)
+  let tn = $t
+  if tn.len == 0 or tn == "?": return
+  for d in BuiltinDocs:
+    if d.name.len == 0 or d.name[0] notin {'a'..'z', 'A'..'Z', '_'}: continue   # operators: $, ==, [] ...
+    if d.name in result: continue
+    if tn notin docFirstParamTypes(d.sig): continue
+    if not nativeNameShown(tc, d.name): continue
+    result.add(d.name)
+
+proc addExtraMethods(tc: TypeChecker, t: NType, candidates: var seq[string]) =
+  for m in extraMethodsForType(tc, t):
+    if m notin candidates: candidates.add(m)
+
 # A user type that replaced a native type of the same name in tc.types is not the native one and stays visible.
 proc nativeTypeShown(tc: TypeChecker, name: string, t: NType): bool =
   if tc.isNil or tc.curModule.isNil: return true
@@ -370,7 +433,7 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
       else:
         let (ok, info) = tc.scope.lookupSym(recvName)
         if ok:
-          candidates = methodsForType(info.typ)
+          candidates = methodsForType(info.typ); addExtraMethods(tc, info.typ, candidates)
           for pname, psym in tc.globalScope.syms:
             if psym.typ.kind == tkProc and psym.typ.procParams.len > 0 and
                sameType(psym.typ.procParams[0].typ, info.typ):

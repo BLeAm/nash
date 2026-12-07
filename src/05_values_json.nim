@@ -64,6 +64,25 @@ func hash(v: Val): Hash =
     !$th
   else: Hash(0)
 
+# CONTRACT(05->13): the default order of `sort` / `sorted`. 09 (`sortableType`) admits exactly the element types this proc orders:
+# int, float, string (byte order, like Nim's cmp), bool (false < true), enum (member index = declaration order) and tuples of those
+# (field by field). Any other kind is never reached; it compares equal.
+proc cmpVals(a, b: Val): int =
+  if a.kind != b.kind: return cmp(ord(a.kind), ord(b.kind))
+  case a.kind
+  of vkInt: result = cmp(a.vInt, b.vInt)
+  of vkFloat: result = cmp(a.vFloat, b.vFloat)
+  of vkStr: result = cmp(a.vStr, b.vStr)
+  of vkBool: result = cmp(ord(a.vBool), ord(b.vBool))
+  of vkEnum: result = cmp(a.vEnumOrd, b.vEnumOrd)
+  of vkTuple:
+    let n = min(a.vTup.fields.len, b.vTup.fields.len)
+    for i in 0 ..< n:
+      let c = cmpVals(a.vTup.fields[i].val, b.vTup.fields[i].val)
+      if c != 0: return c
+    result = cmp(a.vTup.fields.len, b.vTup.fields.len)
+  else: result = 0
+
 proc isStaticFieldActive(objType: NType, activeTag: string, f: ObjectFieldDef): bool =
   if f.discField.len == 0: return true
   if f.isElse:

@@ -1,0 +1,5 @@
+proc byLen(a, b: string): int = a.len - b.len
+var words = @["ccc", "a", "bb"]
+words.sort(byLen)
+echo words
+echo sorted(@["xx", "y"], byLen)

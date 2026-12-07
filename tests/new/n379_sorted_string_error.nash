@@ -1,0 +1,2 @@
+# expect-error: requires seq[T] or HashSet[T]
+echo sorted("abc")

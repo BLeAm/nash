@@ -339,6 +339,8 @@ var n = 1                 # mutable, type inferred (int)
 let s: string = "hi"      # immutable, explicit type
 const Limit = 100         # compile-time constant
 let (a, b) = (1, "x")     # tuple destructuring
+var x, y: int = 0         # several names: same type (and same value)
+let p, q = "hi"           # the value is evaluated once for each name
 ```
   Types: int float bool string void | seq[T] | Table[K, V] | HashSet[T]
   (also OrderedSet[T], set[T]: one type, insertion order) | tuple[a: int,
@@ -486,8 +488,10 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   elements are int, string, bool, enum, float or tuple. Variant objects
   use `case kind: T` with `of` branches inside the object. `{}` is an empty
   Table; an empty set is initHashSet[int](). seq: add insert pop delete
-  reversed deduplicate concat find contains count map
-  filter, any, all, foldl, zip, join, len. Strings: strip split join replace
+  reversed deduplicate concat find contains count map sort sorted
+  filter, any, all, foldl, zip, join, len (sort and sorted also take a
+  set: sort(xs), xs.sort((a, b) => b - a), sorted(xs)). Strings: strip
+  split join replace
   startsWith endsWith find contains count repeat toLower toUpper insert ...
   (see section 10 for every signature).
   Dates and times: DateTime, Duration, TimeInterval, Timezone and the enums

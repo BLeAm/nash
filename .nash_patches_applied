@@ -109,3 +109,8 @@ claude-docs-rev81
 claude-glob-skip-unreadable
 claude-glob-fix-unpack
 claude-docs-rev82
+ufcs-completion-follow-symlink
+sort-sorted
+docs-sort-sorted-green
+claude-multi-var
+claude-docs-rev86

@@ -1,0 +1,2 @@
+# expect-error: Variable 'a' declared as
+var a, b: int = "x"

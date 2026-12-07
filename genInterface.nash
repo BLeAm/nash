@@ -5,31 +5,31 @@ let
   typePat = re(r"^type.*(?:\r?\n[ \​t]+.*)*","m")
   procPat = re(r"^proc\b(?:[^=(){}]|\([^)]*\)|\{[^}]*\})*=","m")
 
-writeFile(filename,"""
+var fdata = """
 ### This file consists of the Nash project's structure and all interfaces within each file, helping the user and AI communicate, reference, and collaborate to develop the project.
 
 =====================
 Project structure
 
 ./nash.nim
-""")
+"""
 let files = walkDirRec("./src").filter((e) => not e.endsWith(".bak"))
-appendFile(filename,&"""{files.join("\n")}
+fdata &= &"""{files.join("\n")}
 
 =======================
 Interfaces within each file.
 
 ------------- ./nash.nim ------------
 {readFile("nash.nim")}
-""")
+"""
 
 for f in files:
-  appendFile(filename,&"\n\n------------- {f} ------------\n")
+  fdata &= &"\n\n------------- {f} ------------\n"
   let
     data = readFile(f)
     types = data.findAll(typePat).join("\n")
     interfaces = data.findAll(procPat).join("\n")
 
-  appendFile(filename,&"{types}\n{interfaces}")
-
+  fdata &= &"{types}\n{interfaces}"
+filename.writeFile(fdata)
 echo &"Wrote: {filename}"

@@ -212,6 +212,13 @@ type
     hasDefault: bool
     defaultText: string        # source text of the default value; "" when the parameter has none
 
+# Directory of absFile with symlinks resolved (the file and every parent directory). Falls back to the path as
+# given when it cannot be resolved (missing file, permissions). Used by 10 (getScrLibPath) and 25 (getScriptPath).
+# Note: on Windows expandFilename does not resolve symlinks/junctions, so both variants usually agree there.
+proc realDirOf(absFile: string): string =
+  try: parentDir(expandFilename(absFile))
+  except OSError: parentDir(normalizedPath(absFile))
+
 # CONTRACT(10->16): defined in 16 (BuiltinDocs lives there); forward-declared because 16 comes after 10.
 proc nashBuiltinParamInfo(name: string): seq[BuiltinParamInfo]
 
@@ -1729,11 +1736,20 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if fnName == "getCurrentException" and e.callArgs.len == 0:
         ensureExcTypes(tc)
         e.typ = tc.types["Exception"]; return e.typ
-      # getScrLibPath(): only the checker knows which file a call is written in, so it becomes a string literal here. With no
-      # file (REPL, -e, stdin) it stays a builtin call and the VM (13) answers with nash's start directory.
-      if fnName == "getScrLibPath" and e.callArgs.len == 0 and tc.curFile.len > 0:
-        e[] = Expr(line: e.line, kind: ekStr, strVal: parentDir(normalizedPath(tc.curFile)), typ: tStr)[]
-        return e.typ
+      # getScrLibPath([followSymlink]): only the checker knows which file a call is written in.
+      #   0 args -> becomes a string literal here (symlinks resolved, the default).
+      #   1 arg  -> rewritten to getScrLibPath(followSymlink, realDir, rawDir); 09 accepts that form and the VM (13)
+      #             picks one at run time, since followSymlink may be a runtime value.
+      # Named arguments were already put into positional order above. With no file (REPL, -e, stdin) it stays a
+      # plain builtin call and the VM answers with nash's start directory.
+      if fnName == "getScrLibPath" and e.callArgs.len <= 1 and tc.curFile.len > 0:
+        let slAbs = absolutePath(tc.curFile)
+        let slReal = realDirOf(slAbs)
+        if e.callArgs.len == 0:
+          e[] = Expr(line: e.line, kind: ekStr, strVal: slReal, typ: tStr)[]
+          return e.typ
+        e.callArgs.add(Expr(line: e.line, kind: ekStr, strVal: slReal, typ: tStr))
+        e.callArgs.add(Expr(line: e.line, kind: ekStr, strVal: parentDir(normalizedPath(slAbs)), typ: tStr))
       let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line, e.callStd)
       if isB:
         tc.checkFuncBuiltin(fnName, e.line)

@@ -1,0 +1,15 @@
+var s = toHashSet(@[5, 2, 9, 2, 1])
+echo s
+echo sorted(s)
+echo s
+s.sort()
+echo s
+s.incl(3)
+echo s
+s.sort((a, b) => b - a)
+echo s
+echo toSeq(s)
+var names = {"b", "c", "a"}
+echo sorted(names)
+let pairs = toHashSet(@[(2, 1), (1, 5), (1, 2)])
+echo sorted(pairs)

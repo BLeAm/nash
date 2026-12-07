@@ -840,16 +840,30 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
   names.add(p.expect(tokIdent, "Expected variable name").lexeme)
-  let exported = p.parseExportMarker()
-  var tn: TypeNode = nil
-  var init: Expr = nil
-  if p.match(tokColon): tn = p.parseTypeNode()
-  if p.match(tokAssign): init = p.parseExprOrCommand()
-  if tn.isNil and init.isNil:
-    cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
+  var marks = @[p.parseExportMarker()]
+  # CONTRACT(multi-var): `var a, b, c: int [= v]` / `var a, b = v` (Nim). The `: type` / `= value` tail is parsed
+  # again for every name (parser position reset to `tailPos`), so each name gets its OWN TypeNode / Expr tree:
+  # the checker rewrites Expr nodes in place (6.2), sharing one tree between two statements would be unsafe, and
+  # Nim also evaluates the value once per name. Several names -> one `skGroup` of single-name `skVar` statements
+  # (like the indented `var` block); `varNames.len > 1` stays reserved for tuple unpacking `var (a, b) = t` above.
+  while p.match(tokComma):
+    names.add(p.expect(tokIdent, "Expected variable name after ','").lexeme)
+    marks.add(p.parseExportMarker())
+  let tailPos = p.pos
+  var decls: seq[Stmt]
+  for i, nm in names:
+    if i > 0: p.pos = tailPos
+    var tn: TypeNode = nil
+    var init: Expr = nil
+    if p.match(tokColon): tn = p.parseTypeNode()
+    if p.match(tokAssign): init = p.parseExprOrCommand()
+    if tn.isNil and init.isNil:
+      cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
+    decls.add(Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: @[nm], varExported: @[marks[i]],
+                   varType: tn, varInit: init))
   discard p.match(tokNewline)
-  Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varExported: @[exported],
-       varType: tn, varInit: init)
+  if decls.len == 1: return decls[0]
+  Stmt(line: ln, kind: skGroup, grpStmts: decls)
 
 # `Name` or `mod.Name` after `except`; the checker (11) rewrites the qualified form to the plain type name.
 proc parseExcTypeTail(p: var Parser, first: string): string =

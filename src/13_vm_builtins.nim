@@ -573,9 +573,18 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkStr, vStr: getEnv(av(0).vStr, def)))
     of "putEnv": putEnv(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
     of "getCurrentDir": return (true, Val(kind: vkStr, vStr: getCurrentDir()))
-    of "getScriptPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))
-    of "getNashBinPath": return (true, Val(kind: vkStr, vStr: getAppDir()))
-    of "getScrLibPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))   # file-less code only (see 10)
+    of "getScriptPath":
+      let follow = args.len == 0 or av(0).vBool
+      return (true, Val(kind: vkStr, vStr: (if follow: nashScriptDirReal else: nashScriptDir)))
+    of "getNashBinPath":
+      let follow = args.len == 0 or av(0).vBool
+      return (true, Val(kind: vkStr, vStr: (if follow: getAppDir() else: nashBinDirRaw)))
+    of "getScrLibPath":
+      let follow = args.len == 0 or av(0).vBool
+      if args.len == 3:   # rewritten by the checker (10): (followSymlink, realDir, rawDir)
+        return (true, Val(kind: vkStr, vStr: (if follow: av(1).vStr else: av(2).vStr)))
+      # file-less code (REPL, -e, stdin): same as getScriptPath
+      return (true, Val(kind: vkStr, vStr: (if follow: nashScriptDirReal else: nashScriptDir)))
     of "setCurrentDir": setCurrentDir(av(0).vStr); return (true, Val(kind: vkVoid))
     of "args":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it)))))
@@ -801,6 +810,24 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       var cp = rvSrc.vSeq.data
       for i in 0 ..< cp.len div 2: swap(cp[i], cp[cp.len - 1 - i])
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(cp))))
+    of "sort", "sorted":
+      # INVARIANT: the container is only changed AFTER the sort finished, so a compare proc that raises leaves it untouched.
+      # NOTE(design): Nim's `sort` is a stable merge sort; a set is sorted by rebuilding its insertion order.
+      let sortSrc = av(0)
+      var sortItems = elemsOf(sortSrc)
+      if args.len == 2:
+        let sortFn = av(1).vProc
+        sortItems.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
+      else:
+        sortItems.sort(cmpVals)
+      if name == "sorted":
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(sortItems))))
+      if sortSrc.kind == vkTable:
+        sortSrc.vTab.data.clear()
+        for x in sortItems: sortSrc.vTab.data[x] = Val(kind: vkBool, vBool: true)
+      else:
+        sortSrc.vSeq.data = sortItems
+      return (true, Val(kind: vkVoid))
     of "concat":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data & av(1).vSeq.data))))
     of "zip":
