@@ -1,0 +1,5 @@
+# expect-error: needs a compare proc
+type P = object
+  x: int
+var ps = @[P(x: 2), P(x: 1)]
+ps.sort()

@@ -1,0 +1,43 @@
+# sort / sorted: default order, value semantics, empty and single element, var parameter
+var a = @[5, 3, 9, 1, 3]
+a.sort()
+echo a
+var s = @["pear", "apple", "fig", "Apple"]
+s.sort()
+echo s
+var f = @[2.5, -1.0, 0.5]
+f.sort()
+echo f
+var b = @[true, false, true, false]
+b.sort()
+echo b
+type Color = enum red, green, blue
+var cs = @[blue, red, green, red]
+cs.sort()
+echo cs
+var ts = @[(2, "b"), (1, "z"), (2, "a"), (1, "a")]
+ts.sort()
+echo ts
+let orig = @[3, 1, 2]
+let copy = orig.sorted()
+echo orig
+echo copy
+echo sorted(orig)[0]
+echo sorted(@[9, 8])
+var e: seq[int] = @[]
+e.sort()
+echo e.len
+echo sorted(e).len
+var one = @["x"]
+one.sort()
+echo one
+var p = @[3, 1, 2]
+var q = p
+q.sort()
+echo p
+echo q
+proc sortIt(xs: var seq[int]) =
+  xs.sort()
+var w = @[2, 1]
+sortIt(w)
+echo w

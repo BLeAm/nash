@@ -1,0 +1,17 @@
+# several names in one var / let / const declaration (Nim)
+var a, b, c: int
+echo a, " ", b, " ", c
+var d, e, f: int = 7
+echo d, " ", e, " ", f
+var g, h = 3
+g += 1
+echo g, " ", h
+let i, j = "x"
+echo i, j
+let k, l: string = "ab"
+echo k & l
+const A, B = 10
+echo A + B
+var s, t: seq[int]
+s.add(1)
+echo s.len, " ", t.len

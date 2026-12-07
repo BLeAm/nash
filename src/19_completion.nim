@@ -9,12 +9,12 @@ const
                 "parseBool", "parseJson", "fromJson", "reversed", "toRunes", "runes", "runeLen", "runeAt",
                 "runeAtPos", "runeSubStr", "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace",
                 "isCombining", "validateUtf8", "insert", "globMatch"]
-  SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
+  SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "sort", "sorted", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "toHashSet","count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
   SetMethods = ["len", "card", "incl", "excl", "contains", "containsOrIncl", "missingOrExcl", "union",
                 "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset",
-                "items", "toSeq", "add", "pop", "del", "map", "filter", "any", "all", "foldl", "clear", "toJson",
+                "items", "toSeq", "sort", "sorted", "add", "pop", "del", "map", "filter", "any", "all", "foldl", "clear", "toJson",
                 "toJsonPretty"]
   JsonMethods = ["len", "hasKey", "del", "keys", "getStr", "getInt", "getFloat", "getBool", "add", "toJson", "toJsonPretty"]
   ProcHandleMethods = ["running", "wait", "exitCode", "pid", "readStdout", "readStderr",

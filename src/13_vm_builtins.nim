@@ -810,6 +810,24 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       var cp = rvSrc.vSeq.data
       for i in 0 ..< cp.len div 2: swap(cp[i], cp[cp.len - 1 - i])
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(cp))))
+    of "sort", "sorted":
+      # INVARIANT: the container is only changed AFTER the sort finished, so a compare proc that raises leaves it untouched.
+      # NOTE(design): Nim's `sort` is a stable merge sort; a set is sorted by rebuilding its insertion order.
+      let sortSrc = av(0)
+      var sortItems = elemsOf(sortSrc)
+      if args.len == 2:
+        let sortFn = av(1).vProc
+        sortItems.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
+      else:
+        sortItems.sort(cmpVals)
+      if name == "sorted":
+        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(sortItems))))
+      if sortSrc.kind == vkTable:
+        sortSrc.vTab.data.clear()
+        for x in sortItems: sortSrc.vTab.data[x] = Val(kind: vkBool, vBool: true)
+      else:
+        sortSrc.vSeq.data = sortItems
+      return (true, Val(kind: vkVoid))
     of "concat":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data & av(1).vSeq.data))))
     of "zip":
