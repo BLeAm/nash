@@ -573,9 +573,18 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkStr, vStr: getEnv(av(0).vStr, def)))
     of "putEnv": putEnv(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
     of "getCurrentDir": return (true, Val(kind: vkStr, vStr: getCurrentDir()))
-    of "getScriptPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))
-    of "getNashBinPath": return (true, Val(kind: vkStr, vStr: getAppDir()))
-    of "getScrLibPath": return (true, Val(kind: vkStr, vStr: nashScriptDir))   # file-less code only (see 10)
+    of "getScriptPath":
+      let follow = args.len == 0 or av(0).vBool
+      return (true, Val(kind: vkStr, vStr: (if follow: nashScriptDirReal else: nashScriptDir)))
+    of "getNashBinPath":
+      let follow = args.len == 0 or av(0).vBool
+      return (true, Val(kind: vkStr, vStr: (if follow: getAppDir() else: nashBinDirRaw)))
+    of "getScrLibPath":
+      let follow = args.len == 0 or av(0).vBool
+      if args.len == 3:   # rewritten by the checker (10): (followSymlink, realDir, rawDir)
+        return (true, Val(kind: vkStr, vStr: (if follow: av(1).vStr else: av(2).vStr)))
+      # file-less code (REPL, -e, stdin): same as getScriptPath
+      return (true, Val(kind: vkStr, vStr: (if follow: nashScriptDirReal else: nashScriptDir)))
     of "setCurrentDir": setCurrentDir(av(0).vStr); return (true, Val(kind: vkVoid))
     of "args":
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it)))))

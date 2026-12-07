@@ -34,7 +34,13 @@ type
 
 # getScriptPath(): the directory of the main script, or the directory nash was started in (REPL, -e, stdin).
 # Set once by main() (25); a global because `:reset` (24) builds a new VM.
+# nashScriptDir: as invoked (symlinks NOT resolved) -> getScriptPath(false)
+# nashScriptDirReal: symlinks resolved              -> getScriptPath() / getScriptPath(true)
 var nashScriptDir = ""
+var nashScriptDirReal = ""
+# Directory of the nash binary as invoked (argv[0] / $PATH entry, symlinks NOT resolved) -> getNashBinPath(false).
+# The resolved one is getAppDir().
+var nashBinDirRaw = ""
 
 proc newVM(tc: TypeChecker, scriptArgs: seq[string] = @[]): VM =
   result = VM(

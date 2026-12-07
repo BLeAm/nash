@@ -17,5 +17,5 @@
   "./tests/***",
   "./std/***"
   ],
-"output": "result.txt"
+"output": "code.txt"
 }

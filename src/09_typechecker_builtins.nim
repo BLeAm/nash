@@ -361,7 +361,16 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
   of "getCurrentDir":
     reqCount(0, 0); return (true, tStr)
   of "getScriptPath", "getNashBinPath", "getScrLibPath":
-    reqCount(0, 0); return (true, tStr)
+    # optional followSymlink: bool (default true). getScrLibPath arrives with 3 args after the rewrite in 10:
+    # (followSymlink, realDir, rawDir), the two dirs being string literals made by the checker.
+    let slRewritten = name == "getScrLibPath" and args.len == 3 and
+                      args[1].kind == ekStr and args[2].kind == ekStr
+    if not slRewritten: reqCount(0, 1)
+    if args.len >= 1:
+      let ft = argT(0)
+      if ft.kind != tkBool:
+        cfail("TypeError", "'" & name & "' argument 1 (followSymlink) must be bool, got " & $ft, line, tc.curFile)
+    return (true, tStr)
   of "args":
     reqCount(0, 0); return (true, NType(kind: tkSeq, seqElem: tStr))
   of "quit":
