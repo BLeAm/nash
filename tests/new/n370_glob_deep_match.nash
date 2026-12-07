@@ -1,0 +1,20 @@
+# text matching: `***` takes hidden parts, `**` does not; `.` and `..` are never taken
+let w = "./tests/new/pgo_data/home/bleamz/.cache/nim/nash_d/@ptimes.nim.c.gcda"
+echo globMatch(w, "./tests/***")
+echo globMatch(w, "./tests/**")
+echo globMatch(w, "./tests/***/*.gcda")
+echo globMatch(w, "./tests/**/*.gcda")
+echo globMatch("./tests/a", "./tests/***")
+echo globMatch("./tests/.a", "./tests/***")
+echo globMatch("./tests/.a", "./tests/**")
+echo globMatch("./tests", "./tests/***")
+echo globMatch("./tests/", "./tests/***")
+echo globMatch("./tests/..", "./tests/***")
+echo globMatch("./tests/x/.git/config", "./tests/***/config")
+echo globMatch("./tests/x/.git/config", "./tests/**/config")
+echo globMatch("./tests/x/.git/.config", "./tests/***/config")
+echo globMatch("./tests/x/.git/.config", "./tests/***/.config")
+echo globMatch("tests/x/.git/y", @["src/**", "tests/***"])
+let words = @["./tests/a", "./tests/.b/c", "./other/d"]
+for x in words.globFilter("./tests/***"):
+  echo x

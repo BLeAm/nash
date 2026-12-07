@@ -1,0 +1,24 @@
+-- **
+g369/a.txt
+g369/d1/b.txt
+g369/d1/d2/@pt.nim.c.gcda
+-- ***
+g369/.cache/.z
+g369/.cache/x/y.gcda
+g369/.hid.txt
+g369/a.txt
+g369/d1/.c.txt
+g369/d1/b.txt
+g369/d1/d2/@pt.nim.c.gcda
+-- **/*.gcda
+g369/d1/d2/@pt.nim.c.gcda
+-- ***/*.gcda
+g369/.cache/x/y.gcda
+g369/d1/d2/@pt.nim.c.gcda
+-- ***/.*
+g369/.cache/.z
+g369/.hid.txt
+g369/d1/.c.txt
+-- ./g369/***
+7
+3

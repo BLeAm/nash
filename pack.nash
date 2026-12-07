@@ -6,7 +6,7 @@
 #--split-part: แยกเป็นกี่ไฟล์ (ยังไม่ implement)
 #--config:config.json
 #"""
-import json
+import json, times
 type
   RunMode = enum
     rCheck, rSizeLimit, rSplitPart, rDefault
@@ -22,7 +22,7 @@ type
 
 let
   argv = parseArgs()
-  config_name = try: argv.opts["config"] except: "mbconfig.json"
+  config_name = try: argv.opts["config"] except: "pack.json"
   config = try:
     fromJson(readFile(config_name), Config)
   except:
@@ -47,41 +47,39 @@ var
         for pat in config.`include`:
           masterResult += walkFiles(pat).toHashSet
       else:
-        var res = walkDirRec(".").filter((e:string) => not(
-          # e in config.exclude
-          #   or
-          e.endsWith(".bak")
-            or
-          e.startsWith("./.")
-            or
-          e.startsWith("./tests/")
-            or
-          e.endsWith(".py")
-        )).join(" ")
-        let scrPath = getScriptPath()
-        masterResult += shOut(&"{scrPath}/blibs/fobin {res}").split(" ").toHashSet
-    for pat in config.exclude:
-      exclList += walkFiles(pat).toHashSet
-    masterResult -= exclList
+        masterResult = walkDirRec(".").filter((f) => not(
+          f.startsWith("./.")
+        )).toHashSet
+    let
+      all = masterResult.toSeq
+      matchExcl = all.globFilter(config.exclude)
+      exclFO = (all.toHashSet - matchExcl.toHashSet)
+      scrPath = getScriptPath()
+      prepare = exclFO.toSeq.join(' ')
+      nowHash = now().toUnix
+      filename = &"/tmp/pack_args_{nowHash}"
+    writeFile(filename, prepare)
+    shOut(&"{scrPath}/blibs/fobin {filename}")
+    masterResult = filename.readFile.split(' ').toHashSet
+    !rm {filename}
+
     masterResult.toSeq
+
 proc writeHeader(rfile:string, config:Config) =
-  writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n")
   var
     branch = block:
-      var res: string
-      try:
-        res = !git branch --show-current
-      except:
-        res = ""
-      res
+      var res = !?git branch --show-current
+      if res.code != 0:
+        res.output
+      else:
+        ""
     ghash = block:
-      var res:string
-      try:
-        res = !git rev-parse --short HEAD
-      except:
-        res = ""
-      res
-  appendFile(rfile, &"#branch: {branch}\n#hash:i {ghash}\n")
+      var res = !?git rev-parse --short HEAD
+      if res.code != 0:
+        res.output
+      else:
+        ""
+  writeFile(rfile,config.prelude & "\nEach file's content separated by a #=========== (filename) ======== comment.\n\n#branch: {branch}\n#hash:i {ghash}\n")
 
 proc writeMainList(list: seq[FileModel]) =
   for i, fm in list:
@@ -97,7 +95,6 @@ proc writeMainList(list: seq[FileModel]) =
     )
     appendFile(rfile, fm.content)
     echo "Wrote: " & rfile
-
 let
   total_size = files.map(proc(f:string): int =
     try:
@@ -107,13 +104,11 @@ let
   ).foldl(0, (f,s) => f+s)
   size_limit = (try: argv.opts['size-limit'].int except: 0) * 1024
   split_part = try: argv.opts['split-part'].int except: 0
-
 let mode = if 'check' in argv.flags:
   rCheck
 elif size_limit > 0: rSizeLimit
 elif split_part > 0: rSplitPart
 else: rDefault
-
 case mode
   of rCheck:
     echo " - " & files.join("\n - ")

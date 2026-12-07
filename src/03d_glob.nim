@@ -23,7 +23,8 @@ type
     nodes: seq[GlobNode]
     isLit: bool
     lit: string
-    isGlobstar: bool
+    isGlobstar: bool          # `**` or `***`
+    deep: bool                # `***`: hidden directories / hidden names are crossed too
 
 # ---------------------------------------------------------------- brace expansion
 
@@ -376,19 +377,35 @@ proc globJoin(base, name: string): string =
 proc globIsFile(kind: PathComponent, path: string): bool =
   kind == pcFile or (kind == pcLinkToFile and fileExists(path))
 
+# May the globstar `sg` take the path component `name`? `**` skips hidden names, `***` (deep) takes them;
+# `.` and `..` are never taken (walkDir does not list them either, so words and disk agree).
+proc globStarOk(sg: GlobSeg, name: string): bool =
+  name.len > 0 and name != "." and name != ".." and (sg.deep or name[0] != '.')
+
+# The entries of `dir` as (kind, name). A directory that cannot be listed (no permission, removed while we
+# walk) gives no entries, like in a shell glob; entries read before an error are kept.
+proc globList(dir: string): seq[(PathComponent, string)] =
+  try:
+    for kind, name in walkDir(dir, relative = true):
+      result.add((kind, name))
+  except OSError:
+    discard
+
 proc globWalk(base: string, segs: seq[GlobSeg], idx: int, outp: var seq[string]) =
   let last = idx == segs.high
   let sg = segs[idx]
   let dir = if base.len == 0: "." else: base
   if sg.isGlobstar:
-    # `**`: zero or more directories; hidden directories and symlinked directories are not entered
+    # `**`: zero or more directories; hidden directories and symlinked directories are not entered.
+    # `***` (sg.deep): the same, but hidden directories are entered and hidden files are listed.
+    let entries = globList(dir)
     if last:
-      for kind, name in walkDir(dir, relative = true):
-        if name[0] != '.' and globIsFile(kind, globJoin(base, name)): outp.add(globJoin(base, name))
+      for (kind, name) in entries:
+        if globStarOk(sg, name) and globIsFile(kind, globJoin(base, name)): outp.add(globJoin(base, name))
     else:
       globWalk(base, segs, idx + 1, outp)
-    for kind, name in walkDir(dir, relative = true):
-      if name[0] != '.' and kind == pcDir: globWalk(globJoin(base, name), segs, idx, outp)
+    for (kind, name) in entries:
+      if globStarOk(sg, name) and kind == pcDir: globWalk(globJoin(base, name), segs, idx, outp)
   elif sg.isLit:
     let path = globJoin(base, sg.lit)
     if last:
@@ -396,7 +413,7 @@ proc globWalk(base: string, segs: seq[GlobSeg], idx: int, outp: var seq[string])
     elif dirExists(path):
       globWalk(path, segs, idx + 1, outp)
   else:
-    for kind, name in walkDir(dir, relative = true):
+    for (kind, name) in globList(dir):
       if globMatchName(sg.nodes, name):
         let path = globJoin(base, name)
         if last:
@@ -409,8 +426,9 @@ proc globSegs(p: string): seq[GlobSeg] =
   for part in p.split('/'):
     if part.len == 0: continue
     var sg: GlobSeg
-    if part == "**":
+    if part == "**" or part == "***":
       sg.isGlobstar = true
+      sg.deep = part == "***"    # NOTE(design): not Zsh's `***/` (follow symlinks); symlinked dirs are still never entered
     else:
       sg.nodes = globCompile(part)
       sg.isLit = true
@@ -495,12 +513,12 @@ proc globMatchSegs(segs: seq[GlobSeg], si: int, parts: seq[string], wi: int): bo
     if si == segs.high:
       if wi >= parts.len: return false
       for k in wi ..< parts.len:
-        if parts[k][0] == '.': return false
+        if not globStarOk(sg, parts[k]): return false
       return true
     var k = wi
     while true:
       if globMatchSegs(segs, si + 1, parts, k): return true
-      if k >= parts.len or parts[k][0] == '.': return false
+      if k >= parts.len or not globStarOk(sg, parts[k]): return false
       inc k
   if wi >= parts.len: return false
   if sg.isLit:

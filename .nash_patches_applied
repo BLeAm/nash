@@ -104,3 +104,8 @@ claude-walkfiles-glob
 docs-walkfiles-glob
 claude-globmatch
 docs-globmatch
+claude-glob-deep
+claude-docs-rev81
+claude-glob-skip-unreadable
+claude-glob-fix-unpack
+claude-docs-rev82

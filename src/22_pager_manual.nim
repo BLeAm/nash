@@ -668,11 +668,21 @@ ba?(r).c         bar.c                      # "ba" then optionally "r"
   A ** at the end lists every file below. Hidden directories are not
   entered, and a symbolic link to a directory is not followed (so a link
   cannot make a loop). "a**b" is just * twice, not recursive.
+  A path part that is exactly *** works like ** but ALSO goes into hidden
+  directories, and at the end it lists hidden files too: "tests/***" is
+  every file below tests, whatever its name and however deep. Symbolic
+  links to directories are still not followed. "a***b" is just * twice.
+  In the middle of a pattern *** only changes which directories are
+  crossed: the part after it still needs a literal dot to match a hidden
+  name ("tests/***/*.gcda" finds x.gcda inside tests/.cache/, but a file
+  named .x.gcda needs "tests/***/.*.gcda").
 ```
 **/*.nim              every .nim file below the current directory
 src/**/*.{nash,nsh}   nash files of src and of every directory below it
 tests/**/n3[0-9]*.nash
 src/**                every file below src
+tests/***             every file below tests, hidden ones too
+tests/***/*.gcda      .gcda files at any depth, also in hidden directories
 ```
 ### 5. Special characters in names
   A backslash makes the next character literal: "a\*b.txt" is the file
@@ -692,8 +702,11 @@ let rest = walkFiles("docs/!(*.md)")       # all files of docs but .md
   Differences from a shell: there is no ~ or $VAR expansion (use
   expandTilde and getEnv), only existing files come back (no directories,
   no pattern text left over when nothing matches), the matching is case
-  sensitive, and the Zsh extras (qualifiers like *(.), (#i), <1-9>, ^pat,
-  ***/) are not supported. A pattern that ends with / lists nothing.
+  sensitive, and the Zsh extras (qualifiers like *(.), (#i), <1-9>, ^pat)
+  are not supported. Our *** (see 4) is not Zsh's ***/, which follows
+  links. A pattern that ends with / lists nothing. A directory that
+  cannot be read (no permission) is skipped without an error, like in a
+  shell.
   For directories use listDir, or walkDirRec(root, true) and filter.
 ### 7. Matching text: globMatch and globFilter
   The same patterns work on words you already have; nothing is read from
@@ -714,7 +727,8 @@ let srcs = names.globFilter("src/**/*.{nim,nims}")
   The rules are those of walkFiles applied to a path: the word is cut at
   / and every part is matched against the parts of the pattern; ** takes
   whole directories; a name that starts with a dot is only matched by a
-  pattern part that starts with a dot; braces and extended patterns work.
+  pattern part that starts with a dot (*** is the exception: it takes
+  hidden parts too); braces and extended patterns work.
   So for an existing file, globMatch(path, p) is true exactly when
   walkFiles(p) lists it. Matching is plain text: "./a.nim" and "a.nim"
   are different words, and a word is never looked up on disk. An empty
@@ -857,9 +871,10 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   &apos;) and need their `;`; `:hover` and pseudo-elements are errors;
   loadHtml(url) shells out to curl (no cookies, headers or POST).
   walkFiles: Nash matches the patterns itself (see section 10): no ~ or
-  $VAR, no Zsh qualifiers or ***/; ** skips hidden and symlinked
-  directories; matching is case sensitive; one pattern may expand to at
-  most 10000 patterns; extended patterns are always on, so a literal (
+  $VAR, no Zsh qualifiers; ** skips hidden and symlinked directories, ***
+  skips only the symlinked ones; matching is case sensitive; one pattern
+  may expand to at most 10000 patterns; extended patterns are always on,
+  so a literal (
   after ? * + @ ! needs a backslash.
   Native modules: a type NAME needs the import, a VALUE of that type does
   not; `x of DateTime` is not checked for the import; `from times import
