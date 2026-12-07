@@ -1,0 +1,15 @@
+nim: main.nim util.nim
+any-depth: main.nim util.nim src/a.nim src/lib/b.nim
+any-of: README.md notes.txt
+top-level: main.nim util.nim README.md notes.txt
+hidden: .env
+below-src: src/a.nim src/lib/b.nim
+braces: main.nim util.nim
+extglob: README.md notes.txt
+everything: main.nim util.nim README.md src/a.nim src/lib/b.nim notes.txt
+nothing:
+no-patterns:
+empty-input:
+duplicates: b.txt a.txt b.txt
+6
+named: README.md

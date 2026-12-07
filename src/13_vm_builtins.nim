@@ -549,6 +549,25 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       except GlobError as e:
         rfail("walkFiles: " & e.msg, line, "ValueError")
       return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
+    of "globMatch":
+      let wv = av(0); let pv = av(1)
+      var ok = false
+      try:
+        let gp = if pv.kind == vkSeq: globCompilePattern(pv.vSeq.data.mapIt(it.vStr)) else: globCompileCached(pv.vStr)
+        ok = globMatchWord(gp, wv.vStr)
+      except GlobError as e:
+        rfail("globMatch: " & e.msg, line, "ValueError")
+      return (true, Val(kind: vkBool, vBool: ok))
+    of "globFilter":
+      let ws = av(0); let pv = av(1)
+      var kept: seq[Val]
+      try:
+        let gp = if pv.kind == vkSeq: globCompilePattern(pv.vSeq.data.mapIt(it.vStr)) else: globCompileCached(pv.vStr)
+        for x in ws.vSeq.data:
+          if globMatchWord(gp, x.vStr): kept.add(cloneValueSemantics(x))
+      except GlobError as e:
+        rfail("globFilter: " & e.msg, line, "ValueError")
+      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: kept)))
     of "getEnv":
       let def = if args.len == 2: av(1).vStr else: ""
       return (true, Val(kind: vkStr, vStr: getEnv(av(0).vStr, def)))

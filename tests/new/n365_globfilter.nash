@@ -1,0 +1,23 @@
+# globFilter: keep the words that match, in their original order
+proc show(label: string, xs: seq[string]) =
+  echo label & ": " & join(xs, " ")
+
+let words = @["main.nim", "util.nim", "README.md", "src/a.nim", "src/lib/b.nim", ".env", "notes.txt"]
+let none: seq[string] = @[]
+let empty: seq[string] = @[]
+
+show("nim", words.globFilter("*.nim"))
+show("any-depth", globFilter(words, "**/*.nim"))
+show("any-of", words.globFilter(@["*.md", "*.txt"]))
+show("top-level", words.globFilter("*"))
+show("hidden", words.globFilter(".*"))
+show("below-src", words.globFilter("src/**"))
+show("braces", words.globFilter("{main,util}.nim"))
+show("extglob", words.globFilter("!(*.nim)"))
+show("everything", words.globFilter("**"))
+show("nothing", words.globFilter("*.zip"))
+show("no-patterns", words.globFilter(none))
+show("empty-input", empty.globFilter("*"))
+show("duplicates", @["b.txt", "a.txt", "b.txt"].globFilter("*.txt"))
+echo words.globFilter("**").len
+show("named", globFilter(words = words, pattern = "*.md"))

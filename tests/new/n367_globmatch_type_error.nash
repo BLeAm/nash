@@ -1,0 +1,2 @@
+# expect-error: 'globMatch' requires
+echo globMatch(1, "*.nim")

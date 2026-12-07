@@ -102,3 +102,5 @@ docs-rev74-command-call-confirmed
 claude-command-call-rest
 claude-walkfiles-glob
 docs-walkfiles-glob
+claude-globmatch
+docs-globmatch

@@ -8,7 +8,7 @@ const
                 "match", "search", "findAll", "findBounds", "escapeRe", "parseInt", "parseFloat",
                 "parseBool", "parseJson", "fromJson", "reversed", "toRunes", "runes", "runeLen", "runeAt",
                 "runeAtPos", "runeSubStr", "isAlpha", "isUpper", "isLower", "isTitle", "isWhiteSpace",
-                "isCombining", "validateUtf8", "insert"]
+                "isCombining", "validateUtf8", "insert", "globMatch"]
   SeqMethods = ["len", "add", "pop", "delete", "insert", "deduplicate", "reversed", "concat", "zip",
                 "map", "filter", "any", "all", "foldl", "find", "contains", "toHashSet","count", "join"]
   TabMethods = ["len", "hasKey", "getOrDefault", "del", "clear", "keys", "values", "toJson", "toJsonPretty"]
@@ -36,6 +36,7 @@ proc methodsForType(t: NType): seq[string] =
   of tkStr: result = @StrMethods
   of tkSeq:
     result = @SeqMethods
+    if not t.seqElem.isNil and t.seqElem.kind == tkStr: result.add("globFilter")
     if not t.seqElem.isNil and t.seqElem.kind == tkHtml:
       for m in HtmlSeqMethods: result.add(m)
   of tkTable: result = (if t.tabIsSet: @SetMethods else: @TabMethods)

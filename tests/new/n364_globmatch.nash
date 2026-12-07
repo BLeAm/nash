@@ -1,0 +1,48 @@
+# globMatch: the walkFiles pattern language on text
+proc t(label: string, r: bool) =
+  if r:
+    echo label & ": yes"
+  else:
+    echo label & ": no"
+
+let none: seq[string] = @[]
+
+t("star", globMatch("a.nim", "*.nim"))
+t("star-slash", globMatch("src/a.nim", "*.nim"))
+t("globstar", globMatch("src/lib/deep/a.nim", "src/**/*.nim"))
+t("globstar-zero", globMatch("src/a.nim", "src/**/*.nim"))
+t("globstar-start", globMatch("a.nim", "**/*.nim"))
+t("globstar-end", globMatch("src/lib/a.nim", "src/**"))
+t("globstar-end-dir", globMatch("src", "src/**"))
+t("question", globMatch("a1.txt", "a?.txt"))
+t("set", globMatch("a2.txt", "a[12].txt"))
+t("not-set", globMatch("a3.txt", "a[!12].txt"))
+t("class", globMatch("b7.txt", "[[:alpha:]][[:digit:]].txt"))
+t("brace", globMatch("a.nims", "*.{nim,nims}"))
+t("brace-seq", globMatch("f7.txt", "f{1..9}.txt"))
+t("brace-miss", globMatch("f10.txt", "f{1..9}.txt"))
+t("extglob", globMatch("foo.c", "@(foo|bar).c"))
+t("extglob-not-no", globMatch("foo.h", "!(*.h)"))
+t("extglob-not-yes", globMatch("foo.c", "!(*.h)"))
+t("extglob-repeat", globMatch("bazz.txt", "ba+(z).txt"))
+t("hidden", globMatch(".env", "*"))
+t("hidden-dot", globMatch(".env", ".*"))
+t("hidden-dir", globMatch("src/.git/x.nim", "src/**/*.nim"))
+t("hidden-literal", globMatch("src/.git/x.nim", "src/.git/*.nim"))
+t("absolute", globMatch("/etc/hosts", "/etc/*"))
+t("absolute-vs-relative", globMatch("etc/hosts", "/etc/*"))
+t("empty-word", globMatch("", "*"))
+t("dir-slash", globMatch("src/", "src/"))
+t("dir-slash-no", globMatch("src", "src/"))
+t("escaped", globMatch("a*b", "a\\*b"))
+t("escaped-no", globMatch("axb", "a\\*b"))
+t("double-slash", globMatch("src//a.nim", "src/*.nim"))
+t("dot-prefix", globMatch("./a.nim", "*.nim"))
+t("dot-prefix-ok", globMatch("./a.nim", "./*.nim"))
+t("any-of", globMatch("notes.txt", @["*.md", "*.txt"]))
+t("any-of-none", globMatch("notes.rst", @["*.md", "*.txt"]))
+t("no-patterns", globMatch("a.txt", none))
+t("case", globMatch("A.TXT", "a.txt"))
+
+t("ufcs", "a.nim".globMatch("*.nim"))
+t("named", globMatch(word = "a.nim", pattern = "*.nim"))

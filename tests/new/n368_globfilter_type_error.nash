@@ -1,0 +1,2 @@
+# expect-error: 'globFilter' requires
+echo globFilter("a.nim", "*.nim")

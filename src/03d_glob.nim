@@ -404,15 +404,9 @@ proc globWalk(base: string, segs: seq[GlobSeg], idx: int, outp: var seq[string])
         elif kind == pcDir or kind == pcLinkToDir:
           globWalk(path, segs, idx + 1, outp)
 
-# The files that one brace-free pattern matches (unsorted).
-proc globOne(p: string, outp: var seq[string]) =
-  if p.len == 0 or p[^1] == '/': return    # a trailing `/` names directories only
-  var base = ""
-  if p[0] == '/': base = "/"
-  when defined(windows):
-    if p.len >= 3 and p[1] == ':' and p[2] == '/': base = p[0 .. 2]
-  var segs: seq[GlobSeg]
-  for part in p[base.len .. ^1].split('/'):
+# The path segments of a brace-free pattern (empty parts, i.e. leading, trailing and doubled slashes, are dropped).
+proc globSegs(p: string): seq[GlobSeg] =
+  for part in p.split('/'):
     if part.len == 0: continue
     var sg: GlobSeg
     if part == "**":
@@ -426,7 +420,16 @@ proc globOne(p: string, outp: var seq[string]) =
           break
       if sg.isLit:
         for nd in sg.nodes: sg.lit.add(nd.ch)
-    segs.add(sg)
+    result.add(sg)
+
+# The files that one brace-free pattern matches (unsorted).
+proc globOne(p: string, outp: var seq[string]) =
+  if p.len == 0 or p[^1] == '/': return    # a trailing `/` names directories only
+  var base = ""
+  if p[0] == '/': base = "/"
+  when defined(windows):
+    if p.len >= 3 and p[1] == ':' and p[2] == '/': base = p[0 .. 2]
+  let segs = globSegs(p[base.len .. ^1])
   if segs.len == 0: return
   globWalk(base, segs, 0, outp)
 
@@ -445,3 +448,78 @@ proc globFiles*(pattern: string): seq[string] =
       if not seen.hasKey(f):
         seen[f] = true
         result.add(f)
+
+# ---------------------------------------------------------------- matching words (globMatch / globFilter)
+# NOTE(design): the same pattern language and the same path rules as `walkFiles`, but on text: nothing is read
+# from the disk. For a word that does not end in `/`, `globMatchWord(p, w)` is true exactly when `walkFiles(p)`
+# would list `w` (if the file existed). The comparison is textual: "./a.nim" and "a.nim" are different words.
+
+type
+  GlobAlt = object             # one brace-expanded pattern
+    absolute: bool             # starts with "/"
+    dirOnly: bool              # ends with "/"
+    segs: seq[GlobSeg]
+  GlobPattern* = object        # a pattern list compiled once, matched against many words
+    alts: seq[GlobAlt]
+
+const GlobCacheMax = 256       # compiled single patterns kept for `globMatch` calls in a loop
+
+var globCache: Table[string, GlobPattern]
+
+# Brace-expands and compiles `patterns` (a word matches when ANY of them matches). Raises GlobError when a brace
+# expression is too large.
+proc globCompilePattern*(patterns: openArray[string]): GlobPattern =
+  for pat in patterns:
+    var p = pat
+    when defined(windows): p = p.replace('\\', '/')
+    for one in braceExpand(p):
+      result.alts.add(GlobAlt(absolute: one.len > 0 and one[0] == '/',
+                              dirOnly: one.len > 0 and one[^1] == '/',
+                              segs: globSegs(one)))
+      if result.alts.len > GlobMaxBrace:
+        raise newException(GlobError, "brace expansion produces more than " & $GlobMaxBrace & " patterns")
+
+# `globCompilePattern` for one pattern string, through a small cache.
+proc globCompileCached*(pattern: string): GlobPattern =
+  if globCache.hasKey(pattern): return globCache[pattern]
+  result = globCompilePattern([pattern])
+  if globCache.len >= GlobCacheMax: globCache.clear()
+  globCache[pattern] = result
+
+# Do the segments `segs[si ..]` match the word components `parts[wi ..]`? `**` takes zero or more non-hidden
+# directories; as the last segment it takes every remaining component (all non-hidden), at least one.
+proc globMatchSegs(segs: seq[GlobSeg], si: int, parts: seq[string], wi: int): bool =
+  if si == segs.len: return wi == parts.len
+  let sg = segs[si]
+  if sg.isGlobstar:
+    if si == segs.high:
+      if wi >= parts.len: return false
+      for k in wi ..< parts.len:
+        if parts[k][0] == '.': return false
+      return true
+    var k = wi
+    while true:
+      if globMatchSegs(segs, si + 1, parts, k): return true
+      if k >= parts.len or parts[k][0] == '.': return false
+      inc k
+  if wi >= parts.len: return false
+  if sg.isLit:
+    if parts[wi] != sg.lit: return false
+  elif not globMatchName(sg.nodes, parts[wi]):
+    return false
+  globMatchSegs(segs, si + 1, parts, wi + 1)
+
+proc globMatchWord*(gp: GlobPattern, word: string): bool =
+  if word.len == 0: return false
+  var w = word
+  when defined(windows): w = w.replace('\\', '/')
+  var parts: seq[string]
+  for part in w.split('/'):
+    if part.len > 0: parts.add(part)
+  if parts.len == 0: return false
+  let absolute = w[0] == '/'
+  let dirOnly = w[^1] == '/'
+  for alt in gp.alts:
+    if alt.absolute == absolute and alt.dirOnly == dirOnly and globMatchSegs(alt.segs, 0, parts, 0):
+      return true
+  false

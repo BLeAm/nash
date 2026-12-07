@@ -45,7 +45,10 @@
   "./code_1of2.txt",
   "./code_2of2.txt",
   "./tools-merge.json",
-  "./pack.nash"
+  "./pack.nash",
+  "./tests/**/*.*",
+  "./**/*.py",
+  "./tests/**/**/*"
   ],
 "output": "result.txt"
 }

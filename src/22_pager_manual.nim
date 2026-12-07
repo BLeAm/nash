@@ -695,6 +695,33 @@ let rest = walkFiles("docs/!(*.md)")       # all files of docs but .md
   sensitive, and the Zsh extras (qualifiers like *(.), (#i), <1-9>, ^pat,
   ***/) are not supported. A pattern that ends with / lists nothing.
   For directories use listDir, or walkDirRec(root, true) and filter.
+### 7. Matching text: globMatch and globFilter
+  The same patterns work on words you already have; nothing is read from
+  the disk. globMatch(word, pattern) gives a bool, globFilter(words,
+  pattern) keeps the matching words of a seq[string] in their original
+  order (no sorting, no duplicate removal). A pattern may also be a
+  seq[string]: a word matches when ANY of the patterns matches (an empty
+  seq matches nothing).
+```
+globMatch("src/lib/a.nim", "src/**/*.nim")   # true
+globMatch("src/lib/a.nim", "*.nim")          # false: * stays in one part
+globMatch("a.nims", "*.{nim,nims}")          # true
+globMatch(".env", "*")                       # false: write the dot
+globMatch("notes.txt", @["*.md", "*.txt"])   # true: any pattern
+"main.nim".globMatch("*.nim")                # method style
+let srcs = names.globFilter("src/**/*.{nim,nims}")
+```
+  The rules are those of walkFiles applied to a path: the word is cut at
+  / and every part is matched against the parts of the pattern; ** takes
+  whole directories; a name that starts with a dot is only matched by a
+  pattern part that starts with a dot; braces and extended patterns work.
+  So for an existing file, globMatch(path, p) is true exactly when
+  walkFiles(p) lists it. Matching is plain text: "./a.nim" and "a.nim"
+  are different words, and a word is never looked up on disk. An empty
+  word matches nothing. A pattern that ends with / matches only words
+  that end with /. On Windows a backslash counts as / in words and
+  patterns. One pattern may expand to at most 10000 patterns, else
+  ValueError.
 @@BUILTINS@@
 
 ## 11. SHELL INTEGRATION

@@ -314,6 +314,17 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     reqCount(1, 1)
     if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
     return (true, NType(kind: tkSeq, seqElem: tStr))
+  of "globMatch", "globFilter":
+    reqCount(2, 2)
+    let t0 = argT(0); let t1 = argT(1)
+    let patOk = sameType(t1, tStr) or (t1.kind == tkSeq and sameType(t1.seqElem, tStr))
+    if name == "globMatch":
+      if not sameType(t0, tStr) or not patOk:
+        cfail("TypeError", "'globMatch' requires (word: string, pattern: string | seq[string])", line, tc.curFile)
+      return (true, tBool)
+    if not (t0.kind == tkSeq and sameType(t0.seqElem, tStr)) or not patOk:
+      cfail("TypeError", "'globFilter' requires (words: seq[string], pattern: string | seq[string])", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tStr))
   of "listFiles":
     reqCount(0, 1)
     if args.len == 1 and not sameType(argT(0), tStr): cfail("TypeError", "'listFiles' requires string", line, tc.curFile)
