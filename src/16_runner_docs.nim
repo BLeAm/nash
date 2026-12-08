@@ -29,6 +29,7 @@ const
 
   NashBuiltinTypes = [
     "int", "float", "bool", "string", "void", "seq", "Table",
+    "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64",
     "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune", "HtmlNode",
     "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"
   ]
@@ -49,6 +50,7 @@ const
     "toJson", "toJsonPretty", "parseJson", "toJsonNode",
     "getStr", "getInt", "getFloat", "getBool",
     "len", "ord", "chr", "int", "parseInt", "float", "parseFloat", "bool", "parseBool",
+    "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64",
     "strip", "toLower", "toLowerAscii", "toUpper", "toUpperAscii",
     "isEmptyOrWhitespace", "splitLines", "splitWhitespace", "split", "join",
     "replace", "startsWith", "endsWith", "find", "repeat", "contains", "count",
@@ -246,6 +248,18 @@ const BuiltinDocs = [
   BuiltinDoc(name: "mvalues", sig: "mvalues(t: var Table[K,V]): V", category: "Iteration", desc: "Mutable iteration over the values of a Table: `for v in mvalues(t): v = v * 2`."),
   BuiltinDoc(name: "int", sig: "int(x: int | float | bool | string): int", category: "Conversion", desc: "Convert to int (floats are truncated, strings are parsed)."),
   BuiltinDoc(name: "float", sig: "float(x: int | float | string): float", category: "Conversion", desc: "Convert to float (strings are parsed)."),
+  BuiltinDoc(name: "byte", sig: "byte(x: int | float | bool | enum | string): byte", category: "Conversion", desc: "Convert to byte (the same type as uint8, 0..255): integers wrap around, floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "uint8", sig: "uint8(x: int | float | bool | enum | string): uint8", category: "Conversion", desc: "Convert to uint8 (= byte, 0..255): integers wrap around, floats are truncated, strings are parsed and range-checked. `0xFF'u8` is `uint8(0xFF)`."),
+  BuiltinDoc(name: "int8", sig: "int8(x: int | float | bool | enum | string): int8", category: "Conversion", desc: "Convert to int8 (-128..127): integers wrap around (two's complement), floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "int16", sig: "int16(x: int | float | bool | enum | string): int16", category: "Conversion", desc: "Convert to int16 (-32768..32767): integers wrap around, floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "uint16", sig: "uint16(x: int | float | bool | enum | string): uint16", category: "Conversion", desc: "Convert to uint16 (0..65535): integers wrap around, floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "int32", sig: "int32(x: int | float | bool | enum | string): int32", category: "Conversion", desc: "Convert to int32: integers wrap around (two's complement), floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "uint32", sig: "uint32(x: int | float | bool | enum | string): uint32", category: "Conversion", desc: "Convert to uint32 (0..4294967295): integers wrap around, floats are truncated, strings are parsed and range-checked."),
+  BuiltinDoc(name: "int64", sig: "int64(x: int | float | bool | enum | string): int", category: "Conversion", desc: "Convert to int64, which is the same type as int (64-bit): floats are truncated, strings are parsed."),
+  BuiltinDoc(name: "uint64", sig: "uint64(x: int | float | bool | enum | string): uint64", category: "Conversion", desc: "Convert to uint64: the 64-bit pattern is kept (the value is stored in a signed 64-bit slot, so `<` and `div` treat values above 2^63-1 as negative)."),
+  BuiltinDoc(name: "uint", sig: "uint(x: int | float | bool | enum | string): uint64", category: "Conversion", desc: "Convert to uint, which is the same type as uint64 (see uint64)."),
+  BuiltinDoc(name: "float32", sig: "float32(x: int | float | bool | enum | string): float32", category: "Conversion", desc: "Convert to float32: the value is rounded to single precision (it is stored and printed as a 64-bit float)."),
+  BuiltinDoc(name: "float64", sig: "float64(x: int | float | bool | enum | string): float", category: "Conversion", desc: "Convert to float64, which is the same type as float."),
   BuiltinDoc(name: "bool", sig: "bool(x: bool | int | string): bool", category: "Conversion", desc: "Convert to bool (an int is true when non-zero, strings are parsed)."),
   BuiltinDoc(name: "parseInt", sig: "parseInt(s: string): int", category: "Conversion", desc: "Parse a string as int (raises ValueError when it is not a number)."),
   BuiltinDoc(name: "parseFloat", sig: "parseFloat(s: string): float", category: "Conversion", desc: "Parse a string as float (raises ValueError when it is not a number)."),

@@ -470,6 +470,14 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     reqCount(1, 1)
     if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires a Rune or string", line, tc.curFile)
     return (true, tBool)
+  of "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64":
+    # INVARIANT(21.2): the explicit conversions to the sized numeric types. They are also what a literal suffix stands for (the lexer turns
+    # `0xFF'u8` into `uint8(0xFF)`) and the wrap-around step of sized arithmetic (`wrapSized`, 10). The result type is the registered type.
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind notin {tkInt, tkFloat, tkBool, tkEnum, tkStr, tkAny}:
+      cfail("TypeError", "'" & name & "' requires int, float, bool, enum or string, got " & $t0, line, tc.curFile)
+    return (true, tc.types[name])
   of "int", "parseInt":
     reqCount(1, 1)
     let t0 = argT(0)

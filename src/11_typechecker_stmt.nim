@@ -485,7 +485,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       let readCopy = Expr()
       readCopy[] = s.asgnTarget[]
       let lt0 = tc.checkExpr(readCopy)
-      if userTarget or lt0.kind notin {tkInt, tkFloat, tkStr, tkSeq, tkJson}:
+      if userTarget or lt0.kind notin {tkInt, tkFloat, tkStr, tkSeq, tkJson} or isSizedNum(lt0):    # sized: `b += 1` is `b = b + 1` (wrapSized, 10)
         let compArgs = @[s.asgnTarget, s.asgnVal]
         let (okC, _) = tc.userProcAccepts(s.asgnOp, compArgs, s.line)
         if okC and s.asgnTarget.kind != ekIndex:
@@ -713,11 +713,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     var coveredEnums: seq[string]
     for br in s.caseBranches:
       for pat in br.pats:
-        let vt = tc.checkExpr(pat.val)
+        var vt = tc.checkExpr(pat.val)
+        if isSizedNum(ct) and not sameType(ct, vt) and tc.litToSized(pat.val, ct): vt = ct
         if not sameType(ct, vt):
           cfail("TypeError", "'of' branch value " & $vt & " does not match 'case' type " & $ct, s.line, tc.curFile)
         if pat.isRange:
-          let ht = tc.checkExpr(pat.hiVal)
+          var ht = tc.checkExpr(pat.hiVal)
+          if isSizedNum(ct) and not sameType(ct, ht) and tc.litToSized(pat.hiVal, ct): ht = ct
           if not sameType(ct, ht) or ct.kind notin {tkInt, tkEnum, tkStr}:
             cfail("TypeError", "'of a..b' range requires matching int, enum, or string", s.line, tc.curFile)
           if ct.kind == tkEnum:
@@ -783,7 +785,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       if not p.defaultExpr.isNil:
         seenDefault = true
         if p.isVar: cfail("TypeError", "'var' parameter cannot have a default value", s.line, tc.curFile)
-        if not sameType(pt, tc.checkExpr(p.defaultExpr)):
+        let defT = tc.checkExpr(p.defaultExpr)
+        if not sameType(pt, defT) and not tc.litToSized(p.defaultExpr, pt):
           cfail("TypeError", "Default value type mismatch for '" & p.name & "'", s.line, tc.curFile)
       elif seenDefault:
         cfail("TypeError", "Required parameter '" & p.name & "' cannot follow default parameter", s.line, tc.curFile)

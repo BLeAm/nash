@@ -1,0 +1,31 @@
+# sized arithmetic wraps around; explicit conversions mask to the width
+var b: byte = 250
+b += 10
+echo "b=" & $b
+var c: byte = 3
+c = c - 5
+echo "c=" & $c
+let d = byte(200) + byte(100)
+echo "d=" & $d
+var i8: int8 = 127
+i8 = i8 + 1
+echo "i8=" & $i8
+let m = byte(0xF0) and 0x3C
+echo "m=" & $m
+let n = not byte(0x0F)
+echo "n=" & $n
+let sh = byte(1) shl 7
+echo "sh=" & $sh
+let sh2 = byte(0x81) shl 1
+echo "sh2=" & $sh2
+echo int(byte(300))
+echo int(int8(200))
+echo int(uint16(70000))
+echo int(int32(4294967295))
+echo int(uint32(-1))
+let f: float32 = 16777216.0
+echo f + 1.0 == f
+echo float32(16777217) == f
+var g: float32 = 0.5
+g *= 3
+echo "g=" & $g

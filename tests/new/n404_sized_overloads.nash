@@ -1,0 +1,27 @@
+# overloading on sized types, literal arguments, defaults and object fields
+proc describe(x: int): string = "int"
+proc describe(x: byte): string = "byte"
+proc describe(x: int16): string = "int16"
+proc describe(x: float32): string = "float32"
+proc describe(x: float): string = "float"
+
+echo describe(5)
+echo describe(byte(5))
+echo describe(5'u8)
+echo describe(int16(5))
+echo describe(1.5'f32)
+echo describe(1.5)
+
+proc twice(x: byte): byte = x * 2
+echo twice(100)
+echo twice(200)
+
+proc plus(a: int8 = 1, b: int8 = 2): int8 = a + b
+echo plus()
+echo plus(100, 100)
+
+type Pixel = object
+  r: byte
+  g: byte
+var p = Pixel(r: 255, g: 16)
+echo int(p.r) + int(p.g)

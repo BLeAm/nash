@@ -188,6 +188,19 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
   result.types["HtmlNode"] = tHtml
+  # Sized numeric types (section 21): `byte` = `uint8`, `int64` = `int`, `float64` = `float`, `uint` = `uint64`
+  result.types["byte"] = tUInt8
+  result.types["uint8"] = tUInt8
+  result.types["int8"] = tInt8
+  result.types["int16"] = tInt16
+  result.types["uint16"] = tUInt16
+  result.types["int32"] = tInt32
+  result.types["uint32"] = tUInt32
+  result.types["int64"] = tInt
+  result.types["uint64"] = tUInt64
+  result.types["uint"] = tUInt64
+  result.types["float32"] = tFloat32
+  result.types["float64"] = tFloat
   # NOTE(design): the date/time types are registered here, but their names need `import times` (section 20; the gate is
   # requireNativeType / checkNativeConst in 08b); see 04b_times.nim
   for tt in [tDateTime, tDuration, tTimeInterval, tTimezone, tMonth, tWeekDay]:
@@ -334,7 +347,8 @@ proc sameType(a, b: NType): bool =
   if a.kind != b.kind: return false
   if a.isRef != b.isRef: return false
   case a.kind
-  of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil, tkHtml: true
+  of tkAny, tkVoid, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil, tkHtml: true
+  of tkInt, tkFloat: a.intBits == b.intBits and a.isUnsigned == b.isUnsigned      # section 21: byte, int16 ... float32 are distinct types
   of tkSeq: sameType(a.seqElem, b.seqElem)
   of tkTable: a.tabIsSet == b.tabIsSet and sameType(a.tabKey, b.tabKey) and sameType(a.tabVal, b.tabVal)
   of tkEnum: a.enumName == b.enumName

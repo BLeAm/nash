@@ -1,0 +1,4 @@
+# expect-error: declared as byte, got int
+var i = 7
+var b: byte = i
+echo b

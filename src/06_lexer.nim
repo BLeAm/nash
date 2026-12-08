@@ -34,7 +34,8 @@ proc nashContextualWords(): seq[string] = @["as", "ref"]
 # Built-in type names (user types, exception types and generic instances live in `tc.types`).
 proc nashTypeNames(): seq[string] =
   @["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "HtmlNode", "seq", "Table", "ref",
-    "HashSet", "OrderedSet", "set", "Rune"]
+    "HashSet", "OrderedSet", "set", "Rune",
+    "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64"]
 
 # A run of operator characters that forms ONE user-definable operator (`**`, `|>`, `<->` ...).
 # Known operators and `<op><unary prefix>` sequences such as `*-`, `=-`, `==&` keep the old lexing.
@@ -77,12 +78,47 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'):
       of '\\': result.add('\\')
       of '"': result.add('"')
       of '\'': result.add('\'')
+      of 'x', 'X':
+        # `\xHH`: one raw byte, exactly two hex digits (section 21.2 item 3), e.g. "\x89PNG\r\n\x1a\n"
+        if i + 2 >= src.len or src[i+1] notin HexDigits or src[i+2] notin HexDigits:
+          cfail("LexerError", "'\\x' needs exactly two hex digits (\\xHH)", line, file)
+        result.add(chr(parseHexInt(src[i+1 .. i+2])))
+        i += 2
       else: result.add(src[i])
     else:
       result.add(src[i])
     inc i
   if i >= src.len: cfail("LexerError", "Unterminated string literal", line, file)
   inc i
+
+# Nim's literal type suffix after a number: `'u8`, `'i32`, `'f32` (the apostrophe is optional: `255u8`, `1.5f32`).
+# Returns (length of the suffix, name of the conversion builtin it stands for) or (0, "") when there is none.
+# NOTE(design): `tokenize` rewrites `0xFF'u8` into the four tokens `uint8 ( 0xFF )`, exactly like `f"x"` becomes `f ( "x" )`, so the parser,
+# the checker and the VM need no new syntax (section 21.2 item 3). `allowBareF` is false after a hex / binary / octal literal, where a
+# suffix without the apostrophe could be mistaken for digits.
+proc numSuffixAt(src: string, i: int, allowBareF: bool): (int, string) =
+  var j = i
+  let quoted = j < src.len and src[j] == '\''
+  if quoted: inc j
+  if j >= src.len or src[j] notin {'u', 'i', 'f'}: return (0, "")
+  let tag = src[j]
+  var k = j + 1
+  var width = ""
+  while k < src.len and src[k] in {'0'..'9'}:
+    width.add(src[k])
+    inc k
+  if k < src.len and src[k] in {'a'..'z', 'A'..'Z', '_'}: return (0, "")     # `5u8x`: the start of a longer word, not a suffix
+  if tag == 'f' and not quoted and not allowBareF: return (0, "")
+  var name = ""
+  case tag
+  of 'u':
+    if width in ["8", "16", "32", "64"]: name = "uint" & width
+  of 'i':
+    if width in ["8", "16", "32", "64"]: name = "int" & width
+  else:
+    if width in ["32", "64"]: name = "float" & width
+  if name.len == 0: return (0, "")
+  (k - i, name)
 
 proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string =
   inc i # skip the opening quote
@@ -440,7 +476,9 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         let radix = src[i+1].toLowerAscii()
         i += 2
         let dStart = i
-        while i < src.len and src[i] in {'0'..'9', 'a'..'z', 'A'..'Z', '_'}: inc i
+        while i < src.len and src[i] in {'0'..'9', 'a'..'z', 'A'..'Z', '_'}:
+          if src[i] in {'u', 'i'} and numSuffixAt(src, i, false)[0] > 0: break      # `0xFFu8`: the suffix is not a digit
+          inc i
         let digits = src[dStart ..< i].replace("_", "")
         var litVal = 0
         try:
@@ -451,6 +489,16 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
             else: parseOctInt(digits)
         except ValueError:
           cfail("LexerError", "Invalid integer literal '" & src[start ..< i] & "'", line, file)
+        let (hexSufLen, hexSufName) = numSuffixAt(src, i, false)
+        if hexSufLen > 0:
+          if hexSufName.startsWith("float"):
+            cfail("LexerError", "a float suffix cannot follow the integer literal '" & src[start ..< i] & "'", line, file)
+          i += hexSufLen
+          result.add(Token(kind: tokIdent, lexeme: hexSufName, line: line))
+          result.add(Token(kind: tokLParen, lexeme: "(", line: line))
+          result.add(Token(kind: tokInt, lexeme: $litVal, line: line))
+          result.add(Token(kind: tokRParen, lexeme: ")", line: line))
+          continue
         result.add(Token(kind: tokInt, lexeme: $litVal, line: line))
         continue
       var isFloat = false
@@ -459,6 +507,16 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         isFloat = true; inc i
         while i < src.len and src[i] in {'0'..'9', '_'}: inc i
       let numStr = src[start ..< i].replace("_", "")
+      let (decSufLen, decSufName) = numSuffixAt(src, i, true)
+      if decSufLen > 0:
+        if isFloat and not decSufName.startsWith("float"):
+          cfail("LexerError", "an integer suffix cannot follow the float literal '" & numStr & "'", line, file)
+        i += decSufLen
+        result.add(Token(kind: tokIdent, lexeme: decSufName, line: line))
+        result.add(Token(kind: tokLParen, lexeme: "(", line: line))
+        result.add(Token(kind: (if isFloat: tokFloat else: tokInt), lexeme: numStr, line: line))
+        result.add(Token(kind: tokRParen, lexeme: ")", line: line))
+        continue
       result.add(Token(kind: (if isFloat: tokFloat else: tokInt), lexeme: numStr, line: line))
     of 'a'..'z', 'A'..'Z', '_':
       let start = i

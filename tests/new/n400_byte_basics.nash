@@ -1,0 +1,12 @@
+# byte / uint8 basics: declarations, literals, same type, seq[byte]
+var b: byte = 255
+echo "b=" & $b
+let c: uint8 = 0xFF
+echo b == c
+var xs: seq[byte] = @[1, 2, 255]
+echo xs.len
+echo "last=" & $(xs[2])
+var s = 0
+for x in xs:
+  s += int(x)
+echo "sum=" & $s

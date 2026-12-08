@@ -37,6 +37,8 @@ type
 
   NType = ref object
     isRef: bool
+    intBits: int                  # tkInt / tkFloat only (section 21): 0 = the default 64-bit `int` / `float`; 8, 16, 32, 64 = a sized type
+    isUnsigned: bool              # tkInt only: byte (= uint8), uint16, uint32, uint64
     case kind: TypeKind
     of tkAny, tkVoid, tkInt, tkFloat, tkBool, tkStr, tkJson, tkRegex, tkProcess, tkNil, tkHtml:
       discard
@@ -404,6 +406,23 @@ let
   tProcess = NType(kind: tkProcess)
   tHtml = NType(kind: tkHtml, isRef: true)   # a reference: `n == nil`, `isNil(n)` work; nil is Val(vkVoid)
   tNil = NType(kind: tkNil)
+  # Sized numeric types (section 21). INVARIANT: no new TypeKind / ValKind (R9): at run time they are plain vkInt / vkFloat values;
+  # only the checker tells them apart (`sameType` compares intBits / isUnsigned). `byte` is the same type as `uint8`, `int64` is `int`,
+  # `float64` is `float`, `uint` is `uint64` (registered in newTypeChecker, 08).
+  tInt8    = NType(kind: tkInt, intBits: 8)
+  tUInt8   = NType(kind: tkInt, intBits: 8, isUnsigned: true)
+  tInt16   = NType(kind: tkInt, intBits: 16)
+  tUInt16  = NType(kind: tkInt, intBits: 16, isUnsigned: true)
+  tInt32   = NType(kind: tkInt, intBits: 32)
+  tUInt32  = NType(kind: tkInt, intBits: 32, isUnsigned: true)
+  tUInt64  = NType(kind: tkInt, intBits: 64, isUnsigned: true)
+  tFloat32 = NType(kind: tkFloat, intBits: 32)
+
+# true for byte / int8 .. uint64 (not for the plain 64-bit `int`)
+proc isSizedInt(t: NType): bool = not t.isNil and t.kind == tkInt and (t.intBits != 0 or t.isUnsigned)
+# true for float32 (not for the plain `float`)
+proc isSizedFloat(t: NType): bool = not t.isNil and t.kind == tkFloat and t.intBits != 0
+proc isSizedNum(t: NType): bool = isSizedInt(t) or isSizedFloat(t)
 
 # ---- FieldMap: insertion-ordered (name -> Val) list with the table-like API the code base uses ----
 var fieldNameTab = initTable[string, cstring]()
@@ -476,8 +495,12 @@ proc `$`(t: NType): string =
   case t.kind
   of tkAny: result = "any"
   of tkVoid: result = "void"
-  of tkInt: result = "int"
-  of tkFloat: result = "float"
+  of tkInt:
+    if t.intBits == 0: result = "int"
+    elif t.isUnsigned and t.intBits == 8: result = "byte"
+    elif t.isUnsigned: result = "uint" & $t.intBits
+    else: result = "int" & $t.intBits
+  of tkFloat: result = (if t.intBits == 32: "float32" else: "float")
   of tkBool: result = "bool"
   of tkStr: result = "string"
   of tkJson: result = "JsonNode"

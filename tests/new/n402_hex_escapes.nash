@@ -1,0 +1,11 @@
+# \xHH escapes in double-quoted, single-quoted and interpolated strings
+let s = "\x41\x42\x43"
+echo s
+echo s.len
+let t = "\x48i"
+echo t
+echo 'a\x62c'
+echo ord("\x7f")
+echo &"{1 + 1}\x21"
+let z = "a\x00b"
+echo z.len

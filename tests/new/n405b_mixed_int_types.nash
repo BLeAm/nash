@@ -1,0 +1,4 @@
+# expect-error: got (byte, int)
+var b: byte = 5
+var i = 3
+echo b + i

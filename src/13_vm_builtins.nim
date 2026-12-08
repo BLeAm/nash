@@ -100,6 +100,13 @@ proc uniCase(s: string, upper: bool): string =
   for r in unicode.runes(s):
     result.add(unicode.toUTF8(if upper: unicode.toUpper(r) else: unicode.toLower(r)))
 
+# Two's complement wrap of `n` to `bits` bits (sized numeric types, section 21). 64 bits keep the int unchanged.
+proc wrapToBits(n, bits: int, unsigned: bool): int =
+  if bits >= 64: return n
+  let m = n and ((1 shl bits) - 1)
+  if unsigned or m < (1 shl (bits - 1)): result = m
+  else: result = m - (1 shl bits)
+
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
   template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
   try:
@@ -672,6 +679,46 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let code = av(0).vInt
       if code < 0 or code > 255: rfail("'chr' out of range 0..255", line, "RangeDefect")
       return (true, Val(kind: vkStr, vStr: $chr(code)))
+    of "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint":
+      # section 21: an integer wraps to the width of the type (two's complement); a string is parsed and range-checked
+      let v = av(0)
+      var n = 0
+      case v.kind
+      of vkInt: n = v.vInt
+      of vkFloat: n = int(v.vFloat)
+      of vkBool: n = ord(v.vBool)
+      of vkEnum: n = v.vEnumType.enumOrdinal(v.vEnumOrd)
+      of vkStr:
+        try: n = parseInt(v.vStr.strip())
+        except ValueError: rfail("Cannot parse " & name & " from '" & v.vStr & "'", line, "ValueError")
+      else: discard
+      var bits = 64
+      var uns = false
+      case name
+      of "byte", "uint8": bits = 8; uns = true
+      of "int8": bits = 8
+      of "int16": bits = 16
+      of "uint16": bits = 16; uns = true
+      of "int32": bits = 32
+      of "uint32": bits = 32; uns = true
+      else: discard
+      if v.kind == vkStr and wrapToBits(n, bits, uns) != n:
+        rfail("'" & v.vStr.strip() & "' is out of range for " & name, line, "RangeDefect")
+      return (true, Val(kind: vkInt, vInt: wrapToBits(n, bits, uns)))
+    of "float32", "float64":
+      let v = av(0)
+      var f = 0.0
+      case v.kind
+      of vkFloat: f = v.vFloat
+      of vkInt: f = float(v.vInt)
+      of vkBool: f = (if v.vBool: 1.0 else: 0.0)
+      of vkEnum: f = float(v.vEnumType.enumOrdinal(v.vEnumOrd))
+      of vkStr:
+        try: f = parseFloat(v.vStr.strip())
+        except ValueError: rfail("Cannot parse " & name & " from '" & v.vStr & "'", line, "ValueError")
+      else: discard
+      if name == "float32": f = float(float32(f))      # round to single precision; the value stays a vkFloat
+      return (true, Val(kind: vkFloat, vFloat: f))
     of "int", "parseInt":
       let v = av(0)
       case v.kind

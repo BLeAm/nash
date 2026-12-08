@@ -143,6 +143,97 @@ proc declareProcSym(tc: TypeChecker, name: string, fnT: NType): (bool, int) =
     tc.scope.overloads[name] = list
   res
 
+# ---- sized numeric types (section 21): literal coercion and wrap-around ----
+# NOTE(design): like intLitToFloat, an int LITERAL (`5`, `-5`, `0xFF`) converts where a sized integer is expected (`var b: byte = 255`,
+# `b + 1`, `b == 0xFF`, `f(255)`), and an int or float literal where a float32 is expected; a non-literal never converts (`int(b)`, `byte(i)`
+# are explicit). An int literal outside the range of the type is a TypeError. `litFitsDeep` is pure (used while an overload is chosen, rule 4
+# of section 10); `litToSized` rewrites the literal in place and is called only after the choice.
+proc intLitValue(e: Expr): (bool, int) =
+  if e.kind == ekInt: return (true, e.intVal)
+  if e.kind == ekUnary and e.unOp == "-" and e.unExpr.kind == ekInt: return (true, -e.unExpr.intVal)
+  (false, 0)
+
+proc sizedIntRange(t: NType): (int, int) =
+  if t.intBits >= 64:
+    # uint64: an int literal reaches high(int) only; the value lives in an int slot
+    if t.isUnsigned: return (0, high(int))
+    return (low(int), high(int))
+  if t.isUnsigned: return (0, (1 shl t.intBits) - 1)
+  (-(1 shl (t.intBits - 1)), (1 shl (t.intBits - 1)) - 1)
+
+proc floatLitShape(e: Expr): bool =
+  e.kind in {ekInt, ekFloat} or (e.kind == ekUnary and e.unOp == "-" and e.unExpr.kind in {ekInt, ekFloat})
+
+proc litFitsDeep(e: Expr, t: NType): bool =
+  if e.isNil or t.isNil: return false
+  if isSizedInt(t):
+    let (ok, v) = intLitValue(e)
+    if not ok: return false
+    let (lo, hi) = sizedIntRange(t)
+    return v >= lo and v <= hi
+  if isSizedFloat(t): return floatLitShape(e)
+  if t.kind == tkSeq and e.kind == ekSeqLit:
+    for it in e.seqItems:
+      if not litFitsDeep(it, t.seqElem): return false
+    return true
+  false
+
+# the literal `x` (int or float) becomes a float32 literal
+proc f32Lit(x: Expr, t: NType) =
+  let fv = (if x.kind == ekInt: float(x.intVal) else: x.floatVal)
+  let fl = Expr(line: x.line, kind: ekFloat, floatVal: float(float32(fv)), typ: t)
+  x[] = fl[]
+
+# Rewrites literal `e` (in place) to the sized type `t`; false when `e` is not such a literal. A seq literal converts item by item.
+proc litToSized(tc: TypeChecker, e: Expr, t: NType): bool =
+  if e.isNil or t.isNil: return false
+  if isSizedInt(t):
+    let (ok, v) = intLitValue(e)
+    if not ok: return false
+    let (lo, hi) = sizedIntRange(t)
+    if v < lo or v > hi:
+      cfail("TypeError", "integer literal " & $v & " is out of range for " & $t & " (" & $lo & ".." & $hi & ")", e.line, tc.curFile)
+    e.typ = t
+    if e.kind == ekUnary: e.unExpr.typ = t
+    return true
+  if isSizedFloat(t):
+    if not floatLitShape(e): return false
+    if e.kind == ekUnary:
+      f32Lit(e.unExpr, t)
+      e.typ = t
+    else:
+      f32Lit(e, t)
+    return true
+  if t.kind == tkSeq and e.kind == ekSeqLit:
+    if not litFitsDeep(e, t): return false
+    for it in e.seqItems: discard tc.litToSized(it, t.seqElem)
+    e.typ = t
+    return true
+  false
+
+# The conversion builtin (09, 13) that wraps a value back into the sized type `t`.
+proc sizedConvName(t: NType): string =
+  if t.kind == tkFloat: return "float32"
+  if t.isUnsigned:
+    case t.intBits
+    of 8: return "uint8"
+    of 16: return "uint16"
+    of 32: return "uint32"
+    else: return "uint64"
+  case t.intBits
+  of 8: "int8"
+  of 16: "int16"
+  else: "int32"
+
+# NOTE(design): arithmetic on a sized type is computed with the ordinary fast op on the 64-bit slot and the node is then wrapped in a call of
+# the conversion builtin (`byte(a + b)`), so the result wraps around like Nim's `-d:danger` build and the VM needs no change (R9). The inner
+# node keeps the plain `typ` the caller set (tInt / tFloat); `e` becomes the call, typed `t`.
+proc wrapSized(e: Expr, t: NType) =
+  let inner = Expr()
+  inner[] = e[]
+  let callee = Expr(line: e.line, kind: ekIdent, identName: sizedConvName(t))
+  e[] = Expr(line: e.line, kind: ekCall, callTarget: callee, callArgs: @[inner], typ: t)[]
+
 # index into tc.convs of a converter `actual -> expected`, or -1
 proc findConverter(tc: TypeChecker, actual, expected: NType): int =
   if actual.isNil or expected.isNil or tc.convs.len == 0: return -1
@@ -165,7 +256,8 @@ proc checkProcCallSig(tc: TypeChecker, fnT: NType, args: seq[Expr], line: int, l
     hintLambda(a, fnT.procParams[i].typ)
     let at = tc.checkExpr(a)
     if not sameType(fnT.procParams[i].typ, at) and
-       (fnT.procParams[i].isVar or tc.findConverter(at, fnT.procParams[i].typ) < 0):
+       (fnT.procParams[i].isVar or (tc.findConverter(at, fnT.procParams[i].typ) < 0 and
+                                    not litFitsDeep(a, fnT.procParams[i].typ))):
       cfail("TypeError", "Argument " & $(i+1) & " of " & label & " expects " &
             $fnT.procParams[i].typ & ", got " & $at, line, tc.curFile)
     if fnT.procParams[i].isVar and not tc.isMutableLVal(a):
@@ -876,6 +968,7 @@ proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
 # true when `e` (of type `actual`) can be used where `expected` is required; applies a converter if needed
 proc coerceTo(tc: TypeChecker, e: Expr, actual, expected: NType): bool =
   if sameType(expected, actual): return true
+  if tc.litToSized(e, expected): return true         # section 21: `var b: byte = 255`, `var xs: seq[byte] = @[1, 2]`
   let ci = tc.findConverter(actual, expected)
   if ci < 0: return false
   tc.wrapConversion(e, ci, expected)
@@ -890,6 +983,7 @@ proc applyArgConversions(tc: TypeChecker, fnT: NType, args: seq[Expr]) =
     if not at.isNil and not sameType(pt.typ, at):
       let ci = tc.findConverter(at, pt.typ)
       if ci >= 0: tc.wrapConversion(args[i], ci, pt.typ)
+      else: discard tc.litToSized(args[i], pt.typ)       # section 21: `f(255)` for `f(b: byte)`
 
 # ---- explicit type arguments:  Box[int](...)   identity[int](4)   Pair[int, string](...) ----
 proc typeArgsFromExpr(tc: TypeChecker, e: Expr): seq[NType]
@@ -1055,7 +1149,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '+' requires int or float", e.line, tc.curFile)
       e[] = e.unExpr[]
     of "not":
-      if sub.kind == tkInt: e.typ = tInt
+      if isSizedInt(sub):
+        e.typ = tInt
+        wrapSized(e, sub)
+        return e.typ
+      elif sub.kind == tkInt: e.typ = tInt
       elif sameType(sub, tBool): e.typ = tBool
       else: cfail("TypeError", "'not' requires bool or int, got " & $sub, e.line, tc.curFile)
     of "-":
@@ -1065,6 +1163,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
                    callArgs: @[e.unExpr], typ: timeNegT)[]
         return e.typ
       if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '-' requires int or float", e.line, tc.curFile)
+      if isSizedInt(sub):
+        if sub.isUnsigned: cfail("TypeError", "Unary '-' is not defined for " & $sub & " (use a signed type)", e.line, tc.curFile)
+        e.typ = tInt
+        wrapSized(e, sub)
+        return e.typ
       e.typ = sub
     of "$":
       if sub.kind == tkVoid: cfail("TypeError", "Cannot stringify void expression", e.line, tc.curFile)
@@ -1090,6 +1193,41 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     var rt = tc.checkExpr(e.binRight)
     e.fastOp = fboGeneric
     if tc.tryUserBinary(e): return e.typ
+    # Sized numeric types (section 21): a literal takes the type of the other operand, same-typed operands compute on the 64-bit slot and the
+    # result is wrapped back into the type (wrapSized); two different int types (or float32 and float) never mix silently.
+    if (isSizedNum(lt) or isSizedNum(rt)) and
+       e.binOp in ["+", "-", "*", "/", "div", "mod", "and", "or", "xor", "<", "<=", ">", ">=", "==", "!="]:
+      if isSizedNum(lt) and not sameType(lt, rt) and tc.litToSized(e.binRight, lt): rt = lt
+      elif isSizedNum(rt) and not sameType(lt, rt) and tc.litToSized(e.binLeft, rt): lt = rt
+    if isSizedNum(lt) and sameType(lt, rt) and not (e.binOp == "/" and lt.kind == tkInt) and
+       e.binOp in ["+", "-", "*", "/", "div", "mod", "and", "or", "xor"]:
+      let isF = lt.kind == tkFloat
+      case e.binOp
+      of "+": e.fastOp = (if isF: fboAddFloat else: fboAddInt)
+      of "-": e.fastOp = (if isF: fboSubFloat else: fboSubInt)
+      of "*": e.fastOp = (if isF: fboMulFloat else: fboMulInt)
+      of "/": e.fastOp = fboDivFloat
+      else:
+        if isF: cfail("TypeError", "'" & e.binOp & "' requires integers, got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
+        e.fastOp = case e.binOp
+          of "div": fboDivInt
+          of "mod": fboModInt
+          of "and": fboAndInt
+          of "or": fboOrInt
+          else: fboXorInt
+      e.typ = (if isF: tFloat else: tInt)
+      wrapSized(e, lt)
+      return e.typ
+    if isSizedInt(lt) and rt.kind == tkInt and e.binOp in ["shl", "shr", "ashr"]:
+      e.fastOp = (if e.binOp == "shl": fboShlInt elif e.binOp == "shr": fboShrInt else: fboAshrInt)
+      e.typ = tInt
+      wrapSized(e, lt)
+      return e.typ
+    if lt.kind == rt.kind and lt.kind in {tkInt, tkFloat} and not sameType(lt, rt) and
+       (e.binOp in ["+", "-", "*", "div", "mod", "and", "or", "xor", "<", "<=", ">", ">=", "==", "!="] or
+        (e.binOp == "/" and lt.kind == tkFloat)):
+      cfail("TypeError", "'" & e.binOp & "' needs operands of the same type, got (" & $lt & ", " & $rt &
+            "); convert explicitly, e.g. int(x) or byte(x)", e.line, tc.curFile)
     if e.binOp in ["+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!="]:
       if lt.kind == tkFloat and rt.kind == tkInt and intLitToFloat(e.binRight): rt = tFloat
       elif lt.kind == tkInt and rt.kind == tkFloat and intLitToFloat(e.binLeft): lt = tFloat
@@ -1219,7 +1357,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     else:
       let first = tc.checkExpr(e.seqItems[0])
       for i in 1 ..< e.seqItems.len:
-        let it = tc.checkExpr(e.seqItems[i])
+        var it = tc.checkExpr(e.seqItems[i])
+        if isSizedNum(first) and not sameType(first, it) and tc.litToSized(e.seqItems[i], first): it = first
         if not sameType(first, it):
           cfail("TypeError", "Seq elements must match: expected " & $first & ", got " & $it, e.line, tc.curFile)
       e.typ = NType(kind: tkSeq, seqElem: first)
