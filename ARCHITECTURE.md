@@ -1,6 +1,6 @@
 # Nash — Architecture & Collaboration Guide
 
-**Revision 86** (2026-12-08). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
+**Revision 87** (2026-12-08). History: rev 1 = architecture + first collaboration rules; rev 2 = chat-based workflow, tools/, comment conventions; rev 3 = exported keyword/builtin lists, `tools/check_sync.py`, fresh-chat rule, work board;
 rev 4 = return-type rule, converter registration order, `;` separator, recursion limit (6.4, 7, 8, 10);
 rev 5 = Claude works on the whole code base (R3, 14.2), section 13 refreshed to the real REPL state;
 rev 6 = collaboration protocol for several Claude sessions and feature branches (R10, section 14);
@@ -84,6 +84,7 @@ rev 83 = `sort-sorted`: the core builtins `sort` (in place) and `sorted` (a new 
 rev 84 = docs only: round `sort-sorted` (rev 83) confirmed green by the maintainer (302 passed, 0 failed, 0 skipped; `check_sync.py` in sync: 48 lexer words, 249 builtins typed, 255 documented rows; `sort` / `sorted` also appear in the REPL completion of seqs and sets), \"Last verified state\" updated; `interfaces.txt` still lacks `cmpVals` (05) and `sortableType` (09) until the maintainer regenerates it; no source change in this rev.
 rev 85 = `claude-multi-var`: Nim-style declarations of several names, `var a, b, c: int`, `var a, b, c: int = 0`, `var a, b = 0`, the same with `let` / `const`, with export markers (`var a*, b*: int`) and in the indented `var` block; `parseSingleVar` (07) re-parses the `: type` / `= value` tail once per name and returns one single-name `skVar` per name (several of them as one `skGroup`), so 08-15 are unchanged; manual section 4 (22); tests n390-n395 (confirmed green in rev 86: 308 passed, 0 failed, 0 skipped; `check_sync.py` unchanged).
 rev 86 = docs only: round `claude-multi-var` (rev 85) confirmed green by the maintainer (308 passed, 0 failed, 0 skipped; `check_sync.py` in sync: 48 lexer words, 249 builtins typed, 255 documented rows), "Last verified state", the list of completed language features and the test index (12) updated; no source change.
+rev 87 = docs only: roadmap and 4-round patch plan for `byte`/`uint8`, sized integer/float types (`int8..uint64`, `float32..float64`), hex escapes & literal suffixes, binary packing/encoding helpers (`toBytes`, `fromBytes`, `toHex`, `base64*`, `pack*`/`unpack*`), and buffered `FileStream` I/O (14.9, 15, 17, 21); no source change.
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
 > Work happens in **chat conversations**: the assistants cannot run code, see the repository, or run git;
@@ -849,6 +850,7 @@ Rule of thumb: if two tasks share a hotspot file, run them one after the other.
 | HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | done (rev 40, 184 tests green, status: 18.6) |
 | Nim-grade modules, `import`/`from`/`include`/`export` & namespaces (patches `mod-1-isolation` … `mod-10-polish`, plan in section 19) | Claude / Gemini | master | 04, 06, 07, 08, 10, 11, 14, 15, 16, 17, 19, 21, 22, 24 | done (rev 57/59, 231 tests green; status: 19.6) |
 | Native standard-library modules: `import times/json/html`, gated builtins, qualified calls & zero-arg `times.now` (patches `mod-import1` … `mod-import5`, plan in section 20) | Claude / Gemini | dev-native_builtin_mod_namespace | 04, 07, 08, 08b (new), 09, 10, 11, 15, 16, 19, 21, 22 | done: rounds 1-5 and follow-ups confirmed at rev 66 (265 tests, 7 REPL tests); rev 67 `mod-import7-cleanup` confirmed green |
+| `byte`/`uint8`, sized numerics (`int8..uint64`, `float32`), binary packing/encoding & `FileStream` I/O (patches `bin-1-types-literals` … `bin-4-repl-manual`, plan in section 21) | Claude / Gemini / ChatGPT | feat/binary-streams | 03e (new), 04, 06, 08, 09, 10, 13, 16, 17, 19, 22, 24 | planned (4 rounds, section 21) |
 ### 14.10 Switching sessions, and occasional parallel work
 
 Sessions mostly run one after another. What makes the switch seamless is the hand-off:
@@ -997,6 +999,7 @@ named arguments for procs and builtins, and `set[T]`/`HashSet[T]`, are done too.
 | (rev 76, section 9) `walkFiles` uses its own matcher (`src/03d_glob.nim`) instead of Nim's `walkFiles` / OS `glob()`; extended glob is always on; `**` is a globstar that skips hidden and symlinked directories; results are sorted per expanded pattern and keep the brace order | one behaviour on every platform (Nim's call is `glob()` on POSIX and `FindFirstFile` on Windows, with no braces, `**` or extglob); extglob is always on because a literal `?(`, `*(`, `+(`, `@(` or `!(` in a file name is rare and can be escaped, and a switch would need a second parameter (09); the Zsh-only extras (qualifiers, `(#i)`, `<n-m>`, Zsh's `***/`) are skipped like other features that only add size; `***` (rev 80) is our own spelling of "`**` including hidden directories" (a switch like `dotglob` would need a second parameter in 09) |
 | (rev 78, section 9) `globMatch(word, pattern)` and `globFilter(words, pattern)` are two builtins with the word first and path semantics (`*` stays in one path part, `**` crosses directories, hidden names need a dot); a `seq` pattern means "any of" | one pattern language for the disk and for text (`globMatch(p, w)` agrees with `walkFiles`); two names keep the typing and the error messages simple; word-first matches `startsWith` / `contains` / `replace` and UFCS, and swapping two strings would otherwise fail silently; the fnmatch style where `*` crosses `/` has no `**` and would differ from `walkFiles` |
 | (rev 83, section 9) `sort` / `sorted` are core builtins (no import) for seq AND set; the default order exists only for int, float, string, bool, enum and tuples of those (`sortableType` / `cmpVals`), everything else needs a compare proc; `sorted` returns a seq, `sort` of a set rewrites its insertion order; the sort runs on a copy and the container is written afterwards | Nim's `sort` / `sorted` are core `algorithm` procs, so no gate (20.2 item 9 keeps `re` / `sets` / `os` core too); a set has only its insertion order, so sorting it in place is the one meaningful reading, and a seq result of `sorted` is what Nim's `sorted(toSeq(s))` gives; no `<` lookup for user types because it would need the `tryUserBinary` machinery inside the builtin typing rule (09) and a VM call per comparison; the copy keeps a raising compare proc from leaving a half-merged seq |
+| (plan, section 21) `byte`/`uint8` and sized numerics (`int8..uint64`, `float32..float64`) use `NType` subkind fields (`intBits`, `isUnsigned`) on `tkInt`/`tkFloat` and stay unboxed in `vkInt`/`vkFloat` at runtime; `FileStream` is a handle-backed `tkObject` (`isRef = true`) | obeys R9 (zero new `TypeKind`/`ValKind` enum members); keeps `evalExpr` `FastBinOp` dispatch untouched with zero branch-misprediction overhead on 64-bit CPUs while enabling Nim type compatibility, overload distinction, binary packing, and streaming I/O |
 
 
 ---
@@ -1640,3 +1643,193 @@ When starting a fresh chat for Round `N`:
    run the pre-flight checklist of 14.6 (quote the definitions it relies on, definition order with the new `08b` file, `TcSnapshot` for every new `TypeChecker` field).
 3. **Deliver** one self-contained patch `tools/patch_std<N>_<topic>.py` with the code edits, the new tests (+ helper modules) via `p.new_file(...)` and the edit of `ARCHITECTURE.md` (revision line, history, 20.6, notes for round `N+1`), and end with the HAND-OFF NOTE (14.5):
    files changed, tests added, expected counts (`run_tests.py` total, `check_sync.py` output), `interfaces.txt` reminder, and what round `N+1` needs.
+
+---
+
+## 21. `byte`/`uint8`, Sized Numerics, Binary Packing & `FileStream` I/O — roadmap and status
+
+**Read this section first when you start or continue the binary/stream work in a fresh chat.** It is the shared memory and contract of the whole workstream (rule R8: every round's patch MUST update the status board in 21.6 and any design details in 21.2–21.5 that changed in that round).
+
+### 21.1 Goal & Rationale
+
+Provide complete, Nim-compatible support for `byte`/`uint8`, fixed-width integer and float types, binary buffer manipulation, binary struct packing/unpacking, and random-access/chunked `FileStream` I/O:
+
+```nim
+# 1. byte / sized numeric types, hex escapes & literal suffixes
+var b: byte = 0xFF'u8                         # byte == uint8; suffixes 'u8 'i8 'i16 'u16 'i32 'u32 'i64 'u64 'f32 'f64
+let magic = "\x89PNG\r\n\x1a\n"               # \xHH hex byte escape in strings
+var buf: seq[byte] = magic.toBytes()          # string <-> seq[byte]
+
+# 2. Binary packing, hex & base64 utilities
+var packet: seq[byte] = @[]
+packet.add(packU16BE(0x1234))                 # 2 bytes: @[0x12'u8, 0x34'u8]
+packet.add(packI32LE(-42))                    # 4 bytes little-endian
+let port = packet.unpackU16BE(0)              # 0x1234
+echo packet.toHex()                           # "1234d6ffffff"
+echo base64Encode(packet)                     # Base64 string (accepts string or seq[byte])
+
+# 3. Random-access & chunked FileStream I/O (constant memory for large files)
+var fs = openStream("archive.bin", "rb")
+defer: fs.close()
+let header = fs.readStreamBytes(16)           # seq[byte] of up to 16 bytes
+fs.setPosition(1024)                          # seek to byte offset 1024
+while not fs.atEnd():
+  let chunk = fs.readStreamBytes(4096)
+  # process chunk...
+```
+
+**Why this architecture (Performance & R9 rationale):**
+* **Why not add `vkInt8..vkUInt64`, `vkFloat32` to `ValKind`?**
+  In Nash's register VM (`04_types_ast.nim`, `12_vm_core.nim`), `vm.regs` is a `seq[Val]` where each `Val` slot is already aligned to 16–24 bytes on a 64-bit CPU. On modern 64-bit hardware, 64-bit integer (`int`) and 64-bit float (`float`) arithmetic execute in 1 cycle — identical to 8/16/32-bit operations. Adding 10 new enum members to `TypeKind` and `ValKind` would violate **R9** (breaking exhaustive `case` statements across the codebase) and **slow down** `evalExpr` (`14_vm_eval.nim`) by bloating `FastBinOp` dispatch and causing CPU branch mispredictions.
+* **Subkind fields on `NType` + unboxed `vkInt`/`vkFloat` at runtime:**
+  By keeping `kind: tkInt` / `tkFloat` and adding `intBits: int` (`0` = default 64-bit, or `8, 16, 32, 64`) and `isUnsigned: bool` on `NType`, all values remain `vkInt` / `vkFloat` in registers and reuse `fboAddInt` / `fboAddFloat` at full speed! Meanwhile, the type checker distinguishes `byte` (`uint8`), `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32` for proc overloading, type checking, and explicit conversions (`byte(x)`, `uint8(x)`, `int16(x)`, etc.).
+
+### 21.2 Architectural design & invariants (do not violate these, section 10 style)
+
+1. **No new `TypeKind`, `ValKind`, `ExprKind`, `StmtKind`, or `TokKind` enum members (R9):**
+   * On `NType` (`04_types_ast.nim`): add `intBits: int` and `isUnsigned: bool` (top-level fields on `NType`, like `isRef: bool`).
+     * Canonical `tInt` has `intBits = 0, isUnsigned = false`. `int64` aliases `tInt`; `float64` aliases `tFloat`.
+     * Sized integer types registered in `newTypeChecker` (`08_typechecker_core.nim`):
+       * `int8` (`intBits: 8, isUnsigned: false`)
+       * `uint8` (`intBits: 8, isUnsigned: true`), and `byte` is an exact alias of `tUInt8` (`tc.types["byte"] = tUInt8`, `$` prints `"byte"` or `"uint8"` consistently — see item 2)
+       * `int16` (`16, false`), `uint16` (`16, true`)
+       * `int32` (`32, false`), `uint32` (`32, true`)
+       * `uint64` (`64, true`), and `uint` aliases `tUInt64`
+     * Sized float type: `float32` (`kind: tkFloat, intBits: 32`).
+2. **Type identity, `$` formatting, and ergonomic compatibility with `int` / `float`:**
+   * `$` on `NType` (`04_types_ast.nim`):
+     * For `tkInt`: if `intBits == 0`: `"int"`; if `isUnsigned and intBits == 8`: `"byte"`; elif `isUnsigned`: `"uint" & $intBits`; else: `"int" & $intBits`.
+     * For `tkFloat`: if `intBits == 32`: `"float32"`; else: `"float"`.
+   * `sameType(a, b)` (`08_typechecker_core.nim`): compares `a.intBits == b.intBits and a.isUnsigned == b.isUnsigned` when both are `tkInt` or both are `tkFloat`. Thus `byte` and `uint8` are the exact same `NType`, while `byte`, `int16`, `int32`, and `int` are distinct types (so `seq[byte]` is distinct from `seq[int]`, and procs can overload on `byte` vs `int`).
+   * **Ergonomic literal & arithmetic rules (so sized types are pleasant to use):**
+     * **Integer literal coercion (`intLitToSized`, 10):** Just as `intLitToFloat` converts an `ekInt` literal (and `-ekInt`) where a `float` is expected, an `ekInt` literal converts in place where a sized integer (`byte`, `int16`, `int32`, etc.) is expected (`var b: byte = 255`, `var xs: seq[byte] = @[1, 2, 3]`, `b == 0xFF`, `b + 1`), raising a compile-time `TypeError` ("out of range for <type>") if the literal value is outside that type's range (e.g. `var b: byte = 300`).
+     * **Arithmetic & bitwise operators on sized integers (`10_typechecker_expr.nim`):** `+ - * div mod and or xor shl shr ashr == != < <= > >=` accept two operands of the SAME sized integer type (or one sized integer and an `int` literal, via `intLitToSized`) and yield that sized type (using the existing `fboAddInt` etc.).
+     * **Explicit conversion builtins (`09`, `13`):** `byte(x)`, `uint8(x)`, `int8(x)`, `int16(x)`, `uint16(x)`, `int32(x)`, `uint32(x)`, `int64(x)`, `uint64(x)`, `uint(x)`, `float32(x)`, `float64(x)`:
+       * Converting from any integer/float/bool/enum/string masks or truncates to the target width using two's complement bit representation for unsigned/signed wrapping (`toU8(n) = n and 0xFF`, `toI8(n) = int(cast[int8](n and 0xFF))`, `toI16(n) = int(cast[int16](n and 0xFFFF))`, `toU16(n) = n and 0xFFFF`, `toI32(n) = int(cast[int32](n and 0xFFFFFFFF'i64))`, `toU32(n) = n and 0xFFFFFFFF'i64`, `toF32(f) = float(float32(f))`), and `int(x)` / `float(x)` accept any sized integer/float.
+     * **Generic constraints (`satisfiesConstraint`, 10):** `SomeInteger`, `SomeNumber`, and `Ordinal` already check `t.kind == tkInt`, so all sized integers automatically satisfy them! `sortableType` (09) and Table/Set keys also check `tkInt`/`tkFloat` and work automatically.
+3. **Hex string escapes `\xHH` and numeric literal suffixes (`06_lexer.nim`):**
+   * In `readEscapedStr` (`06_lexer.nim`): add `of \'x\', \'X\':` that reads exactly 2 hex digits (`0..9, a..f, A..F`) and appends `chr(val)` (raises `SyntaxError` if not followed by 2 hex digits). This makes `"\x00\xFF"` work in double- and single-quoted strings and interpolated strings.
+   * In number tokenization (`06_lexer.nim`): after reading an integer or float literal (`42`, `0xFF`, `3.14`), if the cursor is at `'` (optional) followed immediately by a type suffix `u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32`, `f64` (e.g. `0xFF'u8`, `0xFFu8`, `100'i32`, `1.5'f32`), consume the suffix and emit it as a call or tagged literal (cleanest zero-AST-change trick: the lexer emits the 4 tokens `<type>(<number>)`, e.g. `uint8 ( 0xFF )`, just as `f"x"` emits `f ( "x" )`! That way the parser, type checker, and VM handle `0xFF'u8` and `1.5'f32` with zero new `TokKind` or `ExprKind`!).
+4. **Pure-Nim binary & stream engine (`src/03e_binary.nim`):**
+   * Included in `nash.nim` right after `03d_glob.nim` (before `04_types_ast.nim`).
+   * Holds pure-Nim implementations of:
+     * Hex & Base64: `binToHex`, `binFromHex`, `binBase64Encode`, `binBase64Decode`.
+     * Endian pack/unpack: `binPackInt(val: int, bytes: int, le: bool): array/seq`, `binUnpackInt(buf: string, offset: int, bytes: int, le: bool, signed: bool): int`, `binPackFloat32/64`, `binUnpackFloat32/64`.
+     * `FileStream` handle registry: a `FileStreamObj` wrapping Nim's `File` (opened with `fmRead`, `fmWrite`, `fmReadWrite`, `fmReadWriteExisting`, `fmAppend`), managed in a table/seq by integer handle ID (`streamOpen`, `streamClose`, `streamReadBytes`, `streamReadStr`, `streamReadLine`, `streamWriteBytes`, `streamWriteStr`, `streamFlush`, `streamSeek`, `streamTell`, `streamAtEnd`, `streamSize`).
+5. **`FileStream` type representation (like `DateTime` in `04b_times.nim`):**
+   * Registered in `newTypeChecker` (`08`) as `tFileStream = NType(kind: tkObject, objName: "FileStream", isRef: true, objFields: @[ObjectFieldDef(name: "id", typ: tInt), ObjectFieldDef(name: "path", typ: tStr), ObjectFieldDef(name: "mode", typ: tStr), ObjectFieldDef(name: "closed", typ: tBool)])`.
+   * Because `isRef == true`, `var fs: FileStream = nil`, `fs == nil`, and `isNil(fs)` work out of the box!
+   * All `FileStream` builtins and binary builtins are **core** builtins (always available without `import`, matching `readFile`/`writeFile` and Decision A of Section 20). All file/stream I/O builtins are added to `impureBuiltins` (`10_typechecker_expr.nim`) so `func` purity is enforced.
+
+### 21.3 Complete API Summary by Round
+
+| Category | Builtin / Feature | Signature & Behaviour | Round |
+|---|---|---|---|
+| **Types** | `byte`, `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `uint`, `float32`, `float64` | Built-in types (`byte` = `uint8`, `int64` = `int`, `float64` = `float`, `uint` = `uint64`) | 1 |
+| **Literals** | `"\xHH"`, `0xFF\'u8`, `42\'i32`, `1.5\'f32` | 2-digit hex escape in strings; Nim numeric type suffixes (`\'u8`, `\'i8`, `\'u16`, `\'i16`, `\'u32`, `\'i32`, `\'u64`, `\'i64`, `\'f32`, `\'f64`, with or without `\'`) | 1 |
+| **Conversions** | `byte(x)`, `uint8(x)`, `int8(x)`, `int16(x)`, `uint16(x)`, `int32(x)`, `uint32(x)`, `int64(x)`, `uint64(x)`, `uint(x)`, `float32(x)`, `float64(x)` | Convert int/float/bool/enum/string to the target sized type (integers mask/wrap to bit width; strings parse and range-check) | 1 |
+| **Byte / String** | `toBytes(s: string): seq[byte]` / `fromBytes(bs: seq[byte]): string` | Convert raw string bytes to `seq[byte]` and back (0..255 masked) | 2 |
+| **Hex & Base64** | `toHex(x: string \| seq[byte] \| int, len: int = 0): string`, `fromHex(s: string): seq[byte]`, `base64Encode(x: string \| seq[byte]): string`, `base64Decode(s: string): seq[byte]`, `base64DecodeStr(s: string): string` | Hex and Base64 encoding/decoding (`fromHex` / `base64Decode*` raise `ValueError` on invalid input) | 2 |
+| **Bitwise Utils** | `bitnot(x: int): int`, `bswap16(x: int): int`, `bswap32(x: int): int`, `bswap64(x: int): int`, `rotl32(x, n: int): int`, `rotr32(x, n: int): int` | Bitwise byte-swap and 32-bit bit rotation helpers | 2 |
+| **Binary Pack** | `packU16LE`, `packU16BE`, `packI16LE`, `packI16BE`, `packU32LE`, `packU32BE`, `packI32LE`, `packI32BE`, `packU64LE`, `packU64BE`, `packI64LE`, `packI64BE`, `packF32LE`, `packF32BE`, `packF64LE`, `packF64BE` | `(v: int \| float): seq[byte]` — serialize number into 2, 4, or 8 bytes in Little- or Big-Endian order | 2 |
+| **Binary Unpack** | `unpackU16LE`, `unpackU16BE`, `unpackI16LE`, `unpackI16BE`, `unpackU32LE`, `unpackU32BE`, `unpackI32LE`, `unpackI32BE`, `unpackU64LE`, `unpackU64BE`, `unpackI64LE`, `unpackI64BE`, `unpackF32LE`, `unpackF32BE`, `unpackF64LE`, `unpackF64BE` | `(buf: seq[byte] \| string, offset: int = 0): int \| float` — read 2, 4, or 8 bytes at `offset` (raises `IndexDefect` if out of bounds) | 2 |
+| **Whole-File Bytes** | `readBytes(path: string, offset: int = 0, count: int = -1): seq[byte]`, `writeBytes(path: string, data: seq[byte])`, `appendBytes(path: string, data: seq[byte])` | Read whole file (or slice from `offset` of `count` bytes) as `seq[byte]`; write/append `seq[byte]` to file | 3 |
+| **FileStream** | `openStream(path: string, mode: string = "rb"): FileStream`, `close(fs: FileStream)`, `flush(fs: FileStream)`, `atEnd(fs: FileStream): bool`, `getPosition(fs: FileStream): int`, `setPosition(fs: FileStream, pos: int)` (alias `seek`), `streamSize(fs: FileStream): int` | Open file stream (`"r"`, `"rb"`, `"w"`, `"wb"`, `"a"`, `"ab"`, `"r+"`, `"rb+"`, `"w+"`, `"wb+"`); seek/tell/EOF/close (`IOError` on failure or closed stream) | 3 |
+| **Stream R/W** | `readStreamBytes(fs: FileStream, count: int): seq[byte]`, `readStreamStr(fs: FileStream, count: int): string`, `readStreamLine(fs: FileStream): string`, `readStreamAllBytes(fs: FileStream): seq[byte]`, `writeStreamBytes(fs: FileStream, data: seq[byte])`, `writeStreamStr(fs: FileStream, s: string)` | Chunked binary and text reading/writing on an open `FileStream` | 3 |
+
+### 21.4 Work Plan: 4 Rounds (sized for single free-tier AI chat sessions)
+
+Each round is scoped to touch a small set of files and generate ~180–260 lines of patch code so any assistant (Claude, ChatGPT, Gemini) can complete the entire patch + tests + `ARCHITECTURE.md` update in one response without hitting output token limits.
+
+* **Round 1 — `bin-1-types-literals`: `byte`/`uint8` & sized numeric types, `\xHH` string escapes, literal suffixes (`'u8` etc.) & conversion builtins.**
+  * **What it does:**
+    1. In `04_types_ast.nim`: add `intBits: int` and `isUnsigned: bool` to `NType`; define `tInt8`, `tUInt8` (`byte`), `tInt16`, `tUInt16`, `tInt32`, `tUInt32`, `tUInt64`, `tFloat32`; update `$` on `NType`.
+    2. In `06_lexer.nim`: add `\xHH` hex escape to `readEscapedStr`; in number lexing, recognize `'u8`, `'i8`, `'u16`, `'i16`, `'u32`, `'i32`, `'u64`, `'i64`, `'f32`, `'f64` (and without `'`, e.g. `0xFFu8`) and emit `<typeName> ( <numberToken> )`; add the new type names to `nashTypeNames()`.
+    3. In `08_typechecker_core.nim`: register `byte`, `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `uint`, `float32`, `float64` in `newTypeChecker`; update `sameType` to compare `intBits` and `isUnsigned`.
+    4. In `09_typechecker_builtins.nim`, `10_typechecker_expr.nim`, `13_vm_builtins.nim`, `16_runner_docs.nim`: add `intLitToSized` coercion in `10` (for binary ops, `var`/`let` init, assignments, seq literals, comparisons, `case` patterns); add conversion builtins `byte`, `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `uint`, `float32`, `float64` in `09`, `13`, and `16` (`NashBuiltinTypes`, `NashBuiltinFuncs`, `BuiltinDocs`).
+  * **Files maintainer MUST send for Round 1:**
+    1. `src/04_types_ast.nim`
+    2. `src/06_lexer.nim`
+    3. `src/08_typechecker_core.nim`
+    4. `src/09_typechecker_builtins.nim`
+    5. `src/10_typechecker_expr.nim`
+    6. `src/11_typechecker_stmt.nim`
+    7. `src/13_vm_builtins.nim`
+    8. `src/16_runner_docs.nim`
+    *(plus `ARCHITECTURE.md`, `interfaces.txt`, `tools.txt`)*
+  * **Tests:** `n400`–`n405` (`byte`/`uint8` & sized types, `\xHH` escapes, `'u8`/`'i32`/`'f32` suffixes, wrapping/conversion functions, `seq[byte]`, overloading on `byte` vs `int`, range error on out-of-bounds literal `var b: byte = 300`).
+
+* **Round 2 — `bin-2-bytes-pack`: `src/03e_binary.nim`, `toBytes`/`fromBytes`, Hex, Base64, Bitwise helpers & Endian Pack/Unpack.**
+  * **What it does:**
+    1. Create `src/03e_binary.nim` and include it in `nash.nim` after `03d_glob.nim`.
+    2. Implement `toBytes`, `fromBytes`, `toHex`, `fromHex`, `base64Encode`, `base64Decode`, `base64DecodeStr`, `bitnot`, `bswap16`, `bswap32`, `bswap64`, `rotl32`, `rotr32`, and the `pack*` / `unpack*` family (`U16`, `I16`, `U32`, `I32`, `U64`, `I64`, `F32`, `F64` in `LE` and `BE`).
+    3. Wire typing in `09_typechecker_builtins.nim`, runtime in `13_vm_builtins.nim`, and docs in `16_runner_docs.nim`.
+  * **Files maintainer MUST send for Round 2:**
+    1. `nash.nim`
+    2. `src/04_types_ast.nim`
+    3. `src/09_typechecker_builtins.nim`
+    4. `src/13_vm_builtins.nim`
+    5. `src/16_runner_docs.nim`
+    *(plus `ARCHITECTURE.md`, `interfaces.txt`, `tools.txt`)*
+  * **Tests:** `n406`–`n411` (`toBytes`/`fromBytes` round-trip with binary data, `toHex`/`fromHex`, `base64Encode`/`base64Decode`, `bswap*`/`rotl32`/`rotr32`, `pack*`/`unpack*` LE/BE on both `seq[byte]` and `string`, error tests on invalid hex/base64 and unpack out-of-bounds).
+
+* **Round 3 — `bin-3-file-streams`: `readBytes`/`writeBytes`/`appendBytes` & `FileStream` random-access/chunked I/O.**
+  * **What it does:**
+    1. Extend `src/03e_binary.nim` with the `FileStream` handle table and stream operations (`openStream`, `close`, `flush`, `atEnd`, `getPosition`, `setPosition`, `seek`, `streamSize`, `readStreamBytes`, `readStreamStr`, `readStreamLine`, `readStreamAllBytes`, `writeStreamBytes`, `writeStreamStr`).
+    2. Register `FileStream` (`tFileStream`, `tkObject` with `isRef = true`) in `08_typechecker_core.nim` (`newTypeChecker`).
+    3. Wire `readBytes`, `writeBytes`, `appendBytes`, and all `FileStream` builtins in `09_typechecker_builtins.nim` (Note: `close` is already a builtin for `Process`; extend its `of "close":` branch in `09` and `13` to accept `Process` OR `FileStream`!), `10_typechecker_expr.nim` (`impureBuiltins`), `13_vm_builtins.nim`, and `16_runner_docs.nim`.
+  * **Files maintainer MUST send for Round 3:**
+    1. `src/03e_binary.nim`
+    2. `src/08_typechecker_core.nim`
+    3. `src/09_typechecker_builtins.nim`
+    4. `src/10_typechecker_expr.nim`
+    5. `src/13_vm_builtins.nim`
+    6. `src/16_runner_docs.nim`
+    *(plus `ARCHITECTURE.md`, `interfaces.txt`, `tools.txt`)*
+  * **Tests:** `n412`–`n417` (`readBytes`/`writeBytes`/`appendBytes` with partial offset/count, `openStream` read/write/seek/tell/atEnd, chunked reading loop, `defer: fs.close()`, `Process.close` still works alongside `FileStream.close`, error tests on missing file / reading closed stream / calling in `func`).
+
+* **Round 4 — `bin-4-repl-manual`: REPL completion, highlighting, `:full_help` manual & end-to-end binary tests.**
+  * **What it does:**
+    1. In `19_completion.nim`: add `FileStreamMethods` for `FileStream`, add binary/hex/base64/unpack methods to `StrMethods` and `SeqMethods` (when `seqElem` is `byte`), and verify UFCS completion.
+    2. In `24_repl_loop.nim`: hide built-in types (`byte`, `uint8..uint64`, `float32..float64`, `FileStream`) from `:types` listing (which lists only user-defined types).
+    3. In `22_pager_manual.nim`: update `ManualSource` (Sections 3, 4, 7, 10, 13) to document `\xHH`, numeric suffixes, `byte`/sized types, binary packing, and `FileStream` I/O (keeping every line <= 78 cols per `check_sync.py` check 6).
+    4. Add end-to-end binary format tests (parsing a real binary header + in-place binary patching via `FileStream`).
+  * **Files maintainer MUST send for Round 4:**
+    1. `src/16_runner_docs.nim`
+    2. `src/17_repl_highlight.nim`
+    3. `src/19_completion.nim`
+    4. `src/22_pager_manual.nim`
+    5. `src/24_repl_loop.nim`
+    6. `tools/check_sync.py`
+    *(plus `ARCHITECTURE.md`, `interfaces.txt`, `tools.txt`)*
+  * **Tests:** `n418`–`n420` (end-to-end binary header builder/parser & stream patching + REPL completion check).
+
+### 21.5 Effort and risk summary
+
+| Round | New / changed files | Hotspots | Size | Main risk & mitigation |
+|---|---|---|---|---|
+| 1 | 8 changed | 04, 06, 08, 10, 16 | medium | Numeric suffix lexing (`0xFF'u8`) and `intLitToSized` coercion: emitting `<type>(<lit>)` in the lexer avoids any parser/AST change; keep `sameType` strict for non-literals so overloading works |
+| 2 | 1 new (`03e`) + 4 changed | 09, 13, 16 | medium | Endian sign-extension for 16/32-bit signed unpack: use `cast[int16]` / `cast[int32]` in `03e_binary.nim` and test negative values thoroughly |
+| 3 | 6 changed | 08, 09, 10, 13, 16 | medium | `close` builtin name is shared with `Process`: extend the existing `of "close":` branch in `09` and `13` (and update the single `BuiltinDocs` row in `16` to `close(h: Process \| FileStream)`) so `check_sync.py` sees no duplicate label |
+| 4 | 5 changed | 19, 22, 24 | small | `ManualSource` 78-column limit: verify every edited manual line length <= 78 characters |
+
+### 21.6 Status board (update it in the patch of every round)
+
+| Round | Patch id | State | Tests | Notes |
+|---|---|---|---|---|
+| plan | `docs-binary-plan` | delivered (rev 87, base `cae66d0`) | — | Section 21 architecture, rationale & 4-round plan |
+| 1 | `bin-1-types-literals` | planned | n400–n405 | Send: `04, 06, 08, 09, 10, 11, 13, 16, ARCHITECTURE.md, interfaces.txt, tools.txt` |
+| 2 | `bin-2-bytes-pack` | planned | n406–n411 | Send: `nash.nim, 04, 09, 13, 16, ARCHITECTURE.md, interfaces.txt, tools.txt` (creates `src/03e_binary.nim`) |
+| 3 | `bin-3-file-streams` | planned | n412–n417 | Send: `03e, 08, 09, 10, 13, 16, ARCHITECTURE.md, interfaces.txt, tools.txt` |
+| 4 | `bin-4-repl-manual` | planned | n418–n420 | Send: `16, 17, 19, 22, 24, tools/check_sync.py, ARCHITECTURE.md, interfaces.txt` |
+
+### 21.7 How to continue in a fresh chat (AI Hand-off Protocol)
+
+When starting a fresh chat for Round `N`:
+1. **Maintainer gives the AI:** `ARCHITECTURE.md`, `interfaces.txt`, `tools.txt` (`patch_engine.py`, `patch_template.py`, `check_sync.py`), and the exact files listed for Round `N` in 21.4/21.6, with the prompt: *"ทำ Round N (`bin-N-...`) ของ Section 21 ใน ARCHITECTURE.md"*.
+2. **The AI must:**
+   * Read Sections 0, 10, 14, and 21 of `ARCHITECTURE.md` first.
+   * Verify the base commit hash and check that all required files for Round `N` are present (if any file is missing, stop and ask — rule R7/R10).
+   * Implement ONLY Round `N`'s scope (rule R4) and obey R9 strictly (no new `TypeKind`, `ValKind`, `ExprKind`, `StmtKind`, or `TokKind` enum members).
+   * Run the pre-flight checklist of 14.6 (verify no duplicate `of "name":` labels in `09`/`13` and every new builtin has a well-formed one-line `BuiltinDocs` row in `16` and is in `NashBuiltinFuncs`).
+3. **Deliver** one self-contained patch script `tools/patch_bin<N>_<topic>.py` containing the code edits, new tests (`tests/new/n4XX_*.nash` + `.expected`) via `p.new_file(...)`, and the update to `ARCHITECTURE.md` (revision line, history, 21.6 status board, and notes for Round `N+1`), followed by the standard **HAND-OFF NOTE** (14.5).

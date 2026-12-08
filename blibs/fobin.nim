@@ -35,10 +35,10 @@ when isMainModule:
     files = block:
       var
         data = readFile(filename)
-        res = data.split(' ')
+        res = data.splitLines
       res
   for f in files:
     if f.isBinaryFile: continue
     resultList.add f
-  writeFile(filename, resultList.join(" "))
+  writeFile(filename, resultList.join("\n"))
   

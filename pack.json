@@ -4,6 +4,7 @@
 "include":[],
 "exclude":[
   "./buildNash",
+  "./genInterface",
   "./*.nash",
   "./*.txt",
   "./genInterface.*",

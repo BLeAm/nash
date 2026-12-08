@@ -40,12 +40,15 @@ var
       masterResult:set[string]
       exclList:set[string]
     if argv.rest.len > 0:
+      var pat = argv.rest.map (p) => if p.startsWith("./"): p else: fmt"./{p}"
       var all = walkDirRec('.')
-      masterResult = all.globFilter(argv.rest).toHashSet
+      masterResult = all.globFilter(pat).toHashSet
     else:
       if config.`include`.len > 0:
-        var all = walkDirRec('.')
-        masterResult = all.globFilter(config.`include`).toHashSet
+        var
+          all = walkDirRec('.')
+          pat = config.`include`.map (f) => if f.startsWith "./": f else: &"./{f}"
+        masterResult = all.globFilter(pat).toHashSet
       else:
         masterResult = walkDirRec(".").filter((f) => not(
           f.startsWith("./.")
@@ -55,13 +58,13 @@ var
       matchExcl = all.globFilter(config.exclude)
       exclFO = (all.toHashSet - matchExcl.toHashSet)
       scrPath = getScriptPath()
-      prepare = exclFO.toSeq.join(' ')
+      prepare = exclFO.toSeq.join('\n')
       nowHash = now().toUnix
       filename = &"/tmp/pack_args_{nowHash}"
     writeFile(filename, prepare)
     !?{scrPath}/blibs/fobin {filename}
     # shOut(&"{scrPath}/blibs/fobin {filename}")
-    masterResult = filename.readFile.split(' ').toHashSet
+    masterResult = filename.readFile.splitLines.toHashSet
     !rm {filename}
 
     masterResult.toSeq
