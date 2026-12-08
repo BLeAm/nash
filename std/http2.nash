@@ -1,0 +1,415 @@
+import times
+type
+  HttpMethod = enum
+    hmGet
+    hmPost
+    hmPut
+    hmDelete
+    hmPatch
+    hmHead
+
+  HeaderItem = object
+    key: string
+    val: string
+
+  FormField = object
+    key: string
+    val: string
+    isFile: bool
+
+  CResponse = object
+    text: string
+    statusCode: int
+    headers: seq[HeaderItem]
+    error: string
+    ok: bool
+
+  CRequestOptions = object
+    curlBin: string              # "curl" ปกติ หรือ path ไปยัง "curl_chrome116" / "curl-impersonate-chrome"
+    httpVersion: string          # "1.1", "2", "3" (default "2" ให้เหมือนเบราว์เซอร์จริง)
+    userAgent: string
+    accept: string
+    acceptLang: string
+    acceptEncoding: string
+    browserHeaders: bool         # เติม Sec-CH-UA และ Sec-Fetch-* อัตโนมัติให้เหมือน Chrome
+    compressed: bool
+    followRedirects: bool
+    maxRedirects: int
+    timeoutSec: int
+    connectTimeoutSec: int
+    insecure: bool               # ข้ามการตรวจ SSL cert (-k)
+    proxy: string                # เช่น "http://127.0.0.1:8080"
+    outFile: string              # บันทึก response body ลงไฟล์โดยตรง (-o) เหมาะกับไฟล์ binary
+    cookieJar: string            # path ไฟล์เก็บ/ส่ง cookies อัตโนมัติ (-b และ -c)
+    customHeaders: seq[HeaderItem]
+    queryParams: seq[HeaderItem]
+    formFields: seq[FormField]
+
+proc newCRequestOptions(
+    curlBin: string = "curl",
+    httpVersion: string = "2",
+    userAgent: string = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    accept: string = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    acceptLang: string = "en-US,en;q=0.9,th;q=0.8",
+    acceptEncoding: string = "gzip, deflate, br, zstd",
+    browserHeaders: bool = true,
+    compressed: bool = true,
+    followRedirects: bool = true,
+    maxRedirects: int = 10,
+    timeoutSec: int = 30,
+    connectTimeoutSec: int = 10,
+    insecure: bool = false,
+    proxy: string = "",
+    outFile: string = "",
+    cookieJar: string = ""
+): CRequestOptions =
+  CRequestOptions(
+    curlBin: curlBin,
+    httpVersion: httpVersion,
+    userAgent: userAgent,
+    accept: accept,
+    acceptLang: acceptLang,
+    acceptEncoding: acceptEncoding,
+    browserHeaders: browserHeaders,
+    compressed: compressed,
+    followRedirects: followRedirects,
+    maxRedirects: maxRedirects,
+    timeoutSec: timeoutSec,
+    connectTimeoutSec: connectTimeoutSec,
+    insecure: insecure,
+    proxy: proxy,
+    outFile: outFile,
+    cookieJar: cookieJar,
+    customHeaders: @[],
+    queryParams: @[],
+    formFields: @[]
+  )
+
+# --- Helpers ---
+
+proc methodToStr(m: HttpMethod): string =
+  case m
+  of hmGet: "GET"
+  of hmPost: "POST"
+  of hmPut: "PUT"
+  of hmDelete: "DELETE"
+  of hmPatch: "PATCH"
+  of hmHead: "HEAD"
+
+proc isDigits(s: string): bool =
+  if s.len == 0:
+    return false
+  for i in 0 ..< s.len:
+    let ch = s[i]
+    if ch < "0" or ch > "9":
+      return false
+  return true
+
+proc toHexByte(v: int): string =
+  const hexChars = "0123456789ABCDEF"
+  let hi = (v shr 4) and 0xF
+  let lo = v and 0xF
+  result = hexChars[hi] & hexChars[lo]
+
+# RFC 3986 Percent-Encoding (รองรับ UTF-8 ภาษาไทย, Emoji, ช่องว่าง, &, =, + ฯลฯ อัตโนมัติ)
+proc urlEncode(s: string): string =
+  result = ""
+  for r in runes(s):
+    let code = ord(r)
+    if code < 128:
+      let isUnreserved = (
+        (r >= "A" and r <= "Z") or
+        (r >= "a" and r <= "z") or
+        (r >= "0" and r <= "9") or
+        r == "-" or r == "_" or r == "." or r == "~"
+      )
+      if isUnreserved:
+        result &= r
+      else:
+        result &= "%" & toHexByte(code)
+    elif code < 2048:
+      result &= "%" & toHexByte(192 or (code shr 6))
+      result &= "%" & toHexByte(128 or (code and 63))
+    elif code < 65536:
+      result &= "%" & toHexByte(224 or (code shr 12))
+      result &= "%" & toHexByte(128 or ((code shr 6) and 63))
+      result &= "%" & toHexByte(128 or (code and 63))
+    else:
+      result &= "%" & toHexByte(240 or (code shr 18))
+      result &= "%" & toHexByte(128 or ((code shr 12) and 63))
+      result &= "%" & toHexByte(128 or ((code shr 6) and 63))
+      result &= "%" & toHexByte(128 or (code and 63))
+
+proc setHeader(opts: var CRequestOptions, key, val: string) =
+  let lowerKey = key.toLowerAscii()
+  for i in 0 ..< opts.customHeaders.len:
+    if opts.customHeaders[i].key.toLowerAscii() == lowerKey:
+      opts.customHeaders[i].val = val
+      return
+  opts.customHeaders.add(HeaderItem(key: key, val: val))
+
+proc hasHeader(items: seq[HeaderItem], key: string): bool =
+  let lowerKey = key.toLowerAscii()
+  for item in items:
+    if item.key.toLowerAscii() == lowerKey:
+      return true
+  return false
+
+proc getHeader(res: CResponse, key: string, defaultVal: string = ""): string =
+  let lowerKey = key.toLowerAscii()
+  for item in res.headers:
+    if item.key == lowerKey:
+      return item.val
+  return defaultVal
+
+proc getHeaders(res: CResponse, key: string): seq[string] =
+  result = @[]
+  let lowerKey = key.toLowerAscii()
+  for item in res.headers:
+    if item.key == lowerKey:
+      result.add(item.val)
+
+proc setParam(opts: var CRequestOptions, key, val: string) =
+  opts.queryParams.add(HeaderItem(key: key, val: val))
+
+proc addFormField(opts: var CRequestOptions, key, val: string) =
+  opts.formFields.add(FormField(key: key, val: val, isFile: false))
+
+proc addFormFile(opts: var CRequestOptions, key, filePath: string) =
+  opts.formFields.add(FormField(key: key, val: filePath, isFile: true))
+
+proc buildUrl(baseUrl: string, params: seq[HeaderItem]): string =
+  if params.len == 0:
+    return baseUrl
+  var parts: seq[string] = @[]
+  for p in params:
+    parts.add(urlEncode(p.key) & "=" & urlEncode(p.val))
+  let sep = if "?" in baseUrl: "&" else: "?"
+  result = baseUrl & sep & parts.join("&")
+
+proc addDefaultHeader(args: var seq[string], custom: seq[HeaderItem], key, val: string) =
+  if not hasHeader(custom, key) and val.len > 0:
+    args.add("-H")
+    args.add(key & ": " & val)
+
+var tempSeqCounter = 0
+
+proc getTempBodyPath(): string =
+  tempSeqCounter += 1
+  let ts = int(epochTime() * 1000000.0)
+  result = "nash_http_body_" & $ts & "_" & $tempSeqCounter & ".tmp"
+
+# สร้าง Arguments ทั้งหมดส่งให้ curl
+proc buildCurlArgs(
+    httpMethod: HttpMethod,
+    url: string,
+    body: string,
+    opts: CRequestOptions,
+    bodyFile: string
+): seq[string] =
+  result = @[
+    "-s",
+    "-S",
+    "-X", methodToStr(httpMethod),
+    "-w", "\n__NASH_STATUS__:%{http_code}"
+  ]
+
+  if opts.outFile.len > 0:
+    result.add("-o")
+    result.add(opts.outFile)
+  else:
+    result.add("-i")
+
+  case opts.httpVersion
+  of "1.0": result.add("--http1.0")
+  of "1.1": result.add("--http1.1")
+  of "2": result.add("--http2")
+  of "3": result.add("--http3")
+  else: discard
+
+  if opts.timeoutSec > 0:
+    result.add("--max-time")
+    result.add($opts.timeoutSec)
+  if opts.connectTimeoutSec > 0:
+    result.add("--connect-timeout")
+    result.add($opts.connectTimeoutSec)
+
+  if opts.followRedirects:
+    result.add("-L")
+    result.add("--max-redirs")
+    result.add($opts.maxRedirects)
+
+  if opts.compressed:
+    result.add("--compressed")
+  if opts.insecure:
+    result.add("-k")
+  if opts.proxy.len > 0:
+    result.add("-x")
+    result.add(opts.proxy)
+
+  # Cookie Jar (อ่านและบันทึก session cookies อัตโนมัติ)
+  if opts.cookieJar.len > 0:
+    result.add("-b")
+    result.add(opts.cookieJar)
+    result.add("-c")
+    result.add(opts.cookieJar)
+
+  # Base Browser Headers
+  addDefaultHeader(result, opts.customHeaders, "User-Agent", opts.userAgent)
+  addDefaultHeader(result, opts.customHeaders, "Accept", opts.accept)
+  addDefaultHeader(result, opts.customHeaders, "Accept-Language", opts.acceptLang)
+  addDefaultHeader(result, opts.customHeaders, "Accept-Encoding", opts.acceptEncoding)
+
+  # Chrome Client Hints & Fetch Metadata (ลดโอกาสโดน WAF/Cloudflare กรอง)
+  if opts.browserHeaders:
+    addDefaultHeader(result, opts.customHeaders, "Sec-CH-UA", "\"Google Chrome\";v=\"131\", \"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"")
+    addDefaultHeader(result, opts.customHeaders, "Sec-CH-UA-Mobile", "?0")
+    addDefaultHeader(result, opts.customHeaders, "Sec-CH-UA-Platform", "\"Windows\"")
+    addDefaultHeader(result, opts.customHeaders, "Upgrade-Insecure-Requests", "1")
+    addDefaultHeader(result, opts.customHeaders, "Sec-Fetch-Dest", "document")
+    addDefaultHeader(result, opts.customHeaders, "Sec-Fetch-Mode", "navigate")
+    addDefaultHeader(result, opts.customHeaders, "Sec-Fetch-Site", "none")
+    addDefaultHeader(result, opts.customHeaders, "Sec-Fetch-User", "?1")
+
+  for h in opts.customHeaders:
+    result.add("-H")
+    result.add(h.key & ": " & h.val)
+
+  # Multipart Form Fields / File Uploads (-F)
+  for f in opts.formFields:
+    result.add("-F")
+    if f.isFile:
+      result.add(f.key & "=@" & f.val)
+    else:
+      result.add(f.key & "=" & f.val)
+
+  # Request Body (ถ้ามี bodyFile ให้ใช้ --data-binary @file ป้องกัน command line ยาวเกินบน Windows)
+  if bodyFile.len > 0:
+    result.add("--data-binary")
+    result.add("@" & bodyFile)
+  elif body.len > 0:
+    result.add("--data-raw")
+    result.add(body)
+
+  result.add(buildUrl(url, opts.queryParams))
+
+# แยก Response Headers, Body และ Status Code ออกจาก Output ของ curl
+proc parseCurlOutput(rawOutput: string, isOutFile: bool): CResponse =
+  result.headers = @[]
+  
+  const marker = "\n__NASH_STATUS__:"
+  let parts = rawOutput.split(marker)
+  if parts.len < 2:
+    result.error = "Failed to parse HTTP status code from curl output"
+    return
+
+  let statusStr = parts[^1].strip()
+  if isDigits(statusStr):
+    result.statusCode = int(statusStr)
+  else:
+    result.statusCode = 0
+
+  result.ok = result.statusCode >= 200 and result.statusCode < 300
+
+  if isOutFile:
+    result.text = ""
+    return
+
+  var headerAndBody = parts[0]
+  for i in 1 ..< parts.len - 1:
+    headerAndBody = headerAndBody & marker & parts[i]
+
+  # แยก Header block สุดท้าย (รองรับทั้ง \r\n\r\n และ fallback \n\n รวมถึง Redirect -L หลายทอด)
+  var sep = "\r\n\r\n"
+  if headerAndBody.find("\r\n\r\n") == -1 and headerAndBody.find("\n\n") != -1:
+    sep = "\n\n"
+
+  let blocks = headerAndBody.split(sep)
+  var lastHeaderIdx = -1
+
+  for i in 0 ..< blocks.len:
+    if blocks[i].startsWith("HTTP/"):
+      lastHeaderIdx = i
+    else:
+      break
+
+  if lastHeaderIdx != -1 and lastHeaderIdx + 1 < blocks.len:
+    let rawHeaders = blocks[lastHeaderIdx]
+    for line in rawHeaders.splitLines():
+      let colonIdx = line.find(":")
+      if colonIdx > 0:
+        let key = line[0 ..< colonIdx].strip().toLowerAscii()
+        let val = line[colonIdx + 1 .. ^1].strip()
+        result.headers.add(HeaderItem(key: key, val: val))
+
+    var bodyParts: seq[string] = @[]
+    for i in (lastHeaderIdx + 1) ..< blocks.len:
+      bodyParts.add(blocks[i])
+    result.text = bodyParts.join(sep)
+  else:
+    result.text = headerAndBody
+
+# Core Request Function
+proc httpRequest(
+    httpMethod: HttpMethod,
+    url: string,
+    body: string = "",
+    opts: CRequestOptions = newCRequestOptions()
+): CResponse =
+  var tempBodyFile = ""
+  if body.len > 2000:
+    tempBodyFile = getTempBodyPath()
+    writeFile(tempBodyFile, body)
+
+  let args = buildCurlArgs(httpMethod, url, body, opts, tempBodyFile)
+  var quotedArgs: seq[string] = @[]
+  for a in args:
+    quotedArgs.add(quoteShell(a))
+    
+  let bin = if opts.curlBin.len > 0: quoteShell(opts.curlBin) else: "curl"
+  let cmd = bin & " " & quotedArgs.join(" ")
+  let res = $$?"{cmd}"
+
+  if tempBodyFile.len > 0 and fileExists(tempBodyFile):
+    removeFile(tempBodyFile)
+  
+  if res.code != 0 and res.output.len == 0:
+    result.statusCode = 0
+    result.ok = false
+    result.error = "Curl execution failed with exit code " & $res.code
+    return
+
+  result = parseCurlOutput(res.output, opts.outFile.len > 0)
+  if res.code != 0 and result.error.len == 0:
+    result.error = "Curl warning/error (exit code " & $res.code & ")"
+
+# --- Shorthand Procs ---
+
+proc httpGet(url: string, opts: CRequestOptions = newCRequestOptions()): CResponse =
+  httpRequest(hmGet, url, "", opts)
+
+proc httpDownload(url: string, savePath: string, opts: CRequestOptions = newCRequestOptions()): CResponse =
+  var o = opts
+  o.outFile = savePath
+  httpRequest(hmGet, url, "", o)
+
+proc httpPost(url: string, body: string = "", opts: CRequestOptions = newCRequestOptions()): CResponse =
+  httpRequest(hmPost, url, body, opts)
+
+proc httpPostJson(url: string, jsonBody: string, opts: CRequestOptions = newCRequestOptions()): CResponse =
+  var o = opts
+  o.browserHeaders = false
+  o.setHeader("Content-Type", "application/json")
+  o.setHeader("Accept", "application/json")
+  httpRequest(hmPost, url, jsonBody, o)
+
+proc httpPostForm(url: string, opts: CRequestOptions): CResponse =
+  var o = opts
+  o.browserHeaders = false
+  httpRequest(hmPost, url, "", o)
+
+proc httpPut(url: string, body: string = "", opts: CRequestOptions = newCRequestOptions()): CResponse =
+  httpRequest(hmPut, url, body, opts)
+
+proc httpDelete(url: string, opts: CRequestOptions = newCRequestOptions()): CResponse =
+  httpRequest(hmDelete, url, "", opts)

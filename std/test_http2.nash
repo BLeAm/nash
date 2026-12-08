@@ -1,0 +1,147 @@
+import http2
+
+var passed = 0
+var failed = 0
+
+proc assertTrue(cond: bool, msg: string) =
+  if cond:
+    passed += 1
+    echo "[PASS] " & msg
+  else:
+    failed += 1
+    echo "[FAIL] " & msg
+
+proc assertEq(actual, expected, msg: string) =
+  if actual == expected:
+    passed += 1
+    echo "[PASS] " & msg
+  else:
+    failed += 1
+    echo "[FAIL] " & msg & " (expected: '" & expected & "', got: '" & actual & "')"
+
+proc assertEqInt(actual, expected: int, msg: string) =
+  if actual == expected:
+    passed += 1
+    echo "[PASS] " & msg
+  else:
+    failed += 1
+    echo "[FAIL] " & msg & " (expected: " & $expected & ", got: " & $actual & ")"
+
+echo "=== 1. Unit Tests (Offline: URL Encoding, Headers, Options) ==="
+
+assertEq(urlEncode("hello world"), "hello%20world", "urlEncode space")
+assertEq(urlEncode("a+b=c&d~e_f-g.h"), "a%2Bb%3Dc%26d~e_f-g.h", "urlEncode RFC 3986 unreserved & special chars")
+assertEq(urlEncode("ภาษาไทย"), "%E0%B8%A0%E0%B8%B2%E0%B8%A9%E0%B8%B2%E0%B9%84%E0%B8%97%E0%B8%A2", "urlEncode UTF-8 Thai")
+
+var opts = newCRequestOptions()
+opts.setHeader("User-Agent", "NashCustomAgent/1.0")
+opts.setHeader("user-agent", "NashOverride/2.0")
+assertEqInt(opts.customHeaders.len, 1, "setHeader case-insensitive overwrite")
+assertEq(opts.customHeaders[0].val, "NashOverride/2.0", "setHeader updated value")
+
+opts.setParam("q", "nash lang")
+opts.setParam("page", "1")
+let built1 = buildUrl("https://example.com/search", opts.queryParams)
+assertEq(built1, "https://example.com/search?q=nash%20lang&page=1", "buildUrl without existing query")
+
+let built2 = buildUrl("https://example.com/search?lang=th", opts.queryParams)
+assertEq(built2, "https://example.com/search?lang=th&q=nash%20lang&page=1", "buildUrl with existing query")
+
+echo ""
+echo "=== 2. Integration Tests (Live HTTP/2 & Curl Requests) ==="
+
+# 2.1 GET Request + Query Params + Custom Headers
+var getOpts = newCRequestOptions()
+getOpts.setParam("greet", "สวัสดี Nash")
+getOpts.setHeader("X-Nash-Test", "ok-123")
+let resGet = httpGet("https://httpbin.org/get", getOpts)
+assertTrue(resGet.ok, "GET https://httpbin.org/get status ok (" & $resGet.statusCode & ")")
+assertEqInt(resGet.statusCode, 200, "GET status code is 200")
+assertTrue("ok-123" in resGet.text, "Custom header echoed back by server")
+assertTrue("สวัสดี Nash" in resGet.text or "%E0%B8%AA" in resGet.text, "Thai query param echoed back")
+assertTrue(resGet.getHeader("content-type").contains("application/json"), "getHeader('content-type') works")
+
+# 2.2 POST JSON
+let payload = "{\"project\":\"nash\",\"version\":1}"
+let resJson = httpPostJson("https://httpbin.org/post", payload)
+assertTrue(resJson.ok, "POST JSON status ok (" & $resJson.statusCode & ")")
+assertTrue("\"project\": \"nash\"" in resJson.text or "\"project\":\"nash\"" in resJson.text, "POST JSON body received")
+
+# 2.3 Large Body (> 2000 chars -> triggers tempBodyFile path & auto-cleanup)
+var bigStr = ""
+for i in 0 ..< 250:
+  bigStr &= "0123456789"
+let resBig = httpPost("https://httpbin.org/post", bigStr)
+assertTrue(resBig.ok, "POST large body (>2000 bytes via temp file) status ok")
+assertTrue(bigStr in resBig.text, "Large body content intact")
+
+# 2.4 Multipart Form + File Upload (-F)
+let uploadTmp = "_test_upload_sample.txt"
+writeFile(uploadTmp, "Hello from Nash multipart upload!")
+var formOpts = newCRequestOptions()
+formOpts.addFormField("author", "nash_dev")
+formOpts.addFormFile("uploaded_file", uploadTmp)
+let resForm = httpPostForm("https://httpbin.org/post", formOpts)
+if fileExists(uploadTmp):
+  removeFile(uploadTmp)
+assertTrue(resForm.ok, "POST Multipart Form + File status ok")
+assertTrue("nash_dev" in resForm.text, "Multipart text field received")
+assertTrue("Hello from Nash multipart upload!" in resForm.text, "Multipart file content received")
+
+# 2.5 Redirect Following (-L) & Final Header Extraction
+let resRedir = httpGet("https://httpbin.org/redirect/2")
+assertTrue(resRedir.ok, "Redirect (-L) 2 hops resolved to 200 OK")
+assertEqInt(resRedir.statusCode, 200, "Redirect final status code is 200")
+
+# 2.6 Cookie Jar (-b / -c)
+let cookieTmp = "_test_cookies.txt"
+var ckOpts = newCRequestOptions(cookieJar = cookieTmp)
+discard httpGet("https://httpbin.org/cookies/set?nash_session=xyz987", ckOpts)
+let resCk = httpGet("https://httpbin.org/cookies", ckOpts)
+if fileExists(cookieTmp):
+  removeFile(cookieTmp)
+assertTrue("xyz987" in resCk.text, "Cookie jar persisted and sent cookie across requests")
+
+# 2.7 File Download (-o)
+let dlTmp = "_test_downloaded.json"
+let resDl = httpDownload("https://httpbin.org/json", dlTmp)
+assertTrue(resDl.ok, "httpDownload status ok")
+assertTrue(fileExists(dlTmp), "Downloaded file exists on disk")
+if fileExists(dlTmp):
+  let dlContent = readFile(dlTmp)
+  assertTrue(dlContent.len > 0 and "slideshow" in dlContent, "Downloaded file content valid")
+  removeFile(dlTmp)
+
+# 2.8 Error Handling (404 & Invalid Domain)
+let res404 = httpGet("https://httpbin.org/status/404")
+assertTrue(not res404.ok, "404 response has ok == false")
+assertEqInt(res404.statusCode, 404, "404 response statusCode == 404")
+
+var fastFailOpts = newCRequestOptions(connectTimeoutSec = 3, timeoutSec = 5)
+let resErr = httpGet("http://nonexistent.invalid.domain.local", fastFailOpts)
+assertTrue(not resErr.ok and resErr.statusCode == 0, "Unreachable host returns ok == false, statusCode == 0")
+
+
+echo ""
+echo "=== 3. Edge Cases (LF-only Headers, Multi-Header Set-Cookie, Temp Path) ==="
+
+# 3.1 LF-only (\n\n) header separator & duplicate Set-Cookie headers
+let rawLf = "HTTP/1.1 200 OK\nContent-Type: text/plain\nSet-Cookie: a=1; Path=/\nSet-Cookie: b=2; HttpOnly\n\nHello LF Body" & "\n__NASH_STATUS__:200"
+let resLf = parseCurlOutput(rawLf, false)
+assertTrue(resLf.ok, "LF-only response parsed as ok")
+assertEq(resLf.text, "Hello LF Body", "LF-only body extracted cleanly")
+assertEq(resLf.getHeader("set-cookie"), "a=1; Path=/", "getHeader returns first Set-Cookie")
+let allCookies = resLf.getHeaders("Set-Cookie")
+assertEqInt(allCookies.len, 2, "getHeaders returns all 2 Set-Cookie headers")
+assertEq(allCookies[1], "b=2; HttpOnly", "getHeaders second cookie matches")
+
+# 3.2 Unique temp body paths across calls
+let tmp1 = getTempBodyPath()
+let tmp2 = getTempBodyPath()
+assertTrue(tmp1 != tmp2 and tmp1.startsWith("nash_http_body_"), "getTempBodyPath generates unique timestamped names")
+
+echo ""
+echo "========================================"
+echo "Summary: " & $passed & " passed, " & $failed & " failed"
+if failed > 0:
+  quit(1)

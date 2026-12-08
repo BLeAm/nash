@@ -3,26 +3,50 @@ type
     text: string
     statusCode: int
 
-proc httpGet(s:string): CResponse =
-  let
-    httpV = '--http1.1'
-    uagent = '-H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"'
-    accept = '-H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"'
-    acceptLang = '-H "Accept-Language: en-US,en;q=0.9"'
-    acceptEncodeing = '-H "Accept-Encoding: gzip, deflate" --compressed'
-  var p = startProcess("curl", [
-    httpV,
-    '-L', 
-    uagent,
-    accept,
-    acceptLang,
-    acceptEncodeing,
-    s
-  ])
-  p.wait()
-  if p.exitCode != 0:
-    result.statusCode = 400
-    result.text = p.readStdoutAll
-  else:
+  CHeaders = object
+    httpV: string
+    uagent: string
+    accept: string
+    acceptLang: string
+    acceptEncoding: string
+    compressed: bool
+
+proc newCHeaders(httpV:string = "http1.1",
+    uagent:string = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    accept:string = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    acceptLang:string = "en-US,en;q=0.9",
+    acceptEncoding:string = "gzip, deflate",
+    compressed:bool = true
+): CHeaders =
+  CHeaders(
+    httpV: httpV,
+    uagent: uagent,
+    accept: accept,
+    acceptLang: acceptLang,
+    acceptEncoding:acceptEncoding,
+    compressed: compressed
+  )
+
+proc toString(h: CHeaders): string =
+  &"""-H "Accept:{h.accept}" -H "User-Agent:{h.uagent}" -H "Accept-Lang:{h.acceptLang}" -H "Accept-Encoding:{h.acceptEncoding}" {if h.compressed: '--compressed' else: ''} """
+
+proc toCArgs(h:CHeaders): seq[string] =
+  [
+    "-H", fmt'"Accept:{h.accept}"',
+    "-H", fmt'"User-Agent:{h.uagent}"',
+    "-H", fmt'"Accept-Lang:{h.acceptLang}"',
+    "-H", fmt'"Accept-Encoding:{h.acceptEncoding}"',
+    "-L",
+    "--compressed"
+  ]
+
+proc httpGet(s:string, headers:CHeaders = newCHeaders()): CResponse =
+  var hargs = headers.toCArgs
+  hargs.add(s)
+  var res = $$?"curl {hargs.join(' ')}"
+  if res.code == 0:
+    result.text = res.output
     result.statusCode = 200
-    result.text = p.readStdoutAll
+  else:
+    result.text = ""
+    result.statusCode = 400
