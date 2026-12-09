@@ -1,0 +1,2 @@
+# expect-error: 'fromBytes' requires seq[byte]
+echo fromBytes("abc")

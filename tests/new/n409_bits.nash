@@ -1,0 +1,22 @@
+# bitnot, bswap16/32/64, rotl32, rotr32 (section 21, round 2)
+echo bitnot(0)
+echo bitnot(5)
+echo bitnot(-1)
+echo toHex(bswap16(0x1234), 4)
+echo toHex(bswap16(0x11234), 4)
+echo toHex(bswap32(0x12345678), 8)
+echo toHex(bswap32(0xAABBCCDD), 8)
+echo toHex(bswap64(0x0102030405060708), 16)
+echo bswap32(bswap32(0xDEADBEEF)) == 0xDEADBEEF
+echo rotl32(0x80000001, 1)
+echo rotl32(1, 31)
+echo rotl32(1, 32)
+echo rotl32(1, 33)
+echo rotl32(1, -1)
+echo toHex(rotl32(0x12345678, 8), 8)
+echo rotr32(1, 1)
+echo toHex(rotr32(0x12345678, 8), 8)
+echo rotr32(5, 0)
+echo rotr32(rotl32(0xCAFEBABE, 13), 13) == 0xCAFEBABE
+let b: byte = 0x12
+echo toHex(bswap16(b), 4)

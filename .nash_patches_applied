@@ -117,3 +117,5 @@ claude-docs-rev86
 docs-binary-plan
 bin-1-types-literals
 docs-bin-1-green
+bin-2-bytes-pack
+docs-bin2-confirmed

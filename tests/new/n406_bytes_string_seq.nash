@@ -1,0 +1,55 @@
+# toBytes / fromBytes, and the seq builtins on a seq[byte] (section 21, round 2)
+let raw = "\x00\xffA\x80"
+var buf: seq[byte] = raw.toBytes()
+echo buf.len
+echo buf[0]
+echo buf[1]
+echo buf[2]
+echo buf[3]
+echo fromBytes(buf) == raw
+echo fromBytes(buf).len
+echo toBytes("").len
+echo fromBytes(@[72, 101, 108, 108, 111])
+let utf = "\xC3\xA9"
+echo utf.toBytes().len
+echo chr(buf[2])
+let b: byte = 66
+echo chr(b)
+
+# an int literal converts to the element type of a seq[byte]
+var xs: seq[byte] = @[]
+xs.add(1)
+xs.add(0xFF)
+xs.add(0x10'u8)
+xs.insert(7, 1)
+echo xs.len
+echo xs[1]
+echo xs.contains(255)
+echo xs.contains(2)
+echo xs.find(16)
+echo xs.find(99)
+echo xs.count(7)
+
+# add(seq[T], seq[T]) appends the items, add(seq[seq[T]], seq[T]) pushes one element
+var packet: seq[byte] = @[]
+packet.add(packU16BE(0x1234))
+packet.add(packI32LE(-42))
+echo packet.len
+packet.add(@[1, 2])
+echo packet.len
+echo packet[6]
+echo packet[7]
+var small: seq[byte] = @[1, 2]
+small.add(small)
+echo small.len
+echo small[2]
+echo small[3]
+var rows: seq[seq[byte]] = @[]
+rows.add(packU16BE(1))
+rows.add(packU16BE(2))
+echo rows.len
+echo rows[1][1]
+var ints: seq[int] = @[1]
+ints.add(@[2, 3])
+echo ints.len
+echo ints[2]

@@ -107,6 +107,37 @@ proc wrapToBits(n, bits: int, unsigned: bool): int =
   if unsigned or m < (1 shl (bits - 1)): result = m
   else: result = m - (1 shl bits)
 
+# ---- binary helpers (section 21, round 2; the engine is 03e_binary.nim) ----
+# A string as a `seq[byte]` value: one vkInt 0..255 per byte.
+proc bytesToVal(s: string): Val =
+  var items = newSeqOfCap[Val](s.len)
+  for c in s: items.add(Val(kind: vkInt, vInt: ord(c)))
+  Val(kind: vkSeq, vSeq: SeqRef(data: items))
+
+# The bytes of a string value or of a `seq[byte]` value, as a string.
+proc valToBytes(v: Val): string =
+  if v.kind == vkStr: return v.vStr
+  result = newString(v.vSeq.data.len)
+  for i in 0 ..< result.len: result[i] = char(v.vSeq.data[i].vInt and 0xFF)
+
+# `n` bytes from `offset` of a string or `seq[byte]` value; reading past the end is an IndexDefect. Only the window is copied, so a parse
+# loop over a big buffer stays linear.
+proc binWindow(v: Val, offset, n: int, name: string, line: int): string =
+  let total = (if v.kind == vkStr: v.vStr.len else: v.vSeq.data.len)
+  if offset < 0 or offset > total - n:
+    rfail("'" & name & "' needs " & $n & " byte(s) at offset " & $offset & ", but the buffer has " & $total & " byte(s)", line, "IndexDefect")
+  result = newString(n)
+  if v.kind == vkStr:
+    for i in 0 ..< n: result[i] = v.vStr[offset + i]
+  else:
+    for i in 0 ..< n: result[i] = char(v.vSeq.data[offset + i].vInt and 0xFF)
+
+# CONTRACT(09->13): `add(seq[T], seq[T])` appends the items, `add(seq[seq[T]], seq[T])` pushes one element; only the static types of the
+# arguments (set by the checker) tell them apart.
+proc addAppends(args: seq[Expr]): bool =
+  args.len == 2 and not args[0].typ.isNil and not args[1].typ.isNil and args[0].typ.kind == tkSeq and args[1].typ.kind == tkSeq and
+    not args[0].typ.seqElem.isNil and not sameType(args[0].typ.seqElem, args[1].typ)
+
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
   template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
   try:
@@ -679,6 +710,48 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let code = av(0).vInt
       if code < 0 or code > 255: rfail("'chr' out of range 0..255", line, "RangeDefect")
       return (true, Val(kind: vkStr, vStr: $chr(code)))
+    # ---- binary helpers (section 21, round 2; a BinError of 03e is turned into a Nash exception at the end of evalBuiltin) ----
+    of "toBytes":
+      return (true, bytesToVal(av(0).vStr))
+    of "fromBytes":
+      return (true, Val(kind: vkStr, vStr: valToBytes(av(0))))
+    of "toHex":
+      let hv = av(0)
+      if hv.kind == vkInt:
+        let hw = (if args.len == 2: av(1).vInt else: 0)
+        if hw < 0 or hw > 64: rfail("'toHex' width must be 0..64, got " & $hw, line, "ValueError")
+        return (true, Val(kind: vkStr, vStr: binIntToHex(hv.vInt, hw)))
+      return (true, Val(kind: vkStr, vStr: binToHex(valToBytes(hv))))
+    of "fromHex":
+      return (true, bytesToVal(binFromHex(av(0).vStr)))
+    of "base64Encode":
+      return (true, Val(kind: vkStr, vStr: binBase64Encode(valToBytes(av(0)))))
+    of "base64Decode":
+      return (true, bytesToVal(binBase64Decode(av(0).vStr)))
+    of "base64DecodeStr":
+      return (true, Val(kind: vkStr, vStr: binBase64Decode(av(0).vStr)))
+    of "bitnot": return (true, Val(kind: vkInt, vInt: not av(0).vInt))
+    of "bswap16": return (true, Val(kind: vkInt, vInt: binBswap16(av(0).vInt)))
+    of "bswap32": return (true, Val(kind: vkInt, vInt: binBswap32(av(0).vInt)))
+    of "bswap64": return (true, Val(kind: vkInt, vInt: binBswap64(av(0).vInt)))
+    of "rotl32": return (true, Val(kind: vkInt, vInt: binRotl32(av(0).vInt, av(1).vInt)))
+    of "rotr32": return (true, Val(kind: vkInt, vInt: binRotr32(av(0).vInt, av(1).vInt)))
+    of "packU16LE", "packU16BE", "packI16LE", "packI16BE", "packU32LE", "packU32BE", "packI32LE", "packI32BE", "packU64LE", "packU64BE", "packI64LE", "packI64BE":
+      # name = pack<U|I><16|32|64><LE|BE>
+      let pnb = (if name[5] == '1': 2 elif name[5] == '3': 4 else: 8)
+      return (true, bytesToVal(binPackInt(name, av(0).vInt, pnb, name[7] == 'L', name[4] == 'I')))
+    of "packF32LE", "packF32BE", "packF64LE", "packF64BE":
+      let pf = av(0)
+      let pfx = (if pf.kind == vkInt: float(pf.vInt) else: pf.vFloat)
+      return (true, bytesToVal(binPackFloat(pfx, (if name[5] == '3': 4 else: 8), name[7] == 'L')))
+    of "unpackU16LE", "unpackU16BE", "unpackI16LE", "unpackI16BE", "unpackU32LE", "unpackU32BE", "unpackI32LE", "unpackI32BE", "unpackU64LE", "unpackU64BE", "unpackI64LE", "unpackI64BE", "unpackF32LE", "unpackF32BE", "unpackF64LE", "unpackF64BE":
+      # name = unpack<U|I|F><16|32|64><LE|BE>
+      let ubuf = av(0)
+      let uoff = (if args.len == 2: av(1).vInt else: 0)
+      let unb = (if name[7] == '1': 2 elif name[7] == '3': 4 else: 8)
+      let uchunk = binWindow(ubuf, uoff, unb, name, line)
+      if name[6] == 'F': return (true, Val(kind: vkFloat, vFloat: binUnpackFloat(uchunk, name[9] == 'L')))
+      return (true, Val(kind: vkInt, vInt: binUnpackInt(uchunk, name[9] == 'L', name[6] == 'I')))
     of "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint":
       # section 21: an integer wraps to the width of the type (two's complement); a string is parsed and range-checked
       let v = av(0)
@@ -820,6 +893,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let s = av(0); let item = cloneFor(args[1], av(1))
       if s.kind == vkJson: s.vJson.add(item.vJson)
       elif s.kind == vkTable: s.vTab.data[item] = Val(kind: vkBool, vBool: true)
+      elif s.kind == vkSeq and item.kind == vkSeq and addAppends(args):
+        let extra = item.vSeq.data          # a copy: `xs.add(xs)` must not read what it is appending to
+        s.vSeq.data.add(extra)
       else: s.vSeq.data.add(item)
       return (true, Val(kind: vkVoid))
     of "pop":
@@ -1084,4 +1160,6 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     rfail(ioe.msg, line, "IOError")
   except OSError as ose:
     rfail(ose.msg, line, "OSError")
+  except BinError as be:
+    rfail(be.msg, line, be.excName)
 

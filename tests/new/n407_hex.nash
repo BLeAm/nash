@@ -1,0 +1,31 @@
+# toHex / fromHex on strings, seq[byte] and ints (section 21, round 2)
+let raw = "\x00\x01\xab\xcd\xef"
+echo toHex(raw)
+echo raw.toHex()
+echo toHex(raw.toBytes())
+echo "[" & toHex("") & "]"
+echo toHex(255)
+echo toHex(0)
+echo toHex(0x123)
+echo toHex(255, 4)
+echo toHex(0x1234, 2)
+echo toHex(255, len = 6)
+echo toHex(-1)
+echo toHex(-42, 8)
+echo toHex(byte(7))
+echo toHex(@[1, 2, 255])
+let b = fromHex("DEADbeef")
+echo b.len
+echo b[0]
+echo b[3]
+echo fromHex("de ad\nbe ef").toHex()
+echo fromBytes(fromHex("48656c6c6f"))
+echo fromHex("").len
+try:
+  discard fromHex("abc")
+except ValueError:
+  echo "odd length"
+try:
+  discard fromHex("zz")
+except ValueError:
+  echo "bad digit"

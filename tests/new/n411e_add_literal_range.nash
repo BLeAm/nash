@@ -1,0 +1,4 @@
+# expect-error: out of range for byte
+var xs: seq[byte] = @[]
+xs.add(255)
+xs.add(300)

@@ -1,0 +1,3 @@
+# expect-error: invalid hex digit
+echo toHex(fromHex("0a"))
+echo toHex(fromHex("0g"))

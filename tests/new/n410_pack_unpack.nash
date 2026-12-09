@@ -1,0 +1,68 @@
+# packXXX / unpackXXX, little and big endian, on seq[byte] and on strings (section 21, round 2)
+echo toHex(packU16LE(0x1234))
+echo toHex(packU16BE(0x1234))
+echo toHex(packI16LE(-2))
+echo toHex(packI16BE(-2))
+echo toHex(packU32LE(0x01020304))
+echo toHex(packU32BE(0x01020304))
+echo toHex(packI32LE(-1))
+echo toHex(packI32BE(-2))
+echo toHex(packU64LE(0x0102030405060708))
+echo toHex(packU64BE(0x0102030405060708))
+echo toHex(packI64LE(-2))
+echo toHex(packI64BE(-2))
+echo toHex(packU32BE(4294967295))
+echo toHex(packU16BE(byte(200)))
+
+echo unpackU16BE(fromHex("fffe"))
+echo unpackI16BE(fromHex("fffe"))
+echo unpackU16LE(fromHex("fffe"))
+echo unpackI16LE(fromHex("fffe"))
+echo unpackU32BE(fromHex("80000000"))
+echo unpackI32BE(fromHex("80000000"))
+echo unpackU32LE(fromHex("d6ffffff"))
+echo unpackI32LE(fromHex("d6ffffff"))
+echo unpackU64BE(packU64BE(1))
+echo unpackI64LE(fromHex("feffffffffffffff"))
+echo unpackI64BE(fromHex("0000000000000100"))
+echo unpackU64LE(packU64LE(0x0102030405060708)) == 0x0102030405060708
+
+# a string is read like a seq[byte]; the offset is optional
+let s = "\x00\x00\x01\x00\x34\x12"
+echo s.unpackU32BE()
+echo s.unpackU16BE(2)
+echo s.unpackU16LE(4)
+echo unpackU16LE(s, 4)
+echo unpackU16LE(s, offset = 4)
+
+# floats
+echo toHex(packF32BE(1.5))
+echo toHex(packF32LE(1.5))
+echo toHex(packF64BE(1.0))
+echo toHex(packF64LE(-2.0))
+echo toHex(packF32BE(2))
+echo unpackF32BE(fromHex("3fc00000")) == 1.5
+echo unpackF32LE(fromHex("0000c03f")) == 1.5
+echo unpackF64BE(fromHex("3ff0000000000000")) == 1.0
+echo unpackF64LE(packF64LE(3.141592653589793)) == 3.141592653589793
+echo unpackF32BE(packF32BE(0.1)) == float(float32(0.1))
+echo unpackF32BE(packF32BE(0.1)) == 0.1
+
+# building and parsing a small binary header, byte by byte
+proc buildHeader(version: int, flags: int, length: int): seq[byte] =
+  var h: seq[byte] = @[]
+  h.add(toBytes("NSH1"))
+  h.add(packU16LE(version))
+  h.add(packU16BE(flags))
+  h.add(packU32LE(length))
+  h.add(packF32LE(0.5))
+  return h
+
+let hdr = buildHeader(3, 0xA5, 70000)
+echo hdr.len
+echo hdr.toHex()
+echo fromBytes(@[hdr[0], hdr[1], hdr[2], hdr[3]])
+echo hdr.unpackU16LE(4)
+echo hdr.unpackU16BE(6)
+echo hdr.unpackU32LE(8)
+echo hdr.unpackF32LE(12)

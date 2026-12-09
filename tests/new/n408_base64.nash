@@ -1,0 +1,31 @@
+# base64Encode / base64Decode / base64DecodeStr (section 21, round 2)
+echo "[" & base64Encode("") & "]"
+echo base64Encode("f")
+echo base64Encode("fo")
+echo base64Encode("foo")
+echo base64Encode("foob")
+echo base64Encode("fooba")
+echo base64Encode("foobar")
+echo base64Encode("\xff\xfe\x00")
+echo base64Encode(fromHex("fffe00"))
+echo base64Encode(@[255, 254, 0])
+echo base64Decode("//4A").toHex()
+echo base64DecodeStr("Zm9vYmFy")
+echo base64DecodeStr("Zg")
+echo base64DecodeStr("Zm9v\nYmFy")
+echo base64Decode("").len
+var all: seq[byte] = @[]
+for i in 0 ..< 256:
+  all.add(byte(i))
+let enc = base64Encode(all)
+echo enc.len
+echo base64Decode(enc).toHex() == all.toHex()
+echo base64DecodeStr(base64Encode("\x00\x80\xff binary")) == "\x00\x80\xff binary"
+try:
+  discard base64Decode("Zm9v!")
+except ValueError:
+  echo "bad character"
+try:
+  discard base64Decode("Z")
+except ValueError:
+  echo "bad length"

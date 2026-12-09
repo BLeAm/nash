@@ -1,0 +1,4 @@
+# expect-error: needs 4 byte(s) at offset 2
+let buf = fromHex("01020304")
+echo buf.unpackU32BE(0)
+echo buf.unpackU32BE(2)

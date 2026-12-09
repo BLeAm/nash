@@ -30,6 +30,16 @@ proc sortableType(t: NType): bool =
       if not sortableType(f.typ): return false
   else: result = false
 
+# CONTRACT(09->10): defined in 10; rewrites an int / float literal, or a literal seq, in place to a sized type (section 21).
+proc litToSized(tc: TypeChecker, e: Expr, t: NType): bool
+
+proc bytesSeqType(): NType = NType(kind: tkSeq, seqElem: tUInt8)
+
+# True for a `seq[byte]`, or for a literal seq whose items fit a byte (`@[72, 105]`), which is rewritten in place to a `seq[byte]`.
+proc isBytesArg(tc: TypeChecker, e: Expr, t: NType): bool =
+  if t.kind == tkSeq and not t.seqElem.isNil and sameType(t.seqElem, tUInt8): return true
+  tc.litToSized(e, bytesSeqType())
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int, viaModule = false): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -441,7 +451,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     return (true, tInt)
   of "chr":
     reqCount(1, 1)
-    if not sameType(argT(0), tInt): cfail("TypeError", "'chr' requires int", line, tc.curFile)
+    if argT(0).kind != tkInt: cfail("TypeError", "'chr' requires int", line, tc.curFile)     # section 21: also a byte or any sized int
     return (true, tStr)
   # unicode (std/unicode): a Rune is a string that holds exactly one code point
   of "toRunes", "runes":
@@ -478,6 +488,65 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if t0.kind notin {tkInt, tkFloat, tkBool, tkEnum, tkStr, tkAny}:
       cfail("TypeError", "'" & name & "' requires int, float, bool, enum or string, got " & $t0, line, tc.curFile)
     return (true, tc.types[name])
+  # Binary helpers (section 21, round 2; engine: 03e_binary.nim, runtime: 13). Every one is pure (not in `impureBuiltins`).
+  of "toBytes":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'toBytes' requires string", line, tc.curFile)
+    return (true, bytesSeqType())
+  of "fromBytes":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not tc.isBytesArg(args[0], t0): cfail("TypeError", "'fromBytes' requires seq[byte], got " & $t0, line, tc.curFile)
+    return (true, tStr)
+  of "toHex":
+    reqCount(1, 2)
+    let t0 = argT(0)
+    let isIntArg = t0.kind == tkInt
+    if not (isIntArg or sameType(t0, tStr) or tc.isBytesArg(args[0], t0)):
+      cfail("TypeError", "'toHex' requires string, seq[byte] or int, got " & $t0, line, tc.curFile)
+    if args.len == 2:
+      if not isIntArg: cfail("TypeError", "'toHex' takes a width only for an int (a string or seq[byte] gives two digits per byte)", line, tc.curFile)
+      if argT(1).kind != tkInt: cfail("TypeError", "'toHex' width must be int", line, tc.curFile)
+    return (true, tStr)
+  of "fromHex", "base64Decode":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' requires string", line, tc.curFile)
+    return (true, bytesSeqType())
+  of "base64DecodeStr":
+    reqCount(1, 1)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'base64DecodeStr' requires string", line, tc.curFile)
+    return (true, tStr)
+  of "base64Encode":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not (sameType(t0, tStr) or tc.isBytesArg(args[0], t0)):
+      cfail("TypeError", "'base64Encode' requires string or seq[byte], got " & $t0, line, tc.curFile)
+    return (true, tStr)
+  of "bitnot", "bswap16", "bswap32", "bswap64":
+    reqCount(1, 1)
+    if argT(0).kind != tkInt: cfail("TypeError", "'" & name & "' requires int", line, tc.curFile)
+    return (true, tInt)
+  of "rotl32", "rotr32":
+    reqCount(2, 2)
+    if argT(0).kind != tkInt or argT(1).kind != tkInt: cfail("TypeError", "'" & name & "' requires (int, int)", line, tc.curFile)
+    return (true, tInt)
+  of "packU16LE", "packU16BE", "packI16LE", "packI16BE", "packU32LE", "packU32BE", "packI32LE", "packI32BE", "packU64LE", "packU64BE", "packI64LE", "packI64BE":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkInt: cfail("TypeError", "'" & name & "' requires int, got " & $t0, line, tc.curFile)
+    return (true, bytesSeqType())
+  of "packF32LE", "packF32BE", "packF64LE", "packF64BE":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind notin {tkInt, tkFloat}: cfail("TypeError", "'" & name & "' requires float or int, got " & $t0, line, tc.curFile)
+    return (true, bytesSeqType())
+  of "unpackU16LE", "unpackU16BE", "unpackI16LE", "unpackI16BE", "unpackU32LE", "unpackU32BE", "unpackI32LE", "unpackI32BE", "unpackU64LE", "unpackU64BE", "unpackI64LE", "unpackI64BE", "unpackF32LE", "unpackF32BE", "unpackF64LE", "unpackF64BE":
+    reqCount(1, 2)
+    let t0 = argT(0)
+    if not (sameType(t0, tStr) or tc.isBytesArg(args[0], t0)):
+      cfail("TypeError", "'" & name & "' requires seq[byte] or string, got " & $t0, line, tc.curFile)
+    if args.len == 2 and argT(1).kind != tkInt: cfail("TypeError", "'" & name & "' offset must be int", line, tc.curFile)
+    return (true, (if name.startsWith("unpackF"): tFloat else: tInt))
   of "int", "parseInt":
     reqCount(1, 1)
     let t0 = argT(0)
@@ -545,6 +614,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if args.len == 3: cfail("TypeError", "'find' takes a start offset only with a Regex", line, tc.curFile)
     if sameType(t0, tStr) and sameType(t1, tStr): return (true, tInt)
     if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tInt)
+    if t0.kind == tkSeq and tc.litToSized(args[1], t0.seqElem): return (true, tInt)
     cfail("TypeError", "'find' requires (string, string) or (seq[T], T)", line, tc.curFile)
   of "repeat":
     reqCount(2, 2)
@@ -558,6 +628,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if sameType(t0, tStr) and sameType(t1, tStr): return (true, tBool)
     if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tBool)
     if t0.kind == tkTable and t0.tabIsSet and sameType(t0.tabKey, t1): return (true, tBool)
+    if t0.kind == tkSeq and tc.litToSized(args[1], t0.seqElem): return (true, tBool)
     cfail("TypeError", "'contains' requires (string, string), (seq[T], T) or (HashSet[T], T)", line, tc.curFile)
   of "count":
     reqCount(2, 2)
@@ -565,6 +636,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if t1.kind == tkRegex and sameType(t0, tStr): return (true, tInt)
     if sameType(t0, tStr) and sameType(t1, tStr): return (true, tInt)
     if t0.kind == tkSeq and sameType(t0.seqElem, t1): return (true, tInt)
+    if t0.kind == tkSeq and tc.litToSized(args[1], t0.seqElem): return (true, tInt)
     cfail("TypeError", "'count' requires (string, string) or (seq[T], T)", line, tc.curFile)
   # seq & sequtils
   of "add":
@@ -577,8 +649,15 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
       return (true, tVoid)
     if not tc.isMutableLVal(args[0]):
       cfail("TypeError", "Cannot call 'add' on immutable seq; declare with 'var'", line, tc.curFile)
-    if t0.kind != tkSeq or not sameType(t0.seqElem, t1):
-      cfail("TypeError", "'add' expects (seq[T], T), got (" & $t0 & ", " & $t1 & ")", line, tc.curFile)
+    # section 21: `xs.add(1)` converts the literal for a seq[byte]; `xs.add(ys)` appends all items of a seq[T] (Nim's add(seq, openArray)),
+    # while `rows.add(ys)` on a seq[seq[T]] still pushes ONE element. CONTRACT(09->13): 13 tells the two apart by `args[i].typ`.
+    var addOk = t0.kind == tkSeq and sameType(t0.seqElem, t1)
+    if not addOk and t0.kind == tkSeq:
+      addOk = tc.litToSized(args[1], t0.seqElem) or
+              (t1.kind == tkSeq and not t1.seqElem.isNil and sameType(t0.seqElem, t1.seqElem)) or
+              tc.litToSized(args[1], t0)
+    if not addOk:
+      cfail("TypeError", "'add' expects (seq[T], T), got (" & $t0 & ", " & $t1 & "); a seq[T] argument appends its items", line, tc.curFile)
     return (true, tVoid)
   of "pop":
     reqCount(1, 1)
@@ -600,7 +679,7 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
       cfail("TypeError", "Cannot call 'insert' on immutable " & (if t0.kind == tkStr: "string" else: "seq") &
             "; declare with 'var'", line, tc.curFile)
     let insertOnStr = t0.kind == tkStr and sameType(t1, tStr)
-    if not insertOnStr and (t0.kind != tkSeq or not sameType(t0.seqElem, t1)):
+    if not insertOnStr and (t0.kind != tkSeq or not (sameType(t0.seqElem, t1) or tc.litToSized(args[1], t0.seqElem))):
       cfail("TypeError", "'insert' expects (seq[T], T[, int]) or (string, string[, int]), got (" & $t0 & ", " & $t1 & ")",
             line, tc.curFile)
     if args.len == 3 and not sameType(argT(2), tInt):

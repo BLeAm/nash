@@ -1,0 +1,3 @@
+# expect-error: 'packU16BE' value 65536 is out of range 0..65535
+echo toHex(packU16BE(65535))
+echo toHex(packU16BE(65536))
