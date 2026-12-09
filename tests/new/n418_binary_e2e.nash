@@ -1,0 +1,45 @@
+# End to end: build a binary container with pack*, write it, parse it back with a FileStream, patch it in place.
+const Path = "g418.bin"
+
+proc buildHeader(version: int, n: int, scale: float, name: string): seq[byte] =
+  var h: seq[byte] = @[]
+  h.add(toBytes("NSH1"))
+  h.add(packU16BE(version))
+  h.add(packU32LE(n))
+  h.add(packF64LE(scale))
+  h.add(byte(len(name)))
+  h.add(toBytes(name))
+  result = h
+
+let hdr = buildHeader(3, 1000, 2.5, "demo")
+writeBytes(Path, hdr)
+echo "size: ", fileSize(Path)
+echo toHex(hdr[0..<6])
+echo toHex(hdr[6..<10])
+echo toHex(hdr[10..<18])
+
+var s = openStream(Path, "rb")
+let magic = readStreamStr(s, 4)
+let version = unpackU16BE(readStreamBytes(s, 2))
+let cnt = unpackU32LE(readStreamBytes(s, 4))
+let scale = unpackF64LE(readStreamBytes(s, 8))
+let lenBytes = readStreamBytes(s, 1)
+let nameLen = int(lenBytes[0])
+let name = readStreamStr(s, nameLen)
+echo magic, " v", version, " count=", cnt, " scale=", scale, " name=", name
+echo "pos: ", getPosition(s), " atEnd: ", atEnd(s)
+close(s)
+
+var q = openStream(Path, "r+")
+setPosition(q, 6)
+writeStreamBytes(q, packU32LE(1500))
+setPosition(q, 19)
+writeStreamStr(q, "D")
+flush(q)
+close(q)
+
+let after = readBytes(Path)
+echo unpackU32LE(after, 6), " ", fromBytes(after[19..<23])
+echo fileSize(Path)
+removeFile(Path)
+echo fileExists(Path)

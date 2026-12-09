@@ -277,6 +277,59 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
       return (true, NType(kind: tkTuple, tupFields: @[("found", tBool), ("text", tStr),
         ("first", tInt), ("last", tInt), ("groups", NType(kind: tkSeq, seqElem: tStr)),
         ("named", NType(kind: tkTable, tabKey: tStr, tabVal: tStr))]))
+  # FileStream and whole-file bytes (section 21, round 3; engine: 03e_binary.nim, runtime: 13). Every one is impure (in `impureBuiltins`).
+  of "readBytes":
+    reqCount(1, 3)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'readBytes' path must be string", line, tc.curFile)
+    for i in 1 ..< args.len:
+      if argT(i).kind != tkInt: cfail("TypeError", "'readBytes' offset and count must be int, got " & $argT(i), line, tc.curFile)
+    return (true, bytesSeqType())
+  of "writeBytes", "appendBytes":
+    reqCount(2, 2)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'" & name & "' path must be string", line, tc.curFile)
+    let t1 = argT(1)
+    if not tc.isBytesArg(args[1], t1): cfail("TypeError", "'" & name & "' requires seq[byte], got " & $t1, line, tc.curFile)
+    return (true, tVoid)
+  of "openStream":
+    reqCount(1, 2)
+    if not sameType(argT(0), tStr): cfail("TypeError", "'openStream' path must be string", line, tc.curFile)
+    if args.len == 2 and not sameType(argT(1), tStr): cfail("TypeError", "'openStream' mode must be string", line, tc.curFile)
+    return (true, tFileStream)
+  of "flush", "atEnd", "getPosition", "setPosition", "seek", "streamSize", "readStreamBytes", "readStreamStr",
+     "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr":
+    # like the Process branch: another first argument leaves the name to user procs
+    if args.len == 0 or not isFileStreamType(argT(0)): return (false, nil)
+    case name
+    of "flush":
+      reqCount(1, 1)
+      return (true, tVoid)
+    of "atEnd":
+      reqCount(1, 1)
+      return (true, tBool)
+    of "getPosition", "streamSize":
+      reqCount(1, 1)
+      return (true, tInt)
+    of "readStreamLine":
+      reqCount(1, 1)
+      return (true, tStr)
+    of "readStreamAllBytes":
+      reqCount(1, 1)
+      return (true, bytesSeqType())
+    of "setPosition", "seek", "readStreamBytes", "readStreamStr":
+      reqCount(2, 2)
+      if argT(1).kind != tkInt: cfail("TypeError", "'" & name & "' requires int as the second argument, got " & $argT(1), line, tc.curFile)
+      if name == "readStreamBytes": return (true, bytesSeqType())
+      if name == "readStreamStr": return (true, tStr)
+      return (true, tVoid)
+    of "writeStreamBytes":
+      reqCount(2, 2)
+      let w1 = argT(1)
+      if not tc.isBytesArg(args[1], w1): cfail("TypeError", "'writeStreamBytes' requires seq[byte], got " & $w1, line, tc.curFile)
+      return (true, tVoid)
+    else:
+      reqCount(2, 2)
+      if not sameType(argT(1), tStr): cfail("TypeError", "'writeStreamStr' requires string, got " & $argT(1), line, tc.curFile)
+      return (true, tVoid)
   # Process API
   of "startProcess":
     reqCount(1, 4)
@@ -294,6 +347,9 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     return (true, tProcess)
   of "running", "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll",
      "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close":
+    if name == "close" and args.len >= 1 and isFileStreamType(argT(0)):
+      reqCount(1, 1)
+      return (true, tVoid)
     if args.len == 0 or argT(0).kind != tkProcess: return (false, nil)
     case name
     of "running":

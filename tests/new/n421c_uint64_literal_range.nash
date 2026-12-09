@@ -1,0 +1,2 @@
+# expect-error: out of range for uint64
+echo 18446744073709551616'u64

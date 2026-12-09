@@ -30,12 +30,35 @@ const
                     "siblings", "parents", "nextAll", "prevAll", "descendants",
                     "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove", "htmlToJson"]
 
+# Binary helpers (03e, section 21). The 16 unpack* read from a string or a seq[byte]; the others are offered after one of the two.
+# NOTE(design): extraMethodsForType skips string receivers (it would flood `s.<Tab>`), so the string names are listed here.
+const
+  BinUnpackMethods = ["unpackU16LE", "unpackU16BE", "unpackI16LE", "unpackI16BE", "unpackU32LE", "unpackU32BE",
+                      "unpackI32LE", "unpackI32BE", "unpackU64LE", "unpackU64BE", "unpackI64LE", "unpackI64BE",
+                      "unpackF32LE", "unpackF32BE", "unpackF64LE", "unpackF64BE"]
+  BinStrMethods = ["toBytes", "toHex", "fromHex", "base64Encode", "base64Decode", "base64DecodeStr"]
+  BinSeqMethods = ["fromBytes", "toHex", "base64Encode"]
+  # CONTRACT(19->16): every BuiltinDocs row whose first parameter is a FileStream is listed here (tools/check_sync.py, check 8).
+  FileStreamMethods = ["close", "flush", "atEnd", "getPosition", "setPosition", "seek", "streamSize",
+                       "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes",
+                       "writeStreamBytes", "writeStreamStr"]
+
+# `byte` = `uint8`: an unsigned integer type of 8 bits (04, NType.intBits / isUnsigned).
+proc isByteType(t: NType): bool =
+  not t.isNil and t.kind == tkInt and t.isUnsigned and t.intBits == 8
+
 proc methodsForType(t: NType): seq[string] =
   if t.isNil: return @[]
   case t.kind
-  of tkStr: result = @StrMethods
+  of tkStr:
+    result = @StrMethods
+    for m in BinStrMethods: result.add(m)
+    for m in BinUnpackMethods: result.add(m)
   of tkSeq:
     result = @SeqMethods
+    if isByteType(t.seqElem):
+      for m in BinSeqMethods: result.add(m)
+      for m in BinUnpackMethods: result.add(m)
     if not t.seqElem.isNil and t.seqElem.kind == tkStr: result.add("globFilter")
     if not t.seqElem.isNil and t.seqElem.kind == tkHtml:
       for m in HtmlSeqMethods: result.add(m)
@@ -49,6 +72,8 @@ proc methodsForType(t: NType): seq[string] =
       if f.name.len > 0: result.add(f.name)
   of tkObject:
     for f in t.objFields: result.add(f.name)
+    if isFileStreamType(t):
+      for m in FileStreamMethods: result.add(m)
   of tkEnum:
     for m in t.enumMembers: result.add(m)
   else: discard

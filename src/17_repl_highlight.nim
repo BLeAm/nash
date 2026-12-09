@@ -4,7 +4,7 @@
 proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
   case v.kind
   of vkVoid: CDim & "nil" & CReset
-  of vkInt: CYellow & $v.vInt & CReset
+  of vkInt: CYellow & (if v.vUns and v.vInt < 0: $cast[uint64](v.vInt) else: $v.vInt) & CReset
   of vkFloat: CYellow & $v.vFloat & CReset
   of vkBool: CMagenta & $v.vBool & CReset
   of vkStr:
@@ -65,6 +65,18 @@ proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
     else: CMagenta & "<process " & v.vHandle.cmd & ">" & CReset
   of vkHtml:
     CMagenta & htmlSummary(v.vHtml) & CReset
+
+# CONTRACT(06->17): the literal suffixes of the lexer (`'u8`, `u16`, `'f32` ...). Returns the length of the suffix that starts at `i`
+# (an optional `'` and a type suffix that ends the word), 0 when there is none.
+proc hlNumSuffixLen(line: string, i: int): int =
+  var j = i
+  if j < line.len and line[j] == '\'': inc j
+  if j >= line.len or line[j] notin {'i', 'u', 'f'}: return 0
+  for sfx in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"]:
+    if line.continuesWith(sfx, j):
+      let e = j + sfx.len
+      if e >= line.len or line[e] notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return e - i
+  0
 
 proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
   if line.len == 0: return ""
@@ -134,9 +146,15 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
       continue
     if c in {'0'..'9'}:
       let start = i
-      while i < line.len and line[i] in {'0'..'9', '_', '.'}:
-        if line[i] == '.' and i + 1 < line.len and line[i+1] == '.': break
-        inc i
+      if c == '0' and i + 2 < line.len and line[i+1] in {'x', 'X', 'b', 'B', 'o', 'O'} and
+         line[i+2] in {'0'..'9', 'a'..'f', 'A'..'F', '_'}:
+        i += 2
+        while i < line.len and line[i] in {'0'..'9', 'a'..'f', 'A'..'F', '_'}: inc i
+      else:
+        while i < line.len and line[i] in {'0'..'9', '_', '.'}:
+          if line[i] == '.' and i + 1 < line.len and line[i+1] == '.': break
+          inc i
+      i += hlNumSuffixLen(line, i)
       result.add(CYellow & line[start ..< i] & CReset)
       continue
     if c in {'a'..'z', 'A'..'Z', '_'}:

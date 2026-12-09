@@ -1,0 +1,18 @@
+~completions
+~flush
+~completions
+~unpackF64BE
+~unpackU16LE
+~completions
+~toHex
+~completions
+~base64DecodeStr
+~base64Encode
+~completions
+~unpackU16BE
+~completions
+~(none)
+NOT: type FileStream
+NOT: type byte
+NOT: type uint8
+NOT: type float32

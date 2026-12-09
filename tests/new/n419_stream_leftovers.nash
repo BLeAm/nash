@@ -1,0 +1,43 @@
+# defer: close(s) in a proc, a nil FileStream, the closed field, Process.close next to FileStream.close, missing files.
+const Path = "g419.bin"
+
+proc firstByte(path: string): int =
+  var s = openStream(path)
+  defer: close(s)
+  let b = readStreamBytes(s, 1)
+  result = int(b[0])
+
+writeBytes(Path, @[7, 8, 9])
+echo firstByte(Path)
+
+var nothing: FileStream = nil
+echo nothing == nil
+echo isNil(nothing)
+
+var s = openStream(Path)
+echo isNil(s)
+echo s.closed
+close(s)
+echo s.closed
+close(s)
+echo s.closed
+
+let pr = startShell("exit 3")
+echo wait(pr)
+close(pr)
+echo "process closed"
+
+try:
+  var m = openStream("g419_missing.bin")
+  echo "opened?"
+  close(m)
+except IOError:
+  echo "IOError: open"
+
+try:
+  let data = readBytes("g419_missing.bin")
+  echo data.len
+except IOError:
+  echo "IOError: readBytes"
+
+removeFile(Path)

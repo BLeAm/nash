@@ -195,3 +195,122 @@ proc binUnpackFloat(chunk: string, le: bool): float =
     u = (u shl 8) or b
   if nbytes == 4: float(cast[float32](uint32(u)))
   else: cast[float](u)
+
+# ---- FileStream handle table (section 21, round 3) ----
+# NOTE(design): a Nash `FileStream` value carries only an `id`; the open File lives here, so every copy of the value is the same
+# stream. Ids are never reused (a closed slot becomes nil), so a stale or forged id fails cleanly instead of reaching another file.
+# The Nim type is `BinStream`, not `FileStream`, because nash.nim imports std/streams (which exports a FileStream type).
+type
+  BinStream = ref object
+    f: File
+    path, mode: string
+    canRead, canWrite: bool
+    lastWrite: bool          # C stdio needs a seek between a write and a following read (and back): see binStreamSwitch
+
+var binStreams: seq[BinStream] = @[BinStream(nil)]   # slot 0 is never a valid id
+
+proc binStreamOpen(path, mode: string): int =
+  var fm: FileMode
+  var r, w = false
+  case mode
+  of "r", "rb":
+    fm = fmRead
+    r = true
+  of "w", "wb":
+    fm = fmWrite
+    w = true
+  of "a", "ab":
+    fm = fmAppend
+    w = true
+  of "r+", "rb+":
+    fm = fmReadWriteExisting
+    r = true
+    w = true
+  of "w+", "wb+":
+    fm = fmReadWrite
+    r = true
+    w = true
+  else: binFail("ValueError", "openStream: unknown mode '" & mode & "' (expected r, rb, w, wb, a, ab, r+, rb+, w+ or wb+)")
+  var f: File
+  if not open(f, path, fm): binFail("IOError", "openStream: cannot open '" & path & "' (mode " & mode & ")")
+  binStreams.add(BinStream(f: f, path: path, mode: mode, canRead: r, canWrite: w))
+  binStreams.len - 1
+
+proc binStreamGet(what: string, id: int): BinStream =
+  if id <= 0 or id >= binStreams.len: binFail("ValueError", "'" & what & "': invalid FileStream (id " & $id & ")")
+  result = binStreams[id]
+  if result.isNil: binFail("IOError", "'" & what & "': the FileStream is closed")
+
+# Closing an unknown or already closed stream does nothing.
+proc binStreamClose(id: int) =
+  if id > 0 and id < binStreams.len and not binStreams[id].isNil:
+    binStreams[id].f.close()
+    binStreams[id] = nil
+
+proc binStreamSwitch(s: BinStream, writing: bool) =
+  if s.canRead and s.canWrite and s.lastWrite != writing:
+    s.f.setFilePos(s.f.getFilePos())
+  s.lastWrite = writing
+
+proc binStreamFlush(id: int) = binStreamGet("flush", id).f.flushFile()
+proc binStreamPos(id: int): int = int(binStreamGet("getPosition", id).f.getFilePos())
+proc binStreamSize(id: int): int = int(binStreamGet("streamSize", id).f.getFileSize())
+
+proc binStreamAtEnd(id: int): bool =
+  let s = binStreamGet("atEnd", id)
+  s.f.getFilePos() >= s.f.getFileSize()
+
+# A position past the end is allowed (like Nim's setFilePos); a negative one is an IndexDefect.
+proc binStreamSetPos(what: string, id, pos: int) =
+  let s = binStreamGet(what, id)
+  if pos < 0: binFail("IndexDefect", "'" & what & "': negative position " & $pos)
+  s.f.setFilePos(pos)
+
+# Up to `n` bytes; fewer near the end of the file (not an error), none at the end.
+proc binStreamRead(what: string, id, n: int): string =
+  let s = binStreamGet(what, id)
+  if not s.canRead: binFail("IOError", "'" & what & "': a stream opened with mode " & s.mode & " is not readable")
+  if n < 0: binFail("ValueError", "'" & what & "': negative count " & $n)
+  binStreamSwitch(s, false)
+  result = newString(n)
+  let got = (if n > 0: s.f.readBuffer(addr result[0], n) else: 0)
+  result.setLen(got)
+
+proc binStreamReadAll(id: int): string =
+  const Chunk = 65536
+  while true:
+    let part = binStreamRead("readStreamAllBytes", id, Chunk)
+    result.add(part)
+    if part.len < Chunk: break
+
+# One line without its line ending; reading at the end of the file is an IOError (like Nim's readLine).
+proc binStreamReadLine(id: int): string =
+  let s = binStreamGet("readStreamLine", id)
+  if not s.canRead: binFail("IOError", "'readStreamLine': a stream opened with mode " & s.mode & " is not readable")
+  binStreamSwitch(s, false)
+  if not s.f.readLine(result): binFail("IOError", "readStreamLine: end of file")
+
+proc binStreamWrite(what: string, id: int, data: string) =
+  let s = binStreamGet(what, id)
+  if not s.canWrite: binFail("IOError", "'" & what & "': a stream opened with mode " & s.mode & " is not writable")
+  binStreamSwitch(s, true)
+  if data.len > 0 and s.f.writeBuffer(unsafeAddr data[0], data.len) != data.len:
+    binFail("IOError", "'" & what & "': short write to '" & s.path & "'")
+
+# `count` bytes of a file from `offset` (a negative count: up to the end). A count past the end gives what is there;
+# an offset past the end (or negative) is an IndexDefect.
+proc binReadFileSlice(path: string, offset, count: int): string =
+  if offset < 0: binFail("IndexDefect", "readBytes: negative offset " & $offset)
+  var f: File
+  if not open(f, path, fmRead): binFail("IOError", "readBytes: cannot open '" & path & "'")
+  try:
+    let size = int(f.getFileSize())
+    if offset > size:
+      binFail("IndexDefect", "readBytes: offset " & $offset & " is past the end of '" & path & "' (" & $size & " bytes)")
+    let n = (if count < 0: size - offset else: min(count, size - offset))
+    result = newString(n)
+    if n > 0:
+      f.setFilePos(offset)
+      result.setLen(f.readBuffer(addr result[0], n))
+  finally:
+    f.close()

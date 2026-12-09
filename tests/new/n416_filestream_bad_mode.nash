@@ -1,0 +1,2 @@
+# expect-error: unknown mode
+let s = openStream("n416_never_created.bin", "rwx")

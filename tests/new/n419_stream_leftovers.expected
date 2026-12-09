@@ -1,0 +1,11 @@
+7
+true
+true
+false
+false
+true
+true
+3
+process closed
+IOError: open
+IOError: readBytes

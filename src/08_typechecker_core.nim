@@ -164,6 +164,16 @@ proc registerMainModule(tc: TypeChecker, absPath: string) =
   tc.curModule.shortName = splitFile(absPath).name
   tc.modules[absPath] = tc.curModule
 
+# The builtin `FileStream` (section 21, round 3; R9: a tkObject, no new TypeKind / ValKind). `id` names the open file in the 03e
+# handle table; `path` / `mode` are informational and `closed` is set by `close`. Shared by the checker (09) and the VM (13).
+let tFileStream = NType(kind: tkObject, objName: "FileStream", isRef: true,
+                        objFields: @[ObjectFieldDef(name: "id", typ: tInt), ObjectFieldDef(name: "path", typ: tStr),
+                                     ObjectFieldDef(name: "mode", typ: tStr), ObjectFieldDef(name: "closed", typ: tBool)])
+
+# NOTE(design): compared by name, not by ref identity, so a copied NType (snapshot, alias) still matches.
+proc isFileStreamType(t: NType): bool =
+  not t.isNil and t.kind == tkObject and t.isRef and t.objName == "FileStream"
+
 proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   let g = newScope()
   result = TypeChecker(
@@ -188,6 +198,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   result.types["Regex"] = tRegex
   result.types["Process"] = tProcess
   result.types["HtmlNode"] = tHtml
+  result.types["FileStream"] = tFileStream
   # Sized numeric types (section 21): `byte` = `uint8`, `int64` = `int`, `float64` = `float`, `uint` = `uint64`
   result.types["byte"] = tUInt8
   result.types["uint8"] = tUInt8

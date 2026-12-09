@@ -1,0 +1,3 @@
+# expect-error: requires seq[byte]
+let s = openStream("n417_never_created.bin", "wb")
+writeStreamBytes(s, "abc")

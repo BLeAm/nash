@@ -1,0 +1,10 @@
+let p = "n412_tmp.bin"
+writeBytes(p, @[0, 1, 2, 255])
+echo toHex(readBytes(p))
+appendBytes(p, toBytes("AB"))
+echo toHex(readBytes(p))
+echo toHex(readBytes(p, 2))
+echo toHex(readBytes(p, 1, 2))
+echo toHex(readBytes(p, 4, 100))
+echo len(readBytes(p, 6))
+removeFile(p)

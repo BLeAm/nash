@@ -1,0 +1,11 @@
+var s: FileStream = nil
+:complete "s.f"
+var bs: seq[byte] = @[1, 2]
+:complete "bs.un"
+:complete "bs.toH"
+var st = "abc"
+:complete "st.base"
+:complete "st.unpackU16"
+var xs = @[1, 2]
+:complete "xs.unp"
+:types

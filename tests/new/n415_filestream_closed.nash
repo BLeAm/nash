@@ -1,0 +1,7 @@
+# expect-error: closed
+let p = "n415_tmp.bin"
+writeBytes(p, @[1, 2])
+let s = openStream(p)
+close(s)
+removeFile(p)
+echo len(readStreamBytes(s, 1))

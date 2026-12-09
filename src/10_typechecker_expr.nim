@@ -36,7 +36,9 @@ const impureBuiltins = ["readLine", "readKey", "readPassword", "sh", "shOut", "s
   "walkFiles", "getEnv", "putEnv", "getCurrentDir", "setCurrentDir", "args", "quit", "findExe",
   "fileSize", "fileMtime", "walkDirRec", "parseArgs", "startProcess", "startShell", "running",
   "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll", "readStderrAll",
-  "writeStdin", "closeStdin", "kill", "terminate", "close", "loadHtml"]
+  "writeStdin", "closeStdin", "kill", "terminate", "close", "loadHtml",
+  "readBytes", "writeBytes", "appendBytes", "openStream", "flush", "atEnd", "getPosition", "setPosition", "seek",
+  "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr"]
 
 proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
   if tc.curIsFunc and name in impureBuiltins:
@@ -233,6 +235,21 @@ proc wrapSized(e: Expr, t: NType) =
   inner[] = e[]
   let callee = Expr(line: e.line, kind: ekIdent, identName: sizedConvName(t))
   e[] = Expr(line: e.line, kind: ekCall, callTarget: callee, callArgs: @[inner], typ: t)[]
+
+# NOTE(design) (rev 96): uint64 lives in a signed 64-bit slot. The operations whose result depends on the sign (`<` `<=` `>` `>=`, `div`,
+# `mod`, `/`) are rewritten here, with existing fast ops or the internal builtins u64div / u64mod / u64float (13; like timeAdd they are not
+# typed in 09, so they have no BuiltinDocs row), so the VM and the enums stay untouched (R9). `+ - * and or xor shl shr` and `==` / `!=`
+# give the right bit pattern in the signed slot and need nothing.
+proc isU64(t: NType): bool = not t.isNil and t.kind == tkInt and t.isUnsigned and t.intBits >= 64
+
+# `x xor low(int)`: flipping the sign bit turns the unsigned order of two uint64 into the signed order of their slots
+proc flipSignBit(x: Expr): Expr =
+  Expr(line: x.line, kind: ekBinary, binOp: "xor", fastOp: fboXorInt, binLeft: x,
+       binRight: Expr(line: x.line, kind: ekInt, intVal: low(int), typ: tInt), typ: tInt)
+
+# the uint64 expression `x` as a float (unsigned value)
+proc u64ToFloatNode(x: Expr): Expr =
+  Expr(line: x.line, kind: ekCall, callTarget: Expr(line: x.line, kind: ekIdent, identName: "u64float"), callArgs: @[x], typ: tFloat)
 
 # index into tc.convs of a converter `actual -> expected`, or -1
 proc findConverter(tc: TypeChecker, actual, expected: NType): int =
@@ -1201,6 +1218,12 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       elif isSizedNum(rt) and not sameType(lt, rt) and tc.litToSized(e.binLeft, rt): lt = rt
     if isSizedNum(lt) and sameType(lt, rt) and not (e.binOp == "/" and lt.kind == tkInt) and
        e.binOp in ["+", "-", "*", "/", "div", "mod", "and", "or", "xor"]:
+      if isU64(lt) and e.binOp in ["div", "mod"]:
+        # unsigned division: the signed fast ops would read a value above 2^63-1 as negative
+        e[] = Expr(line: e.line, kind: ekCall,
+                   callTarget: Expr(line: e.line, kind: ekIdent, identName: (if e.binOp == "div": "u64div" else: "u64mod")),
+                   callArgs: @[e.binLeft, e.binRight], typ: lt)[]
+        return e.typ
       let isF = lt.kind == tkFloat
       case e.binOp
       of "+": e.fastOp = (if isF: fboAddFloat else: fboAddInt)
@@ -1222,6 +1245,17 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       e.fastOp = (if e.binOp == "shl": fboShlInt elif e.binOp == "shr": fboShrInt else: fboAshrInt)
       e.typ = tInt
       wrapSized(e, lt)
+      return e.typ
+    if isU64(lt) and sameType(lt, rt) and e.binOp in ["<", "<=", ">", ">="]:
+      # a < b  ==  (a xor low(int)) < (b xor low(int)) on the signed slots; the existing fast compare does the rest
+      e.binLeft = flipSignBit(e.binLeft)
+      e.binRight = flipSignBit(e.binRight)
+      e.fastOp = case e.binOp
+        of "<": fboLtInt
+        of "<=": fboLeInt
+        of ">": fboGtInt
+        else: fboGeInt
+      e.typ = tBool
       return e.typ
     if lt.kind == rt.kind and lt.kind in {tkInt, tkFloat} and not sameType(lt, rt) and
        (e.binOp in ["+", "-", "*", "div", "mod", "and", "or", "xor", "<", "<=", ">", ">=", "==", "!="] or
@@ -1285,6 +1319,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if sameType(lt, tStr) and sameType(rt, tStr):
         e.fastOp = fboJoinPath; e.typ = tStr
       elif lt.kind in {tkInt, tkFloat} and rt.kind in {tkInt, tkFloat}:
+        if isU64(lt): e.binLeft = u64ToFloatNode(e.binLeft)
+        if isU64(rt): e.binRight = u64ToFloatNode(e.binRight)
         e.fastOp = fboDivFloat; e.typ = tFloat
       else:
         cfail("TypeError", "'/' requires (string, string) for path join or matching numbers, got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)

@@ -262,7 +262,7 @@ const ManualSource = """
   and an IPython-style interactive shell (REPL).
   Design rules: Nim syntax and semantics wherever possible; seq, Table,
   tuple and object are VALUES (copied on assignment); only `ref object` and
-  newRef(x) give reference semantics; the only integer type is 64-bit int.
+  newRef(x) give reference semantics; int is 64-bit (sized types: 4).
   This manual: the shell (2), the language (3-9), the builtin reference
   (10, generated from the same table as `?name`), shell commands (11),
   the REPL (12), limits (13). Press q to leave. Search like vim: /text
@@ -308,6 +308,8 @@ const ManualSource = """
 ```
 42   1_000_000   0xFF   0b1010   0o17        # int (64-bit)
 3.14   0.5                                    # float
+0xFF'u8   42'i32   1.5'f32   7u16             # sized literals (section 4)
+"\x89PNG\r\n"                                 # \xHH: one byte in a string
 true  false   nil                             # bool, nil
 "text\n"      r"raw \d"      TRIPLEQtwo linesTRIPLEQ
 &"x = {x + 1}"                                # interpolation, {{ }}
@@ -316,7 +318,8 @@ re"^\d+$"                                     # Regex (flags: i m s x)
 @[1, 2, 3]    {"a": 1, "b": 2}    {1, 2, 3}   # seq, Table, set
 (1, "x")      (name: "a", age: 3)             # tuple, named tuple
 ```
-  String escapes: \n \r \t \e \\ \" \'. A raw string r"..." keeps
+  String escapes: \n \r \t \e \\ \" \' and \xHH (one byte, two hex digits:
+  "\x00\xFF" is two bytes). A raw string r"..." keeps
   backslashes (write "" for a quote). '...' is the same as "..." (also
   &'..', r'..', re'..'; in r'..' write '' for a quote): use it when the text
   contains a double quote. There is no char type: 'a' is the string "a".
@@ -347,6 +350,14 @@ let p, q = "hi"           # the value is evaluated once for each name
   b: string] | (string, int) (an unnamed tuple, also tuple[string, int]) |
   object | enum | ref object | proc(x: int): int | JsonNode | Regex |
   Process | HtmlNode. User types: `type Name = ...` (also generic, see 6).
+  Sized numbers: byte (= uint8), int8 int16 int32 uint16 uint32 uint64
+  (uint = uint64) and float32; int64 is int, float64 is float. An int
+  literal fits where a sized type is expected (var b: byte = 255) and out
+  of range is a compile error; 0xFF'u8, 7'i16 and 1.5'f32 are typed
+  literals. byte(x), int16(x) ... convert and wrap around (byte(300) is
+  44), and so do + - * and or xor not shl on a sized type. Two different
+  sized types, or int and byte, never mix: write int(b). seq[byte] is the
+  type of binary data (see 7).
   Value semantics: `var b = a` copies a seq/Table/tuple/object. For sharing
   use `type Node = ref object` or newRef(x); isNil(r), deref(r).
   Conversions: int(x) float(x) bool(x) $x (to string) parseInt parseFloat
@@ -530,6 +541,59 @@ echo doc.htmlToJson                                   # the tree as JsonNode
   is moved). Building: newElement newText parseHtmlFragment. prettyHtml
   is for reading. Table cells: colspan/rowspan fill every covered position
   (fromHtmlTable(t, false): one entry per cell). A URL needs `curl`.
+
+### Binary data (byte, seq[byte])
+```
+let magic = "\x89PNG\r\n"                 # \xHH: a byte in a string
+var buf: seq[byte] = magic.toBytes()      # string -> seq[byte]
+echo fromBytes(buf) == magic              # true
+var pkt: seq[byte] = @[]
+pkt.add(packU16BE(0x1234))                # 12 34
+pkt.add(packI32LE(-42))                   # d6 ff ff ff
+echo toHex(pkt)                           # 1234d6ffffff
+echo unpackU16BE(pkt, 0)                  # 4660
+echo unpackI32LE(pkt, 2)                  # -42
+echo base64Encode("hi")                   # aGk=
+echo fromBytes(fromHex("48 69"))          # Hi
+```
+  A string may hold any bytes: toBytes(s) gives a seq[byte], fromBytes(bs)
+  the string back. pack<T><E>(v) writes a number as a seq[byte]: T is U16
+  I16 U32 I32 U64 I64 F32 F64, E is LE or BE (little / big endian):
+  packU16BE(0x1234) is @[0x12, 0x34]. unpack<T><E>(buf, offset = 0) reads
+  one back from a seq[byte] or a string and gives an int (float for F32
+  and F64); a U64 above 2^63-1 comes back negative. pack raises
+  RangeDefect for a value that does not fit (it never truncates), unpack
+  raises IndexDefect past the end. toHex(x) (lower case; also toHex(n, len)
+  for an int) and fromHex(s); base64Encode(x), base64Decode(s) (a seq[byte])
+  and base64DecodeStr(s) (a string): bad input is a ValueError. bitnot
+  bswap16 bswap32 bswap64 rotl32 rotr32 work on ints. xs.add(ys) appends
+  all of ys when ys is a seq of the same type.
+
+### Files as bytes and FileStream
+```
+writeBytes("a.bin", @[1, 2, 3])           # a whole file from a seq[byte]
+appendBytes("a.bin", packU16LE(7))        # 01 02 03 07 00
+let all = readBytes("a.bin")              # seq[byte]
+let part = readBytes("a.bin", 1, 2)       # offset 1, count 2: 02 03
+var s = openStream("a.bin", "r+")         # random access
+defer: close(s)
+echo streamSize(s), " ", getPosition(s)   # 5 0
+setPosition(s, 3)                         # also seek(s, 3)
+echo unpackU16LE(readStreamBytes(s, 2))   # 7
+echo atEnd(s)                             # true
+```
+  readBytes(path, offset = 0, count = -1), writeBytes(path, data) and
+  appendBytes(path, data) work on whole files or a slice (a seq[byte]).
+  openStream(path, mode = "rb") opens a FileStream; modes r/rb, w/wb, a/ab,
+  r+/rb+ (the file must exist) and w+/wb+; a bad mode is a ValueError, a
+  file that cannot be opened an IOError. Reading: readStreamBytes(s, n),
+  readStreamStr(s, n) (fewer near the end, none at the end, no error),
+  readStreamLine(s) (IOError at the end), readStreamAllBytes(s), atEnd(s).
+  Writing: writeStreamBytes(s, data), writeStreamStr(s, text), flush(s).
+  Position: getPosition(s), setPosition(s, pos) (also seek; a negative pos
+  is an IndexDefect), streamSize(s). close(s) closes it (twice is fine; the
+  field s.closed tells); using a closed stream is an IOError. A stream
+  that is never closed keeps its file open: use `defer: close(s)`.
 
 ## 8. ERRORS AND EXCEPTIONS
 ```
@@ -848,9 +912,18 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   session keeps its previous state.
 
 ## 13. KNOWN LIMITS
-  No closure iterators, no sized integers (uint8, int32...), no generic type
-  aliases, no upcasting of ref
+  No closure iterators, no generic type aliases, no upcasting of ref
   objects, no `$("cmd")` shell call (use sh("cmd") or $"cmd").
+  Sized numbers: byte and the other sized types wrap around on overflow
+  (there is no overflow error; plain int wraps too: the largest int + 1
+  is the smallest), cost one extra call per operation and
+  never convert implicitly except literals (write int(b)). uint64 lives in
+  a signed 64-bit slot, so < div mod shr treat values above 2^63-1 as
+  negative; a literal above high(int) is an error. float32 is rounded to
+  single precision but stored and printed as a 64-bit float. 300'u8 wraps
+  to 44 (byte(300) too). A seq[byte] costs one value per byte: read big
+  files in chunks with a FileStream. A FileStream that is never closed
+  keeps its file open (use `defer: close(s)`); there is no finalizer.
   Modules: names, procs and variables are per module, but TYPES and
   converters are not: all modules share one type registry, so two modules
   must not declare a type of the same name, an unqualified type ignores

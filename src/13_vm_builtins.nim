@@ -120,6 +120,18 @@ proc valToBytes(v: Val): string =
   result = newString(v.vSeq.data.len)
   for i in 0 ..< result.len: result[i] = char(v.vSeq.data[i].vInt and 0xFF)
 
+# A new FileStream value (section 21, round 3): a ref object of tFileStream (08); `id` names the open file in the 03e handle table.
+proc fileStreamToVal(id: int, path, mode: string): Val =
+  var fields = initFieldMap(4)
+  fields["id"] = Val(kind: vkInt, vInt: id)
+  fields["path"] = Val(kind: vkStr, vStr: path)
+  fields["mode"] = Val(kind: vkStr, vStr: mode)
+  fields["closed"] = Val(kind: vkBool, vBool: false)
+  Val(kind: vkObject, vObj: ObjRef(typ: tFileStream, fields: fields))
+
+proc isFileStreamVal(v: Val): bool =
+  v.kind == vkObject and not v.vObj.isNil and v.vObj.typ.objName == "FileStream"
+
 # `n` bytes from `offset` of a string or `seq[byte]` value; reading past the end is an IndexDefect. Only the window is copied, so a parse
 # loop over a big buffer stays linear.
 proc binWindow(v: Val, offset, n: int, name: string, line: int): string =
@@ -483,6 +495,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "running", "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll",
        "readStderrAll", "writeStdin", "closeStdin", "kill", "terminate", "close":
       let pv = av(0)
+      if name == "close" and pv.kind == vkObject and not pv.vObj.isNil and pv.vObj.typ.objName == "FileStream":
+        # the object is shared (isRef), so every alias sees `closed`; closing twice does nothing
+        binStreamClose(pv.vObj.fields["id"].vInt)
+        pv.vObj.fields["closed"] = Val(kind: vkBool, vBool: true)
+        return (true, Val(kind: vkVoid))
       if pv.kind != vkProcess: return (false, Val(kind: vkVoid))
       let h = pv.vHandle
       if h.isNil: rfail("Process was never started", line)
@@ -711,6 +728,57 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if code < 0 or code > 255: rfail("'chr' out of range 0..255", line, "RangeDefect")
       return (true, Val(kind: vkStr, vStr: $chr(code)))
     # ---- binary helpers (section 21, round 2; a BinError of 03e is turned into a Nash exception at the end of evalBuiltin) ----
+    # FileStream and whole-file bytes (section 21, round 3; engine: 03e_binary.nim). A bad mode, a closed stream or a failed read /
+    # write raises BinError (caught at the end of evalBuiltin); a failed open in writeBytes / appendBytes raises Nim's IOError.
+    of "readBytes":
+      let rpath = av(0).vStr
+      let roff = (if args.len >= 2: av(1).vInt else: 0)
+      let rcount = (if args.len == 3: av(2).vInt else: -1)
+      return (true, bytesToVal(binReadFileSlice(rpath, roff, rcount)))
+    of "writeBytes":
+      let wpath = av(0).vStr
+      writeFile(wpath, valToBytes(av(1)))
+      return (true, Val(kind: vkVoid))
+    of "appendBytes":
+      let apath = av(0).vStr
+      let adata = valToBytes(av(1))
+      let af = open(apath, fmAppend)
+      try: af.write(adata)
+      finally: af.close()
+      return (true, Val(kind: vkVoid))
+    of "openStream":
+      let opath = av(0).vStr
+      let omode = (if args.len == 2: av(1).vStr else: "rb")
+      return (true, fileStreamToVal(binStreamOpen(opath, omode), opath, omode))
+    of "flush", "atEnd", "getPosition", "setPosition", "seek", "streamSize", "readStreamBytes", "readStreamStr",
+       "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr":
+      let fsv = av(0)
+      if not isFileStreamVal(fsv): return (false, Val(kind: vkVoid))
+      let fid = fsv.vObj.fields["id"].vInt
+      case name
+      of "flush":
+        binStreamFlush(fid)
+      of "atEnd":
+        return (true, Val(kind: vkBool, vBool: binStreamAtEnd(fid)))
+      of "getPosition":
+        return (true, Val(kind: vkInt, vInt: binStreamPos(fid)))
+      of "streamSize":
+        return (true, Val(kind: vkInt, vInt: binStreamSize(fid)))
+      of "setPosition", "seek":
+        binStreamSetPos(name, fid, av(1).vInt)
+      of "readStreamBytes":
+        return (true, bytesToVal(binStreamRead(name, fid, av(1).vInt)))
+      of "readStreamStr":
+        return (true, Val(kind: vkStr, vStr: binStreamRead(name, fid, av(1).vInt)))
+      of "readStreamLine":
+        return (true, Val(kind: vkStr, vStr: binStreamReadLine(fid)))
+      of "readStreamAllBytes":
+        return (true, bytesToVal(binStreamReadAll(fid)))
+      of "writeStreamBytes":
+        binStreamWrite(name, fid, valToBytes(av(1)))
+      else:
+        binStreamWrite(name, fid, av(1).vStr)
+      return (true, Val(kind: vkVoid))
     of "toBytes":
       return (true, bytesToVal(av(0).vStr))
     of "fromBytes":
@@ -755,14 +823,22 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint":
       # section 21: an integer wraps to the width of the type (two's complement); a string is parsed and range-checked
       let v = av(0)
+      let toU64 = name == "uint64" or name == "uint"
       var n = 0
       case v.kind
       of vkInt: n = v.vInt
-      of vkFloat: n = int(v.vFloat)
+      of vkFloat:
+        if toU64 and v.vFloat >= 9223372036854775808.0:
+          # above high(int) the unsigned value is kept as its two's complement bit pattern (rev 96)
+          if v.vFloat >= 18446744073709551616.0: rfail("float " & $v.vFloat & " is out of range for " & name, line, "RangeDefect")
+          n = cast[int](uint64(v.vFloat))
+        else: n = int(v.vFloat)
       of vkBool: n = ord(v.vBool)
       of vkEnum: n = v.vEnumType.enumOrdinal(v.vEnumOrd)
       of vkStr:
-        try: n = parseInt(v.vStr.strip())
+        try:
+          if toU64: n = cast[int](parseBiggestUInt(v.vStr.strip()))
+          else: n = parseInt(v.vStr.strip())
         except ValueError: rfail("Cannot parse " & name & " from '" & v.vStr & "'", line, "ValueError")
       else: discard
       var bits = 64
@@ -777,13 +853,22 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       else: discard
       if v.kind == vkStr and wrapToBits(n, bits, uns) != n:
         rfail("'" & v.vStr.strip() & "' is out of range for " & name, line, "RangeDefect")
-      return (true, Val(kind: vkInt, vInt: wrapToBits(n, bits, uns)))
+      return (true, Val(kind: vkInt, vInt: wrapToBits(n, bits, uns), vUns: toU64))
+    # ---- uint64 (rev 96): internal builtins; the checker (10) rewrites `a div b`, `a mod b` and `a / b` on uint64 to these, so they are not typed in 09 ----
+    of "u64div", "u64mod":
+      let ul = cast[uint64](av(0).vInt)
+      let ur = cast[uint64](av(1).vInt)
+      if ur == 0'u64: rfail((if name == "u64div": "Integer division by zero" else: "Modulo by zero"), line, "DivByZeroDefect")
+      let uq = (if name == "u64div": ul div ur else: ul mod ur)
+      return (true, Val(kind: vkInt, vInt: cast[int](uq), vUns: true))
+    of "u64float":
+      return (true, Val(kind: vkFloat, vFloat: float(cast[uint64](av(0).vInt))))
     of "float32", "float64":
       let v = av(0)
       var f = 0.0
       case v.kind
       of vkFloat: f = v.vFloat
-      of vkInt: f = float(v.vInt)
+      of vkInt: f = intValToFloat(v)
       of vkBool: f = (if v.vBool: 1.0 else: 0.0)
       of vkEnum: f = float(v.vEnumType.enumOrdinal(v.vEnumOrd))
       of vkStr:
@@ -795,7 +880,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "int", "parseInt":
       let v = av(0)
       case v.kind
-      of vkInt: return (true, v)
+      of vkInt: return (true, Val(kind: vkInt, vInt: v.vInt))      # a new Val: the result is a plain int, not a uint64 (rev 96)
       of vkFloat: return (true, Val(kind: vkInt, vInt: int(v.vFloat)))
       of vkBool: return (true, Val(kind: vkInt, vInt: ord(v.vBool)))
       of vkEnum: return (true, Val(kind: vkInt, vInt: v.vEnumType.enumOrdinal(v.vEnumOrd)))
@@ -807,7 +892,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let v = av(0)
       case v.kind
       of vkFloat: return (true, v)
-      of vkInt: return (true, Val(kind: vkFloat, vFloat: float(v.vInt)))
+      of vkInt: return (true, Val(kind: vkFloat, vFloat: intValToFloat(v)))
       of vkStr:
         try: return (true, Val(kind: vkFloat, vFloat: parseFloat(v.vStr.strip())))
         except ValueError: rfail("Cannot parse float from '" & v.vStr & "'", line, "ValueError")

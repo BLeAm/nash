@@ -23,10 +23,12 @@ type
 let
   argv = parseArgs()
   config_name = try: argv.opts["config"] except: "pack.json"
+var
   config = try:
     fromJson(readFile(config_name), Config)
   except:
     Config(output:"result.txt")
+let
   rfile = try:
     argv.opts["o"]
   except:
@@ -61,6 +63,7 @@ var
       prepare = exclFO.toSeq.join('\n')
       nowHash = now().toUnix
       filename = &"/tmp/pack_args_{nowHash}"
+
     writeFile(filename, prepare)
     !?{scrPath}/blibs/fobin {filename}
     # shOut(&"{scrPath}/blibs/fobin {filename}")

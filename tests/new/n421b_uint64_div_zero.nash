@@ -1,0 +1,4 @@
+# expect-error: Integer division by zero
+let big = 0xFFFFFFFFFFFFFFFF'u64
+var z = 0'u64
+echo big div z

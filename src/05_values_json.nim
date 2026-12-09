@@ -70,7 +70,9 @@ func hash(v: Val): Hash =
 proc cmpVals(a, b: Val): int =
   if a.kind != b.kind: return cmp(ord(a.kind), ord(b.kind))
   case a.kind
-  of vkInt: result = cmp(a.vInt, b.vInt)
+  of vkInt:
+    if a.vUns or b.vUns: result = cmp(cast[uint64](a.vInt), cast[uint64](b.vInt))     # uint64 (rev 96); an unflagged non-negative slot compares the same
+    else: result = cmp(a.vInt, b.vInt)
   of vkFloat: result = cmp(a.vFloat, b.vFloat)
   of vkStr: result = cmp(a.vStr, b.vStr)
   of vkBool: result = cmp(ord(a.vBool), ord(b.vBool))
@@ -215,10 +217,14 @@ proc sameInstance(a, b: Val): bool =
   of vkObject: a.vObj == b.vObj
   else: false
 
+# A vkInt as a float; a uint64 value above 2^63-1 (flag vUns, negative slot) converts as unsigned (rev 96).
+proc intValToFloat(v: Val): float =
+  if v.vUns and v.vInt < 0: float(cast[uint64](v.vInt)) else: float(v.vInt)
+
 proc valToStr(v: Val, quoteStrings = false): string =
   case v.kind
   of vkVoid: "nil"
-  of vkInt: $v.vInt
+  of vkInt: (if v.vUns and v.vInt < 0: $cast[uint64](v.vInt) else: $v.vInt)
   of vkFloat: $v.vFloat
   of vkBool: $v.vBool
   of vkStr: (if quoteStrings: "\"" & v.vStr & "\"" else: v.vStr)
@@ -354,7 +360,9 @@ proc writeJsonNodeFast(buf: var string, jn: JsonNode, pretty: bool, depth: int) 
 proc writeValJson(buf: var string, v: Val, pretty: bool, depth: int) =
   case v.kind
   of vkVoid: buf.add("null")
-  of vkInt: buf.addInt(BiggestInt(v.vInt))
+  of vkInt:
+    if v.vUns and v.vInt < 0: buf.add($cast[uint64](v.vInt))
+    else: buf.addInt(BiggestInt(v.vInt))
   of vkFloat: buf.addFloat(v.vFloat)
   of vkBool: buf.add(if v.vBool: "true" else: "false")
   of vkStr: writeEscapedJsonStr(buf, v.vStr)

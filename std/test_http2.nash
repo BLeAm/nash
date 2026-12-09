@@ -1,4 +1,4 @@
-import http2
+import http
 
 var passed = 0
 var failed = 0

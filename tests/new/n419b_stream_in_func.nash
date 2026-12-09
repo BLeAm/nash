@@ -1,0 +1,6 @@
+# expect-error: openStream
+func peek(path: string): int =
+  var s = openStream(path)
+  result = 1
+
+echo peek("x")

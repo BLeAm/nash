@@ -377,7 +377,9 @@ type
   Val = object
     case kind: ValKind
     of vkVoid: discard
-    of vkInt: vInt: int
+    of vkInt:
+      vInt: int
+      vUns: bool      # section 21: true only for a uint64 result (conversion, u64div / u64mod); readers treat a negative slot as unsigned
     of vkFloat: vFloat: float
     of vkBool: vBool: bool
     of vkEnum:
@@ -406,7 +408,7 @@ let
   tProcess = NType(kind: tkProcess)
   tHtml = NType(kind: tkHtml, isRef: true)   # a reference: `n == nil`, `isNil(n)` work; nil is Val(vkVoid)
   tNil = NType(kind: tkNil)
-  # Sized numeric types (section 21). INVARIANT: no new TypeKind / ValKind (R9): at run time they are plain vkInt / vkFloat values;
+  # Sized numeric types (section 21). INVARIANT: no new TypeKind / ValKind (R9): at run time they are plain vkInt / vkFloat values (a uint64 result also sets `Val.vUns`, rev 96);
   # only the checker tells them apart (`sameType` compares intBits / isUnsigned). `byte` is the same type as `uint8`, `int64` is `int`,
   # `float64` is `float`, `uint` is `uint64` (registered in newTypeChecker, 08).
   tInt8    = NType(kind: tkInt, intBits: 8)

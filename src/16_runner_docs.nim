@@ -31,7 +31,7 @@ const
     "int", "float", "bool", "string", "void", "seq", "Table",
     "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64",
     "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune", "HtmlNode",
-    "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"
+    "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay", "FileStream"
   ]
 
   NashBuiltinFuncs = [
@@ -72,7 +72,9 @@ const
     "texts", "attrValues", "filterSel", "notSel", "siblings", "parents", "nextAll", "prevAll", "descendants", "rootNode", "indexInParent",
     "setAttr", "removeAttr", "addClass", "removeClass", "toggleClass", "setText", "setHtml", "remove",
     "append", "prepend", "before", "after", "replaceWith", "newElement", "newText", "cloneNode", "parseHtmlFragment", "prettyHtml", "fromHtmlTable", "htmlToJson",
-    "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso"
+    "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso",
+    "readBytes", "writeBytes", "appendBytes", "openStream", "flush", "atEnd", "getPosition", "setPosition", "seek",
+    "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr"
   ]
 
   NashColonCmds = [
@@ -130,7 +132,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "closeStdin", sig: "closeStdin(p: Process)", category: "Process", desc: "Close the stdin stream of a Process."),
   BuiltinDoc(name: "kill", sig: "kill(p: Process)", category: "Process", desc: "Forcefully kill a Process (SIGKILL)."),
   BuiltinDoc(name: "terminate", sig: "terminate(p: Process)", category: "Process", desc: "Gracefully terminate a Process (SIGTERM)."),
-  BuiltinDoc(name: "close", sig: "close(p: Process)", category: "Process", desc: "Close process handles and release resources."),
+  BuiltinDoc(name: "close", sig: "close(h: Process | FileStream)", category: "Process", desc: "Close a Process (release its handles) or a FileStream (sets `closed`; closing twice does nothing)."),
   BuiltinDoc(name: "readFile", sig: "readFile(path: string): string", category: "File I/O", desc: "Read the entire contents of a file as a string."),
   BuiltinDoc(name: "writeFile", sig: "writeFile(path: string, content: string)", category: "File I/O", desc: "Write a string to a file, overwriting existing content."),
   BuiltinDoc(name: "appendFile", sig: "appendFile(path: string, content: string)", category: "File I/O", desc: "Append a string to the end of a file."),
@@ -308,6 +310,22 @@ const BuiltinDocs = [
   BuiltinDoc(name: "unpackF32BE", sig: "unpackF32BE(buf: seq[byte] | string, offset: int = 0): float", category: "Binary", desc: "Read an IEEE 754 float32 (4 bytes, big endian) at `offset`; the result is a float. Raises IndexDefect when the buffer is too short."),
   BuiltinDoc(name: "unpackF64LE", sig: "unpackF64LE(buf: seq[byte] | string, offset: int = 0): float", category: "Binary", desc: "Read an IEEE 754 float64 (8 bytes, little endian) at `offset`; the result is a float. Raises IndexDefect when the buffer is too short."),
   BuiltinDoc(name: "unpackF64BE", sig: "unpackF64BE(buf: seq[byte] | string, offset: int = 0): float", category: "Binary", desc: "Read an IEEE 754 float64 (8 bytes, big endian) at `offset`; the result is a float. Raises IndexDefect when the buffer is too short."),
+  BuiltinDoc(name: "readBytes", sig: "readBytes(path: string, offset: int = 0, count: int = -1): seq[byte]", category: "File I/O", desc: "Read `count` bytes of a file from `offset` (a negative count reads to the end; a count past the end gives what is there). IndexDefect for an offset past the end."),
+  BuiltinDoc(name: "writeBytes", sig: "writeBytes(path: string, data: seq[byte])", category: "File I/O", desc: "Write bytes to a file, overwriting existing content."),
+  BuiltinDoc(name: "appendBytes", sig: "appendBytes(path: string, data: seq[byte])", category: "File I/O", desc: "Append bytes to the end of a file."),
+  BuiltinDoc(name: "openStream", sig: "openStream(path: string, mode: string = \"rb\"): FileStream", category: "File I/O", desc: "Open a file for random-access I/O. Modes: r/rb, w/wb, a/ab, r+/rb+ (file must exist), w+/wb+. ValueError for an unknown mode, IOError when the file cannot be opened."),
+  BuiltinDoc(name: "flush", sig: "flush(fs: FileStream)", category: "File I/O", desc: "Flush buffered writes of a FileStream to the file."),
+  BuiltinDoc(name: "atEnd", sig: "atEnd(fs: FileStream): bool", category: "File I/O", desc: "True when the position of a FileStream is at (or past) the end of the file."),
+  BuiltinDoc(name: "getPosition", sig: "getPosition(fs: FileStream): int", category: "File I/O", desc: "The current byte position of a FileStream."),
+  BuiltinDoc(name: "setPosition", sig: "setPosition(fs: FileStream, pos: int)", category: "File I/O", desc: "Move a FileStream to byte `pos` from the start (IndexDefect when negative)."),
+  BuiltinDoc(name: "seek", sig: "seek(fs: FileStream, pos: int)", category: "File I/O", desc: "Alias of setPosition."),
+  BuiltinDoc(name: "streamSize", sig: "streamSize(fs: FileStream): int", category: "File I/O", desc: "The size in bytes of the file behind a FileStream."),
+  BuiltinDoc(name: "readStreamBytes", sig: "readStreamBytes(fs: FileStream, count: int): seq[byte]", category: "File I/O", desc: "Read up to `count` bytes (fewer near the end of the file, none at the end)."),
+  BuiltinDoc(name: "readStreamStr", sig: "readStreamStr(fs: FileStream, count: int): string", category: "File I/O", desc: "Read up to `count` bytes as a string."),
+  BuiltinDoc(name: "readStreamLine", sig: "readStreamLine(fs: FileStream): string", category: "File I/O", desc: "Read one line without its line ending; IOError at the end of the file."),
+  BuiltinDoc(name: "readStreamAllBytes", sig: "readStreamAllBytes(fs: FileStream): seq[byte]", category: "File I/O", desc: "Read every byte from the current position to the end of the file."),
+  BuiltinDoc(name: "writeStreamBytes", sig: "writeStreamBytes(fs: FileStream, data: seq[byte])", category: "File I/O", desc: "Write bytes at the current position of a FileStream."),
+  BuiltinDoc(name: "writeStreamStr", sig: "writeStreamStr(fs: FileStream, s: string)", category: "File I/O", desc: "Write a string at the current position of a FileStream."),
   BuiltinDoc(name: "bool", sig: "bool(x: bool | int | string): bool", category: "Conversion", desc: "Convert to bool (an int is true when non-zero, strings are parsed)."),
   BuiltinDoc(name: "parseInt", sig: "parseInt(s: string): int", category: "Conversion", desc: "Parse a string as int (raises ValueError when it is not a number)."),
   BuiltinDoc(name: "parseFloat", sig: "parseFloat(s: string): float", category: "Conversion", desc: "Parse a string as float (raises ValueError when it is not a number)."),

@@ -1,0 +1,19 @@
+let p = "n414_tmp.txt"
+writeFile(p, "alpha\nbeta\ngamma\n")
+let s = openStream(p, "r")
+var n = 0
+while not atEnd(s):
+  echo readStreamLine(s)
+  n += 1
+echo n
+close(s)
+let rw = openStream(p, "r+")
+writeStreamStr(rw, "ALPHA")
+setPosition(rw, 0)
+echo readStreamLine(rw)
+close(rw)
+let a = openStream(p, "a")
+writeStreamStr(a, "delta\n")
+close(a)
+echo len(readFile(p))
+removeFile(p)

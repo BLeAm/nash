@@ -119,3 +119,10 @@ bin-1-types-literals
 docs-bin-1-green
 bin-2-bytes-pack
 docs-bin2-confirmed
+bin-3-file-streams
+docs-bin3-done
+bin-4-repl-manual
+bin-4-fix-n420
+docs-bin4-confirm
+docs-int-wrap
+uint64-unsigned

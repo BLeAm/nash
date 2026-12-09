@@ -15,6 +15,8 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
                         line, balanced ``` code fences
   7. stdlib modules   : every BuiltinDocs row of category "HTML", "Date/Time", "JSON" is in the corresponding table in
                         src/08b_std_modules.nim, and those tables list only documented builtins of that category
+  8. FileStream wiring: every BuiltinDocs row whose first parameter is a FileStream is in FileStreamMethods (src/19), and
+                        FileStreamMethods lists only documented builtins
 Exit code 0 = everything in sync.
 """
 import re
@@ -165,6 +167,18 @@ def main():
             problems.append("BuiltinDocs '%s' (category %s) is missing from %s (08b)" % (n, cat, const_name))
         for n in sorted(listed - expected):
             problems.append("%s (08b) lists '%s' which is not in BuiltinDocs category %s" % (const_name, n, cat))
+
+    fs_methods = name_list(comp, r"\bFileStreamMethods = \[(.*?)\]")
+    if fs_methods is None:
+        problems.append("FileStreamMethods not found in src/19_completion.nim")
+    else:
+        for n, sig, cat in re.findall(r'BuiltinDoc\(name: "([^"]+)", sig: "((?:[^"\\]|\\.)*)", category: "([^"]*)"', docs):
+            fm = re.match(r"^[^(]+\(\w+: (?:var )?([^,)]+)", sig)
+            first = fm.group(1).strip() if fm else ""
+            if "FileStream" in first and n not in fs_methods:
+                problems.append("'%s' takes a FileStream but is missing from FileStreamMethods (19)" % n)
+        for n in sorted(fs_methods - doc_names):
+            problems.append("FileStreamMethods (19) lists '%s' which has no row in BuiltinDocs" % n)
 
     if problems:
         print("OUT OF SYNC:")

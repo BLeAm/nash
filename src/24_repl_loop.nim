@@ -119,7 +119,8 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
       of ":types":
         for name, t in tc.types:
           if name notin ["int", "float", "bool", "string", "void", "JsonNode", "Regex", "Process", "HtmlNode", "Rune", "DateTime", "Duration",
-                         "TimeInterval", "Timezone", "Month", "WeekDay"]:
+                         "TimeInterval", "Timezone", "Month", "WeekDay", "FileStream",
+                         "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64"]:
             echo "  type ", CCyan & name & CReset, " = ", $t
       of ":procs":
         for name, info in tc.globalScope.syms:

@@ -512,9 +512,18 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         if isFloat and not decSufName.startsWith("float"):
           cfail("LexerError", "an integer suffix cannot follow the float literal '" & numStr & "'", line, file)
         i += decSufLen
+        # `18446744073709551615'u64`: above high(int) the token carries the two's complement bit pattern (a negative number), the same
+        # as a hex literal such as 0xFFFFFFFFFFFFFFFF'u64; above 2^64-1 it is a LexerError (rev 96).
+        var litLex = numStr
+        if not isFloat and decSufName == "uint64" and numStr.len >= 19:
+          try:
+            let bigU = parseBiggestUInt(numStr)
+            if bigU > uint64(high(int)): litLex = $cast[int](bigU)
+          except ValueError:
+            cfail("LexerError", "Integer literal '" & numStr & "' is out of range for uint64", line, file)
         result.add(Token(kind: tokIdent, lexeme: decSufName, line: line))
         result.add(Token(kind: tokLParen, lexeme: "(", line: line))
-        result.add(Token(kind: (if isFloat: tokFloat else: tokInt), lexeme: numStr, line: line))
+        result.add(Token(kind: (if isFloat: tokFloat else: tokInt), lexeme: litLex, line: line))
         result.add(Token(kind: tokRParen, lexeme: ")", line: line))
         continue
       result.add(Token(kind: (if isFloat: tokFloat else: tokInt), lexeme: numStr, line: line))
