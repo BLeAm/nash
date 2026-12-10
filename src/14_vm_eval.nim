@@ -16,6 +16,53 @@ proc nashAshr(a, b: int, line: int): int =
   if a >= 0: cast[int](cast[uint](a) shr n)
   else: not cast[int](cast[uint](not a) shr n)
 
+# 21.8 round B: an ekUnary / ekBinary node of a sized type (`e.wrapBits != 0`, set by `wrapSized`, 10). Only the operators that the
+# checker marks are handled here. The result is the same as the conversion builtin (13) of the type applied to the plain operation.
+proc evalWrapped(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
+  var n = 0
+  if e.kind == ekUnary:
+    let v = vm.evalExpr(fp, curClosure, e.unExpr).vInt
+    n = (if e.unOp == "not": not v else: -v)
+  else:
+    case e.fastOp
+    of fboAddFloat, fboSubFloat, fboMulFloat:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vFloat
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vFloat
+      var f = 0.0
+      if e.fastOp == fboAddFloat: f = l + r
+      elif e.fastOp == fboSubFloat: f = l - r
+      else: f = l * r
+      return Val(kind: vkFloat, vFloat: float(float32(f)))
+    of fboDivFloat:
+      let lv = vm.evalExpr(fp, curClosure, e.binLeft)
+      let rv = vm.evalExpr(fp, curClosure, e.binRight)
+      let lf = if lv.kind == vkInt: float(lv.vInt) else: lv.vFloat
+      let rf = if rv.kind == vkInt: float(rv.vInt) else: rv.vFloat
+      if rf == 0.0: rfail("Division by zero", e.line, "DivByZeroDefect")
+      return Val(kind: vkFloat, vFloat: float(float32(lf / rf)))
+    else:
+      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
+      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
+      case e.fastOp
+      of fboAddInt: n = l + r
+      of fboSubInt: n = l - r
+      of fboMulInt: n = l * r
+      of fboDivInt:
+        if r == 0: rfail("Integer division by zero", e.line, "DivByZeroDefect")
+        n = l div r
+      of fboModInt:
+        if r == 0: rfail("Modulo by zero", e.line, "DivByZeroDefect")
+        n = l mod r
+      of fboAndInt: n = l and r
+      of fboOrInt: n = l or r
+      of fboXorInt: n = l xor r
+      of fboShlInt: n = nashShl(l, r, e.line)
+      of fboShrInt: n = nashShr(l, r, e.line)
+      of fboAshrInt: n = nashAshr(l, r, e.line)
+      else: rfail("internal error: operator '" & e.binOp & "' cannot be wrapped", e.line)
+  # wrapToBits (13) leaves 64 bits unchanged; only uint64 has that width here, and its result carries the flag
+  Val(kind: vkInt, vInt: wrapToBits(n, int(e.wrapBits), e.wrapUns), vUns: e.wrapBits == 64)
+
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -52,6 +99,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if vm.evalExpr(fp, curClosure, e.ifeCond).vBool: vm.evalExpr(fp, curClosure, e.ifeThen)
     else: vm.evalExpr(fp, curClosure, e.ifeElse)
   of ekUnary:
+    if e.wrapBits != 0: return vm.evalWrapped(fp, curClosure, e)
     let v = vm.evalExpr(fp, curClosure, e.unExpr)
     case e.unOp
     of "not":
@@ -63,6 +111,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     of "$": Val(kind: vkStr, vStr: valToStr(v))
     else: Val(kind: vkVoid)
   of ekBinary:
+    if e.wrapBits != 0: return vm.evalWrapped(fp, curClosure, e)
     case e.fastOp
     of fboAddInt:
       return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt + vm.evalExpr(fp, curClosure, e.binRight).vInt)
@@ -117,9 +166,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       return Val(kind: vkStr, vStr: vm.evalExpr(fp, curClosure, e.binLeft).vStr &
                                     vm.evalExpr(fp, curClosure, e.binRight).vStr)
     of fboConcatSeq:
-      return Val(kind: vkSeq, vSeq: SeqRef(
-        data: cloneElems(vm.evalExpr(fp, curClosure, e.binLeft).vSeq.data &
-                         vm.evalExpr(fp, curClosure, e.binRight).vSeq.data)))
+      return sqConcatVal(vm.evalExpr(fp, curClosure, e.binLeft).vSeq,
+                         vm.evalExpr(fp, curClosure, e.binRight).vSeq)
     of fboJoinPath:
       return Val(kind: vkStr, vStr: vm.evalExpr(fp, curClosure, e.binLeft).vStr /
                                     vm.evalExpr(fp, curClosure, e.binRight).vStr)
@@ -171,7 +219,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
         let hi = if e.binOp == "..": r.vInt else: r.vInt - 1
         var xs = newSeqOfCap[Val](max(0, hi - l.vInt + 1))
         for n in l.vInt .. hi: xs.add(Val(kind: vkInt, vInt: n))
-        return Val(kind: vkSeq, vSeq: SeqRef(data: xs))
+        return newSeqVal(xs)
       of "==": return Val(kind: vkBool, vBool: l == r)
       of "!=": return Val(kind: vkBool, vBool: l != r)
       of "<":
@@ -208,7 +256,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
         return Val(kind: vkBool, vBool: b)
       of "in", "notin":
         let found = case r.kind
-          of vkSeq: l in r.vSeq.data
+          of vkSeq: sqHas(r.vSeq, l)
           of vkTable: r.vTab.data.hasKey(l)
           of vkJson: r.vJson.kind == JObject and r.vJson.hasKey(l.vStr)
           of vkStr: l.vStr in r.vStr
@@ -220,7 +268,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   of ekSeqLit:
     var xs = newSeqOfCap[Val](e.seqItems.len)
     for it in e.seqItems: xs.add(cloneFor(it, vm.evalExpr(fp, curClosure, it)))
-    Val(kind: vkSeq, vSeq: SeqRef(data: xs))
+    if isBytesSeqType(e.typ) and sqPackable(xs): newBytesFromVals(xs)
+    else: newSeqVal(xs)
 
   of ekTableLit:
     var tab = initOrderedTable[Val, Val]()
@@ -245,10 +294,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line, "NilAccessDefect")
     case t.kind
     of vkSeq:
-      let idx = if e.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
-      if idx < 0 or idx >= t.vSeq.data.len:
-        rfail("Seq index " & $idx & " out of bounds (len=" & $t.vSeq.data.len & ")", e.line, "IndexDefect")
-      t.vSeq.data[idx]
+      let idx = if e.idxFromBack: sqLen(t.vSeq) - k.vInt else: k.vInt
+      if idx < 0 or idx >= sqLen(t.vSeq):
+        rfail("Seq index " & $idx & " out of bounds (len=" & $sqLen(t.vSeq) & ")", e.line, "IndexDefect")
+      sqGet(t.vSeq, idx)
     of vkStr:
       let idx = if e.idxFromBack: t.vStr.len - k.vInt else: k.vInt
       if idx < 0 or idx >= t.vStr.len:
@@ -276,7 +325,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     let t = vm.evalExpr(fp, curClosure, e.slTarget)
     let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
     let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
-    let totalLen = if t.kind == vkStr: t.vStr.len else: t.vSeq.data.len
+    let totalLen = if t.kind == vkStr: t.vStr.len else: sqLen(t.vSeq)
     let lo = max(0, if e.slStartBack: totalLen - sRaw else: sRaw)
     var hi = if e.slEndBack: totalLen - eRaw else: eRaw
     if e.slExcl: dec hi
@@ -285,8 +334,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       if lo > hi or totalLen == 0: Val(kind: vkStr, vStr: "")
       else: Val(kind: vkStr, vStr: t.vStr[lo .. hi])
     else:
-      if lo > hi or totalLen == 0: Val(kind: vkSeq, vSeq: SeqRef(data: @[]))
-      else: Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(t.vSeq.data[lo .. hi])))
+      if lo > hi or totalLen == 0: newSeqVal(@[])
+      else: sqSliceVal(t.vSeq, lo, hi)
 
   of ekDot:
     if e.dotTarget.kind == ekIdent and e.dotTarget.identName in vm.types:
@@ -298,7 +347,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")
     if e.dotField == "len" and t.kind in {vkSeq, vkStr, vkTable, vkTuple, vkJson}:
       let n = case t.kind
-        of vkSeq: t.vSeq.data.len
+        of vkSeq: sqLen(t.vSeq)
         of vkStr: t.vStr.len
         of vkTable: t.vTab.data.len
         of vkTuple: t.vTup.fields.len

@@ -1,0 +1,8 @@
+# `map` walks the length the seq had at the start, also when the callback appends to it
+var xs: seq[byte] = @[1, 2, 3]
+proc f(x: byte): byte =
+  for i in 0 ..< 1000:
+    xs.add(x)
+  x
+echo xs.map(f)
+echo xs.len

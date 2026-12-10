@@ -1,0 +1,20 @@
+# a compound assignment checks its target again; nodes the checker rewrote must survive that
+import times
+var s: seq[int] = @[0, 0, 0, 0]
+var x: int8 = 2
+s[int(x shr 1)] += 1
+var neg: int8 = -1
+s[int(neg shr 6)] += 10
+let a: uint64 = 5
+let b: uint64 = 18446744073709551615'u64
+s[(if a < b: 1 else: 0)] += 100
+s[(if a > b: 1 else: 0)] += 1000
+s[(if a <= b: 1 else: 0)] += 1
+s[(if a >= b: 1 else: 0)] += 1
+s[int(a div 2)] += 5
+s[int(a mod 2)] += 7
+s[int(b / b)] += 2
+let t = now()
+s[(if t <= t: 1 else: 0)] += 20
+s[(if t != t: 1 else: 0)] += 30
+echo $s[0] & " " & $s[1] & " " & $s[2] & " " & $s[3]

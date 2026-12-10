@@ -1,0 +1,13 @@
+# n443: operations that read a packed seq as a seq of values (sort, reversed, mitems)
+var s: seq[byte] = toBytes("dcba")
+s.sort()
+echo s
+echo s.reversed()
+echo s
+for x in mitems(s):
+  x = x + 1
+echo s
+echo fromBytes(s)
+s.add(toBytes("ef"))
+echo s.len
+echo fromBytes(s)

@@ -59,3 +59,6 @@ proc cBBlue(s: string): string = acColor(s, acBrightBlue)
 proc cBMagenta(s: string): string = acColor(s, acBrightMagenta)
 proc cBCyan(s: string): string = acColor(s, acBrightCyan)
 proc cBWhite(s: string): string = acColor(s, acBrightWhite)
+
+proc getP(): string = getScriptPath()
+proc getP2(): string = getScrLibPath()

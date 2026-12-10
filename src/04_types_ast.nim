@@ -125,6 +125,12 @@ type
   Expr = ref object
     line: int
     typ: NType
+    # 21.8 round B: set by `wrapSized` (10) on an ekUnary / ekBinary node of a sized type, applied by the VM (14).
+    wrapBits: int8              # 0 = no wrap; 8, 16, 32 = integer width; 64 = uint64 (flag only); -32 = float32
+    wrapUns: bool               # integer wraps only: the type is unsigned
+    # INVARIANT: set by the checker (10) on a node it rewrote into a form that must not be checked again (a synthesized literal or a call
+    # of an internal builtin); `typ` is final. A compound assignment checks its target more than once.
+    lowered: bool
     case kind: ExprKind
     of ekInt:
       intVal: int
@@ -339,7 +345,9 @@ type
     vkStr, vkSeq, vkTable, vkTuple, vkObject, vkJson, vkProc, vkRegex, vkProcess, vkHtml
 
   SeqRef = ref object
-    data: seq[Val]
+    data: seq[Val]    # unpacked mode. INVARIANT: `data`, `buf` and `isPacked` are read and written only by the accessors of 05 (`sq*`, `newSeqVal`, `newBytesVal`; 21.8, rounds C1 / C2)
+    buf: string       # packed mode (`isPacked`): the elements of a `seq[byte]`, one char each; `data` is then empty (21.8, D8 invariants I1-I2)
+    isPacked: bool
     shared: bool
 
   TabRef = ref object

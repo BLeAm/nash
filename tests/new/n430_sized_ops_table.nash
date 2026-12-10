@@ -1,0 +1,100 @@
+# 21.8 round B: sized arithmetic must give the same results before and after the inline wrap
+proc t_byte() =
+  let xs: seq[byte] = @[0, 1, 127, 200, 255]
+  let ys: seq[byte] = @[1, 3, 255]
+  for x in xs:
+    for y in ys:
+      echo "byte " & $x & " " & $y & " | " & $(x + y) & " " & $(x - y) & " " & $(x * y) & " | " & $(x and y) & " " & $(x or y) & " " & $(x xor y)
+    echo "  not " & $(not x) & " shl " & $(x shl 3) & " shr " & $(x shr 3) & " ashr " & $(x ashr 3)
+    echo "  chain " & $((x + x) * x - x) & " lit " & $(x + 100) & " " & $(100 - x)
+  var acc: byte = 1
+  var s: seq[byte] = @[0, 1, 127, 200, 255]
+  for i in 0 ..< 70:
+    acc *= 3
+    acc += s[0]
+    acc -= 7
+    s[0] += acc
+  echo "  acc " & $acc & " " & $s[0]
+
+t_byte()
+
+proc t_int16() =
+  let xs: seq[int16] = @[0, 1, -1, 30000, -32768]
+  let ys: seq[int16] = @[1, -3, 32767]
+  for x in xs:
+    for y in ys:
+      echo "int16 " & $x & " " & $y & " | " & $(x + y) & " " & $(x - y) & " " & $(x * y) & " | " & $(x and y) & " " & $(x or y) & " " & $(x xor y)
+    echo "  not " & $(not x) & " shl " & $(x shl 3) & " shr " & $(x shr 3) & " ashr " & $(x ashr 3)
+    echo "  chain " & $((x + x) * x - x) & " lit " & $(x + 100) & " " & $(100 - x)
+  var acc: int16 = 1
+  var s: seq[int16] = @[0, 1, -1, 30000, -32768]
+  for i in 0 ..< 70:
+    acc *= 3
+    acc += s[0]
+    acc -= 7
+    s[0] += acc
+  echo "  acc " & $acc & " " & $s[0]
+
+t_int16()
+
+proc t_uint32() =
+  let xs: seq[uint32] = @[0, 1, 2147483648, 4294967295]
+  let ys: seq[uint32] = @[1, 65537, 4294967295]
+  for x in xs:
+    for y in ys:
+      echo "uint32 " & $x & " " & $y & " | " & $(x + y) & " " & $(x - y) & " " & $(x * y) & " | " & $(x and y) & " " & $(x or y) & " " & $(x xor y)
+    echo "  not " & $(not x) & " shl " & $(x shl 3) & " shr " & $(x shr 3) & " ashr " & $(x ashr 3)
+    echo "  chain " & $((x + x) * x - x) & " lit " & $(x + 100) & " " & $(100 - x)
+  var acc: uint32 = 1
+  var s: seq[uint32] = @[0, 1, 2147483648, 4294967295]
+  for i in 0 ..< 70:
+    acc *= 3
+    acc += s[0]
+    acc -= 7
+    s[0] += acc
+  echo "  acc " & $acc & " " & $s[0]
+
+t_uint32()
+
+proc t_uint64() =
+  let xs: seq[uint64] = @[0'u64, 1'u64, 9223372036854775808'u64, 18446744073709551615'u64]
+  let ys: seq[uint64] = @[1'u64, 3'u64, 18446744073709551615'u64]
+  for x in xs:
+    for y in ys:
+      echo "uint64 " & $x & " " & $y & " | " & $(x + y) & " " & $(x - y) & " " & $(x * y) & " | " & $(x and y) & " " & $(x or y) & " " & $(x xor y)
+    echo "  not " & $(not x) & " shl " & $(x shl 3) & " shr " & $(x shr 3) & " ashr " & $(x ashr 3)
+    echo "  chain " & $((x + x) * x - x) & " lit " & $(x + 100) & " " & $(100 - x)
+  var acc: uint64 = 1
+  var s: seq[uint64] = @[0'u64, 1'u64, 9223372036854775808'u64, 18446744073709551615'u64]
+  for i in 0 ..< 70:
+    acc *= 3
+    acc += s[0]
+    acc -= 7
+    s[0] += acc
+  echo "  acc " & $acc & " " & $s[0]
+
+t_uint64()
+
+proc n430Negs() =
+  let a: seq[int8] = @[0, 1, -1, 127, -128]
+  for v in a:
+    echo "int8 neg " & $(-v) & " not " & $(not v) & " shr " & $(v shr 1) & " hex " & toHex(v + v)
+  let c: seq[int32] = @[2147483647, -2147483648]
+  for v in c:
+    echo "int32 " & $(v + v) & " " & $(v * v) & " " & $(-v) & " " & $(v shr 4)
+
+n430Negs()
+
+proc n430Floats() =
+  let xs: seq[float32] = @[0.1, 1.5, -3.25, 16777216.0]
+  for x in xs:
+    for y in xs:
+      echo "float32 " & $(x + y) & " " & $(x - y) & " " & $(x * y) & " " & $(x / y)
+    echo "  chain " & $((x + x) * x - x) & " neg " & $(-x)
+  var acc: float32 = 0.1
+  for i in 0 ..< 20:
+    acc += 0.1
+    acc *= 1.1
+  echo "  acc " & $acc
+
+n430Floats()

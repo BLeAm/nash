@@ -1,0 +1,4 @@
+# expect-error: Integer division by zero
+var b: byte = 5
+var z: byte = 0
+echo b div z

@@ -73,7 +73,7 @@ def main():
 
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests")
     files = sorted(glob.glob(os.path.join(root, "**", "*.nash"), recursive=True))
-    files = [f for f in files if os.sep + "lib" + os.sep not in f]
+    files = [f for f in files if os.sep + "lib" + os.sep not in f and os.sep + "bench" + os.sep not in f]
     if a.filters:
         files = [f for f in files if any(x in f for x in a.filters)]
     if not files:

@@ -128,3 +128,12 @@ docs-int-wrap
 uint64-unsigned
 docs-bin-hardening-plan
 bin-5-hardening
+bin-6a-bench-baseline
+bin-6-inline-wrap
+docs-bin6-confirm
+bin-6c-recheck-lowered
+bin-7a-seq-accessors
+bin-7b-packed-bytes
+docs-bin7b-confirm
+docs-bin-branch-status
+manual-packed-bytes

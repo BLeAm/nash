@@ -1,0 +1,11 @@
+# bench: sized arithmetic on uint32 (21.8 round B); run with tools/run_bench.py
+proc benchLoop(): uint32 =
+  var acc: uint32 = 0
+  var x: uint32 = 1
+  for i in 0 ..< 3000000:
+    acc = acc + x
+    acc = acc xor x
+    x += 3
+  acc
+
+echo benchLoop()

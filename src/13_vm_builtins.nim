@@ -17,13 +17,13 @@ proc htmlVal(n: HtmlNode): Val {.inline.} =
 proc htmlSeqVal(nodes: seq[HtmlNode]): Val =
   var vals: seq[Val]
   for x in nodes: vals.add(Val(kind: vkHtml, vHtml: x))
-  Val(kind: vkSeq, vSeq: SeqRef(data: vals))
+  newSeqVal(vals)
 
 # The nodes of a node value or of a `seq[HtmlNode]` value; a nil entry is skipped (like jQuery skips null).
 proc htmlNodesOf(v: Val): seq[HtmlNode] =
   if v.kind == vkHtml: return @[v.vHtml]
   if v.kind == vkSeq:
-    for x in v.vSeq.data:
+    sqEach(v.vSeq, x):
       if x.kind == vkHtml: result.add(x.vHtml)
 
 # `htmlToJson`: a node as JsonNode: {"type": "element", "tag", "attrs": {name: value}, "children": [...]}, {"type": "text" | "comment" | "doctype", "text"},
@@ -116,17 +116,13 @@ proc floatToIntSlot(f: float, name: string, toU64: bool, line: int): int =
   int(f)
 
 # ---- binary helpers (section 21, round 2; the engine is 03e_binary.nim) ----
-# A string as a `seq[byte]` value: one vkInt 0..255 per byte.
-proc bytesToVal(s: string): Val =
-  var items = newSeqOfCap[Val](s.len)
-  for c in s: items.add(Val(kind: vkInt, vInt: ord(c)))
-  Val(kind: vkSeq, vSeq: SeqRef(data: items))
+# A string as a `seq[byte]` value: a packed seq (one byte per element, 21.8 round C2).
+proc bytesToVal(s: string): Val = newBytesVal(s)
 
 # The bytes of a string value or of a `seq[byte]` value, as a string.
 proc valToBytes(v: Val): string =
   if v.kind == vkStr: return v.vStr
-  result = newString(v.vSeq.data.len)
-  for i in 0 ..< result.len: result[i] = char(v.vSeq.data[i].vInt and 0xFF)
+  result = sqBytes(v.vSeq, 0, sqLen(v.vSeq))
 
 # A new FileStream value (section 21, round 3): a ref object of tFileStream (08); `id` names the open file in the 03e handle table.
 proc fileStreamToVal(id: int, path, mode: string): Val =
@@ -143,14 +139,14 @@ proc isFileStreamVal(v: Val): bool =
 # `n` bytes from `offset` of a string or `seq[byte]` value; reading past the end is an IndexDefect. Only the window is copied, so a parse
 # loop over a big buffer stays linear.
 proc binWindow(v: Val, offset, n: int, name: string, line: int): string =
-  let total = (if v.kind == vkStr: v.vStr.len else: v.vSeq.data.len)
+  let total = (if v.kind == vkStr: v.vStr.len else: sqLen(v.vSeq))
   if offset < 0 or offset > total - n:
     rfail("'" & name & "' needs " & $n & " byte(s) at offset " & $offset & ", but the buffer has " & $total & " byte(s)", line, "IndexDefect")
-  result = newString(n)
   if v.kind == vkStr:
+    result = newString(n)
     for i in 0 ..< n: result[i] = v.vStr[offset + i]
   else:
-    for i in 0 ..< n: result[i] = char(v.vSeq.data[offset + i].vInt and 0xFF)
+    result = sqBytes(v.vSeq, offset, n)
 
 # CONTRACT(09->13): `add(seq[T], seq[T])` appends the items, `add(seq[seq[T]], seq[T])` pushes one element; only the static types of the
 # arguments (set by the checker) tell them apart.
@@ -204,16 +200,16 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       var found: seq[string]
       for entry in walkDirRec(root, yieldFilter = filter): found.add(entry)
       found.sort()
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found.mapIt(Val(kind: vkStr, vStr: it)))))
+      return (true, newSeqVal(found.mapIt(Val(kind: vkStr, vStr: it))))
     of "parseArgs":
       var argv: seq[string]
       if args.len >= 1:
-        for x in av(0).vSeq.data: argv.add(x.vStr)
+        sqEach(av(0).vSeq, x): argv.add(x.vStr)
       else:
         argv = vm.scriptArgs
       var valueOpts: seq[string]
       if args.len == 2:
-        for x in av(1).vSeq.data: valueOpts.add(x.vStr)
+        sqEach(av(1).vSeq, x): valueOpts.add(x.vStr)
       var optTab = initOrderedTable[Val, Val]()
       var flagVals: seq[Val]
       var restVals: seq[Val]
@@ -248,8 +244,8 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         inc ai
       return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[
         ("opts", Val(kind: vkTable, vTab: TabRef(data: optTab))),
-        ("flags", Val(kind: vkSeq, vSeq: SeqRef(data: flagVals))),
-        ("rest", Val(kind: vkSeq, vSeq: SeqRef(data: restVals)))])))
+        ("flags", newSeqVal(flagVals)),
+        ("rest", newSeqVal(restVals))])))
     # ---- HTML DOM (HtmlNode, 03b) ----
     of "parseHtml":
       return (true, Val(kind: vkHtml, vHtml: parseHtmlDoc(av(0).vStr)))
@@ -280,7 +276,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of "classes":
         var cl: seq[Val]
         for c in htmlClasses(hn): cl.add(Val(kind: vkStr, vStr: c))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cl)))
+        return (true, newSeqVal(cl))
       of "hasClass": return (true, Val(kind: vkBool, vBool: htmlHasClass(hn, av(1).vStr)))
       of "text": return (true, Val(kind: vkStr, vStr: htmlTextOf(hn)))
       of "innerHtml": return (true, Val(kind: vkStr, vStr: htmlInner(hn)))
@@ -289,7 +285,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         var kidVals: seq[Val]
         for k in hn.kids:
           if name == "childNodes" or k.kind == hkElement: kidVals.add(Val(kind: vkHtml, vHtml: k))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: kidVals)))
+        return (true, newSeqVal(kidVals))
       of "parent": return (true, htmlVal(hn.parent))
       of "nextSibling": return (true, htmlVal(htmlSibling(hn, 1)))
       of "prevSibling": return (true, htmlVal(htmlSibling(hn, -1)))
@@ -315,7 +311,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of "select":
         var found: seq[Val]
         for x in cssSelectAll(sNode, sSel, false): found.add(Val(kind: vkHtml, vHtml: x))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found)))
+        return (true, newSeqVal(found))
       of "selectFirst":
         let firstHit = cssSelectAll(sNode, sSel, true)
         return (true, (if firstHit.len > 0: htmlVal(firstHit[0]) else: Val(kind: vkVoid)))
@@ -330,14 +326,14 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       of "texts":
         var tvals: seq[Val]
         for x in lNodes: tvals.add(Val(kind: vkStr, vStr: htmlTextOf(x)))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tvals)))
+        return (true, newSeqVal(tvals))
       of "attrValues":
         let wantAttr = av(1).vStr
         var avals: seq[Val]
         for x in lNodes:
           let ai = htmlAttrIdx(x, wantAttr)
           if ai >= 0: avals.add(Val(kind: vkStr, vStr: x.attrs[ai].value))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: avals)))
+        return (true, newSeqVal(avals))
       else:
         var fSel: CssSel
         try:
@@ -418,10 +414,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         for row in htmlTableRows(tblNode, tblSpans):
           var cellVals: seq[Val]
           for c in row: cellVals.add(Val(kind: vkStr, vStr: c))
-          tblRows.add(Val(kind: vkSeq, vSeq: SeqRef(data: cellVals)))
+          tblRows.add(newSeqVal(cellVals))
       except HtmlError as he:
         rfail(he.msg, line, "ValueError")
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tblRows)))
+      return (true, newSeqVal(tblRows))
     of "htmlToJson":
       let jsonRecv = av(0)
       if jsonRecv.kind == vkHtml:
@@ -465,7 +461,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         var found: seq[Val]
         for c in rxFindAllCaps(rx, subject):
           found.add(Val(kind: vkStr, vStr: subject[c[0] ..< c[1]]))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: found)))
+        return (true, newSeqVal(found))
       of "findBounds":
         let c = rxSearch(rx, subject, startAt)
         let first = if c.len > 0: c[0] else: -1
@@ -487,13 +483,13 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           ("text", Val(kind: vkStr, vStr: (if ok: subject[c[0] ..< c[1]] else: ""))),
           ("first", Val(kind: vkInt, vInt: (if ok: c[0] else: -1))),
           ("last", Val(kind: vkInt, vInt: (if ok: c[1] - 1 else: -1))),
-          ("groups", Val(kind: vkSeq, vSeq: SeqRef(data: groups))),
+          ("groups", newSeqVal(groups)),
           ("named", Val(kind: vkTable, vTab: TabRef(data: named)))])))
     # ---- Process API ----
     of "startProcess":
       var pargs: seq[string]
       if args.len >= 2:
-        for x in av(1).vSeq.data: pargs.add(x.vStr)
+        sqEach(av(1).vSeq, x): pargs.add(x.vStr)
       let cwd = if args.len >= 3: av(2).vStr else: ""
       let merge = if args.len == 4: av(3).vBool else: false
       return (true, Val(kind: vkProcess, vHandle: phStart(av(0).vStr, pargs, cwd, merge)))
@@ -576,9 +572,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "readLines":
       var ls: seq[Val]
       for ln in lines(av(0).vStr): ls.add(Val(kind: vkStr, vStr: ln))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: ls)))
+      return (true, newSeqVal(ls))
     of "writeLines":
-      let content = av(1).vSeq.data.mapIt(it.vStr).join("\n") & "\n"
+      let content = sqElems(av(1).vSeq).mapIt(it.vStr).join("\n") & "\n"
       writeFile(av(0).vStr, content)
       return (true, Val(kind: vkVoid))
     of "copyFile": copyFile(av(0).vStr, av(1).vStr); return (true, Val(kind: vkVoid))
@@ -593,7 +589,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       var fs: seq[Val]
       for kind, path in walkDir(dir):
         if kind in {pcFile, pcLinkToFile}: fs.add(Val(kind: vkStr, vStr: path))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
+      return (true, newSeqVal(fs))
     of "listDir":
       let dir = if args.len == 1: av(0).vStr else: "."
       var entries: seq[Val]
@@ -604,19 +600,19 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           else: "symlink"
         entries.add(Val(kind: vkTuple, vTup: TupRef(fields: @[
           ("kind", Val(kind: vkStr, vStr: ks)), ("path", Val(kind: vkStr, vStr: path))])))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: entries)))
+      return (true, newSeqVal(entries))
     of "walkFiles":
       var fs: seq[Val]
       try:
         for p in globFiles(av(0).vStr): fs.add(Val(kind: vkStr, vStr: p))
       except GlobError as e:
         rfail("walkFiles: " & e.msg, line, "ValueError")
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: fs)))
+      return (true, newSeqVal(fs))
     of "globMatch":
       let wv = av(0); let pv = av(1)
       var ok = false
       try:
-        let gp = if pv.kind == vkSeq: globCompilePattern(pv.vSeq.data.mapIt(it.vStr)) else: globCompileCached(pv.vStr)
+        let gp = if pv.kind == vkSeq: globCompilePattern(sqElems(pv.vSeq).mapIt(it.vStr)) else: globCompileCached(pv.vStr)
         ok = globMatchWord(gp, wv.vStr)
       except GlobError as e:
         rfail("globMatch: " & e.msg, line, "ValueError")
@@ -625,12 +621,12 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let ws = av(0); let pv = av(1)
       var kept: seq[Val]
       try:
-        let gp = if pv.kind == vkSeq: globCompilePattern(pv.vSeq.data.mapIt(it.vStr)) else: globCompileCached(pv.vStr)
-        for x in ws.vSeq.data:
+        let gp = if pv.kind == vkSeq: globCompilePattern(sqElems(pv.vSeq).mapIt(it.vStr)) else: globCompileCached(pv.vStr)
+        sqEach(ws.vSeq, x):
           if globMatchWord(gp, x.vStr): kept.add(cloneValueSemantics(x))
       except GlobError as e:
         rfail("globFilter: " & e.msg, line, "ValueError")
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: kept)))
+      return (true, newSeqVal(kept))
     of "getEnv":
       let def = if args.len == 2: av(1).vStr else: ""
       return (true, Val(kind: vkStr, vStr: getEnv(av(0).vStr, def)))
@@ -650,7 +646,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkStr, vStr: (if follow: nashScriptDirReal else: nashScriptDir)))
     of "setCurrentDir": setCurrentDir(av(0).vStr); return (true, Val(kind: vkVoid))
     of "args":
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it)))))
+      return (true, newSeqVal(vm.scriptArgs.mapIt(Val(kind: vkStr, vStr: it))))
     of "quit":
       quit(if args.len == 1: av(0).vInt else: 0)
     # JSON
@@ -681,7 +677,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let v = av(0)
       let n = case v.kind
         of vkStr: v.vStr.len
-        of vkSeq: v.vSeq.data.len
+        of vkSeq: sqLen(v.vSeq)
         of vkTable: v.vTab.data.len
         of vkTuple: v.vTup.fields.len
         of vkJson: v.vJson.len
@@ -701,7 +697,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkInt, vInt: n))
     # ---- unicode (std/unicode): a Rune is a string that holds exactly one code point ----
     of "toRunes", "runes":
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: runesAsVals(av(0).vStr))))
+      return (true, newSeqVal(runesAsVals(av(0).vStr)))
     of "runeLen":
       return (true, Val(kind: vkInt, vInt: unicode.runeLen(av(0).vStr)))
     of "runeAt":
@@ -919,9 +915,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "splitLines":
       let s = av(0).vStr
       let parts = if s.len == 0: newSeq[string]() else: s.splitLines()
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: parts.mapIt(Val(kind: vkStr, vStr: it)))))
+      return (true, newSeqVal(parts.mapIt(Val(kind: vkStr, vStr: it))))
     of "splitWhitespace":
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: av(0).vStr.splitWhitespace().mapIt(Val(kind: vkStr, vStr: it)))))
+      return (true, newSeqVal(av(0).vStr.splitWhitespace().mapIt(Val(kind: vkStr, vStr: it))))
     of "split":
       let s = av(0).vStr
       var parts: seq[string]
@@ -932,10 +928,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         else: parts = s.split(sepV.vStr)
       else:
         parts = s.splitWhitespace()
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: parts.mapIt(Val(kind: vkStr, vStr: it)))))
+      return (true, newSeqVal(parts.mapIt(Val(kind: vkStr, vStr: it))))
     of "join":
       let sep = if args.len == 2: av(1).vStr else: ""
-      return (true, Val(kind: vkStr, vStr: av(0).vSeq.data.mapIt(it.vStr).join(sep)))
+      return (true, Val(kind: vkStr, vStr: sqElems(av(0).vSeq).mapIt(it.vStr).join(sep)))
     of "replace":
       let patV = av(1)
       if patV.kind == vkRegex:
@@ -957,8 +953,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         let fcaps = rxSearch(b.vRegex, a.vStr, startAt)
         return (true, Val(kind: vkInt, vInt: (if fcaps.len > 0: fcaps[0] else: -1)))
       if a.kind == vkStr: return (true, Val(kind: vkInt, vInt: a.vStr.find(b.vStr)))
-      for i, x in a.vSeq.data:
+      var i = 0
+      sqEach(a.vSeq, x):
         if x == b: return (true, Val(kind: vkInt, vInt: i))
+        inc i
       return (true, Val(kind: vkInt, vInt: -1))
     of "contains":
       let a = av(0); let b = av(1)
@@ -966,14 +964,14 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         return (true, Val(kind: vkBool, vBool: rxSearch(b.vRegex, a.vStr, 0).len > 0))
       if a.kind == vkStr: return (true, Val(kind: vkBool, vBool: b.vStr in a.vStr))
       if a.kind == vkTable: return (true, Val(kind: vkBool, vBool: a.vTab.data.hasKey(b)))
-      return (true, Val(kind: vkBool, vBool: b in a.vSeq.data))
+      return (true, Val(kind: vkBool, vBool: sqHas(a.vSeq, b)))
     of "count":
       let a = av(0); let b = av(1)
       if a.kind == vkStr and b.kind == vkRegex:
         return (true, Val(kind: vkInt, vInt: rxFindAllCaps(b.vRegex, a.vStr).len))
       if a.kind == vkStr: return (true, Val(kind: vkInt, vInt: a.vStr.count(b.vStr)))
       var c = 0
-      for x in a.vSeq.data:
+      sqEach(a.vSeq, x):
         if x == b: inc c
       return (true, Val(kind: vkInt, vInt: c))
     # seq & sequtils
@@ -982,9 +980,8 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if s.kind == vkJson: s.vJson.add(item.vJson)
       elif s.kind == vkTable: s.vTab.data[item] = Val(kind: vkBool, vBool: true)
       elif s.kind == vkSeq and item.kind == vkSeq and addAppends(args):
-        let extra = item.vSeq.data          # a copy: `xs.add(xs)` must not read what it is appending to
-        s.vSeq.data.add(extra)
-      else: s.vSeq.data.add(item)
+        sqAppend(s.vSeq, item.vSeq)         # copies first when both are the same seq: `xs.add(xs)`
+      else: sqAdd(s.vSeq, item)
       return (true, Val(kind: vkVoid))
     of "pop":
       let s = av(0)
@@ -994,12 +991,12 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         for k in s.vTab.data.keys: lastKey = k
         s.vTab.data.del(lastKey)
         return (true, lastKey)
-      if s.vSeq.data.len == 0: rfail("'pop' on empty seq", line, "IndexDefect")
-      return (true, s.vSeq.data.pop())
+      if sqLen(s.vSeq) == 0: rfail("'pop' on empty seq", line, "IndexDefect")
+      return (true, sqPop(s.vSeq))
     of "delete":
       let s = av(0); let idx = av(1).vInt
-      if idx < 0 or idx >= s.vSeq.data.len: rfail("'delete' index out of bounds", line, "IndexDefect")
-      s.vSeq.data.delete(idx)
+      if idx < 0 or idx >= sqLen(s.vSeq): rfail("'delete' index out of bounds", line, "IndexDefect")
+      sqDelete(s.vSeq, idx)
       return (true, Val(kind: vkVoid))
     of "insert":
       let s = av(0); let item = cloneFor(args[1], av(1))
@@ -1010,17 +1007,17 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         vm.assignLVal(fp, curClosure, args[0], "=",
                       Val(kind: vkStr, vStr: s.vStr[0 ..< idx] & item.vStr & s.vStr[idx .. ^1]), line)
         return (true, Val(kind: vkVoid))
-      if idx < 0 or idx > s.vSeq.data.len: rfail("'insert' index out of bounds", line, "IndexDefect")
-      s.vSeq.data.insert(item, idx)
+      if idx < 0 or idx > sqLen(s.vSeq): rfail("'insert' index out of bounds", line, "IndexDefect")
+      sqInsert(s.vSeq, item, idx)
       return (true, Val(kind: vkVoid))
     of "deduplicate":
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data.deduplicate()))))
+      return (true, newSeqVal(cloneElems(sqCopyElems(av(0).vSeq).deduplicate())))
     of "reversed":
       let rvSrc = av(0)
       if rvSrc.kind == vkStr: return (true, Val(kind: vkStr, vStr: unicode.reversed(rvSrc.vStr)))
-      var cp = rvSrc.vSeq.data
+      var cp = sqCopyElems(rvSrc.vSeq)
       for i in 0 ..< cp.len div 2: swap(cp[i], cp[cp.len - 1 - i])
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(cp))))
+      return (true, newSeqVal(cloneElems(cp)))
     of "sort", "sorted":
       # INVARIANT: the container is only changed AFTER the sort finished, so a compare proc that raises leaves it untouched.
       # NOTE(design): Nim's `sort` is a stable merge sort; a set is sorted by rebuilding its insertion order.
@@ -1032,31 +1029,31 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       else:
         sortItems.sort(cmpVals)
       if name == "sorted":
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(sortItems))))
+        return (true, newSeqVal(cloneElems(sortItems)))
       if sortSrc.kind == vkTable:
         sortSrc.vTab.data.clear()
         for x in sortItems: sortSrc.vTab.data[x] = Val(kind: vkBool, vBool: true)
       else:
-        sortSrc.vSeq.data = sortItems
+        sqAssign(sortSrc.vSeq, sortItems)
       return (true, Val(kind: vkVoid))
     of "concat":
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cloneElems(av(0).vSeq.data & av(1).vSeq.data))))
+      return (true, sqConcatVal(av(0).vSeq, av(1).vSeq))
     of "zip":
-      let a = av(0).vSeq.data; let b = av(1).vSeq.data
+      let a = sqCopyElems(av(0).vSeq); let b = sqCopyElems(av(1).vSeq)
       let n = min(a.len, b.len)
       var res = newSeqOfCap[Val](n)
       for i in 0 ..< n:
         res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("a", cloneValueSemantics(a[i])), ("b", cloneValueSemantics(b[i]))])))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+      return (true, newSeqVal(res))
     of "map":
       let msrc = av(0); let fn = av(1).vProc
       if msrc.kind == vkTable:
         var mtab = initOrderedTable[Val, Val]()
         for x in elemsOf(msrc): mtab[vm.callProcVals(fn, @[x])] = Val(kind: vkBool, vBool: true)
         return (true, newSetVal(mtab))
-      var res = newSeqOfCap[Val](msrc.vSeq.data.len)
-      for x in msrc.vSeq.data: res.add(vm.callProcVals(fn, @[x]))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+      var res = newSeqOfCap[Val](sqLen(msrc.vSeq))
+      sqEach(msrc.vSeq, x): res.add(vm.callProcVals(fn, @[x]))
+      return (true, newSeqVal(res))
     of "filter":
       let fsrc = av(0); let fn = av(1).vProc
       if fsrc.kind == vkTable:
@@ -1065,9 +1062,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           if vm.callProcVals(fn, @[x]).vBool: ftab[x] = Val(kind: vkBool, vBool: true)
         return (true, newSetVal(ftab))
       var res: seq[Val]
-      for x in fsrc.vSeq.data:
+      sqEach(fsrc.vSeq, x):
         if vm.callProcVals(fn, @[x]).vBool: res.add(cloneValueSemantics(x))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+      return (true, newSeqVal(res))
     of "any":
       let xs = elemsOf(av(0)); let fn = av(1).vProc
       for x in xs:
@@ -1101,7 +1098,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     # ---- sets: a Table whose values are always true (TabRef.isSet) ----
     of "toHashSet", "toOrderedSet":
       var setTab = initOrderedTable[Val, Val]()
-      for x in av(0).vSeq.data: setTab[cloneValueSemantics(x)] = Val(kind: vkBool, vBool: true)
+      sqEach(av(0).vSeq, x): setTab[cloneValueSemantics(x)] = Val(kind: vkBool, vBool: true)
       return (true, newSetVal(setTab))
     of "incl":
       let sv = av(0)
@@ -1130,7 +1127,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     of "toSeq":
       var tsRes: seq[Val]
       for x in elemsOf(av(0)): tsRes.add(cloneValueSemantics(x))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: tsRes)))
+      return (true, newSeqVal(tsRes))
     of "union", "intersection", "difference", "symmetricDifference", "disjoint", "isSubset", "isStrictSubset":
       let sa = av(0).vTab
       let sb = av(1).vTab
@@ -1190,17 +1187,17 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           res.add(Val(kind: vkInt, vInt: i))
           if i < low(int) + step: break
           i -= step
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+      return (true, newSeqVal(res))
     of "items":
       let t = av(0)
       if t.kind == vkStr:
         var cs: seq[Val]
         for ch in t.vStr: cs.add(Val(kind: vkStr, vStr: $ch))
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: cs)))
+        return (true, newSeqVal(cs))
       if t.kind == vkTable:
         var setElems: seq[Val]
         for k in t.vTab.data.keys: setElems.add(k)
-        return (true, Val(kind: vkSeq, vSeq: SeqRef(data: setElems)))
+        return (true, newSeqVal(setElems))
       return (true, t)
     of "pairs":
       let t = av(0)
@@ -1214,9 +1211,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", Val(kind: vkStr, vStr: $ch))])))
           inc i
       else:
-        for i, x in t.vSeq.data:
+        var i = 0
+        sqEach(t.vSeq, x):
           res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", x)])))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+          inc i
+      return (true, newSeqVal(res))
     of "enumerate":
       let t = av(0)
       let start = if args.len == 2: av(1).vInt else: 0
@@ -1227,9 +1226,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
           res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: i)), ("", Val(kind: vkStr, vStr: $ch))])))
           inc i
       else:
-        for i, x in t.vSeq.data:
+        var i = 0
+        sqEach(t.vSeq, x):
           res.add(Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: start + i)), ("", x)])))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: res)))
+          inc i
+      return (true, newSeqVal(res))
     of "keys":
       let t = av(0)
       var ks: seq[Val]
@@ -1237,11 +1238,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         for k, _ in t.vJson.pairs: ks.add(Val(kind: vkStr, vStr: k))
       else:
         for k in t.vTab.data.keys: ks.add(k)
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: ks)))
+      return (true, newSeqVal(ks))
     of "values":
       var vs: seq[Val]
       for v in av(0).vTab.data.values: vs.add(cloneValueSemantics(v))
-      return (true, Val(kind: vkSeq, vSeq: SeqRef(data: vs)))
+      return (true, newSeqVal(vs))
     else:
       return (false, Val(kind: vkVoid))
   except IOError as ioe:

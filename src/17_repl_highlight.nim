@@ -16,12 +16,12 @@ proc valToColorStr(v: Val, quoteStrings = false, depth = 0): string =
   of vkEnum:
     CMagenta & v.vEnumType.enumMembers[v.vEnumOrd] & CReset
   of vkSeq:
-    if v.vSeq.data.len == 0: return CBold & "@[]" & CReset
+    if sqLen(v.vSeq) == 0: return CBold & "@[]" & CReset
     var items: seq[string]
-    for it in v.vSeq.data:
+    sqEach(v.vSeq, it):
       items.add(valToColorStr(it, true, depth + 1))
     let oneLine = "@[" & items.join(", ") & "]"
-    if oneLine.len > 100 and depth < 2 and v.vSeq.data.len > 3:
+    if oneLine.len > 100 and depth < 2 and sqLen(v.vSeq) > 3:
       let pad = "  ".repeat(depth + 1)
       let closePad = "  ".repeat(depth)
       return CBold & "@[\n" & CReset & pad & items.join(",\n" & pad) & "\n" & closePad & CBold & "]" & CReset

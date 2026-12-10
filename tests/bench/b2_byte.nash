@@ -1,0 +1,11 @@
+# bench: sized arithmetic on byte (21.8 round B); run with tools/run_bench.py
+proc benchLoop(): byte =
+  var acc: byte = 0
+  var x: byte = 1
+  for i in 0 ..< 3000000:
+    acc = acc + x
+    acc = acc xor x
+    x += 3
+  acc
+
+echo benchLoop()

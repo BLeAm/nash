@@ -1,0 +1,24 @@
+# 21.8 round B: div, mod and the wrap edges of sized types
+var a: int8 = -128
+var m: int8 = -1
+echo a div m
+echo a mod m
+var b: byte = 200
+var s: byte = 7
+echo b div s
+echo b mod s
+var c: int16 = -7
+echo c div 2
+echo c mod 2
+var u: uint32 = 4294967295
+echo u div 2
+echo u mod 2
+var d: int32 = -2147483648
+var n: int32 = -1
+echo d div n
+var q: int8 = 127
+echo q + 1
+var r: int8 = 100
+echo r * 3
+echo (b + 100) == 44
+echo int(b + b)

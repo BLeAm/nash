@@ -1,0 +1,22 @@
+# n442: 100000 bytes built with add, written, read back with readBytes and changed in place
+var src: seq[byte] = @[]
+for i in 0 ..< 100000:
+  src.add(byte(i mod 256))
+writeBytes("n442.tmp", src)
+var b = readBytes("n442.tmp")
+removeFile("n442.tmp")
+echo b.len
+echo b == src
+var k = 0
+while k < b.len:
+  b[k] = 7
+  k += 1000
+var total = 0
+for x in b:
+  total += int(x)
+echo total
+echo b[1000]
+echo b[1001]
+echo b == src
+let tail = b[99990..99999]
+echo tail

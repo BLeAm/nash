@@ -1,0 +1,43 @@
+# 21.8 round C2: edge cases of a packed seq[byte]
+let p = fromHex("010203")
+var a = p
+let z = zip(a, p)
+echo z.len
+echo a == p
+a.insert(0, 0)
+a.insert(9, 4)
+echo a
+a.delete(4)
+a.delete(0)
+echo a
+a.add(a)
+echo toHex(a)
+var q = p
+var seen = 0
+for x in q:
+  if x == 1:
+    q[2] = 7
+    q.add(8)
+  seen = seen * 10 + int(x)
+echo seen
+echo q
+var e = p
+echo e.pop()
+echo e.pop()
+echo e.pop()
+echo e
+var nothing: seq[byte]
+echo e == nothing
+e.insert(5, 0)
+e.insert(6, 1)
+echo e
+var rows: seq[seq[byte]] = @[]
+rows.add(p)
+var rows2 = rows
+rows2[0][0] = 99
+echo rows[0]
+echo rows2[0]
+var l: seq[byte] = @[]
+l.add(1)
+echo l == p[0 .. 0]
+echo p

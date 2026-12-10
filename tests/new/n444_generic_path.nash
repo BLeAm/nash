@@ -1,0 +1,14 @@
+# n444: a seq[byte] made by map / filter (not packed) behaves like a packed one
+let p: seq[byte] = toBytes("xyz")
+let m: seq[byte] = p.map((x) => x + 1)
+let f: seq[byte] = p.filter((x) => x > 120)
+echo m
+echo f
+echo fromBytes(m)
+echo m == toBytes("yz{")
+echo m & p
+var w: seq[byte] = m
+w.add(65)
+echo w
+echo m
+echo fromBytes(w)

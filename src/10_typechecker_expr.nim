@@ -213,28 +213,17 @@ proc litToSized(tc: TypeChecker, e: Expr, t: NType): bool =
     return true
   false
 
-# The conversion builtin (09, 13) that wraps a value back into the sized type `t`.
-proc sizedConvName(t: NType): string =
-  if t.kind == tkFloat: return "float32"
-  if t.isUnsigned:
-    case t.intBits
-    of 8: return "uint8"
-    of 16: return "uint16"
-    of 32: return "uint32"
-    else: return "uint64"
-  case t.intBits
-  of 8: "int8"
-  of 16: "int16"
-  else: "int32"
-
-# NOTE(design): arithmetic on a sized type is computed with the ordinary fast op on the 64-bit slot and the node is then wrapped in a call of
-# the conversion builtin (`byte(a + b)`), so the result wraps around like Nim's `-d:danger` build and the VM needs no change (R9). The inner
-# node keeps the plain `typ` the caller set (tInt / tFloat); `e` becomes the call, typed `t`.
+# NOTE(design) (21.8 round B): arithmetic on a sized type is computed on the 64-bit slot and the result is wrapped back into the type, like
+# Nim's `-d:danger` build. The node stays ekUnary / ekBinary, typed `t`; `wrapBits` / `wrapUns` tell the VM (`evalWrapped`, 14) how to
+# wrap. checkExpr clears `wrapBits` before it checks such a node again.
 proc wrapSized(e: Expr, t: NType) =
-  let inner = Expr()
-  inner[] = e[]
-  let callee = Expr(line: e.line, kind: ekIdent, identName: sizedConvName(t))
-  e[] = Expr(line: e.line, kind: ekCall, callTarget: callee, callArgs: @[inner], typ: t)[]
+  e.typ = t
+  if t.kind == tkFloat:
+    e.wrapBits = -32'i8
+    e.wrapUns = false
+  else:
+    e.wrapBits = int8(t.intBits)
+    e.wrapUns = t.isUnsigned
 
 # NOTE(design) (rev 96): uint64 lives in a signed 64-bit slot. The operations whose result depends on the sign (`<` `<=` `>` `>=`, `div`,
 # `mod`, `/`) are rewritten here, with existing fast ops or the internal builtins u64div / u64mod / u64float (13; like timeAdd they are not
@@ -1119,6 +1108,7 @@ proc intLitToFloat(e: Expr): bool =
   false
 
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
+  if e.lowered: return e.typ
   case e.kind
   of ekInt: e.typ = tInt
   of ekFloat: e.typ = tFloat
@@ -1159,6 +1149,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       cfail("TypeError", "Inline 'if' branches have mismatched types: " & $tt & " vs " & $et, e.line, tc.curFile)
     e.typ = tt
   of ekUnary:
+    e.wrapBits = 0
     let sub = tc.checkExpr(e.unExpr)
     if tc.tryUserUnary(e): return e.typ
     case e.unOp
@@ -1178,6 +1169,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       if not timeNegT.isNil:
         e[] = Expr(line: e.line, kind: ekCall, callTarget: Expr(line: e.line, kind: ekIdent, identName: "timeNeg"),
                    callArgs: @[e.unExpr], typ: timeNegT)[]
+        e.lowered = true
         return e.typ
       if sub.kind notin {tkInt, tkFloat}: cfail("TypeError", "Unary '-' requires int or float", e.line, tc.curFile)
       if isSizedInt(sub):
@@ -1192,6 +1184,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     else:
       cfail("TypeError", "Unknown unary operator '" & e.unOp & "'", e.line, tc.curFile)
   of ekBinary:
+    e.wrapBits = 0
     if e.binOp == "of":
       let lt0 = tc.checkExpr(e.binLeft)
       if e.binRight.kind == ekDot and e.binRight.dotTarget.kind == ekIdent:
@@ -1223,6 +1216,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         e[] = Expr(line: e.line, kind: ekCall,
                    callTarget: Expr(line: e.line, kind: ekIdent, identName: (if e.binOp == "div": "u64div" else: "u64mod")),
                    callArgs: @[e.binLeft, e.binRight], typ: lt)[]
+        e.lowered = true
         return e.typ
       let isF = lt.kind == tkFloat
       case e.binOp
@@ -1250,6 +1244,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       e.fastOp = (if e.binOp == "shl": fboShlInt elif e.binOp == "shr": fboShrInt else: fboAshrInt)
       e.typ = tInt
       wrapSized(e, lt)
+      e.lowered = true          # the mask literal of a signed `shr` would be out of range on a second check
       return e.typ
     if isU64(lt) and sameType(lt, rt) and e.binOp in ["<", "<=", ">", ">="]:
       # a < b  ==  (a xor low(int)) < (b xor low(int)) on the signed slots; the existing fast compare does the rest
@@ -1261,6 +1256,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         of ">": fboGtInt
         else: fboGeInt
       e.typ = tBool
+      e.lowered = true
       return e.typ
     if lt.kind == rt.kind and lt.kind in {tkInt, tkFloat} and not sameType(lt, rt) and
        (e.binOp in ["+", "-", "*", "div", "mod", "and", "or", "xor", "<", "<=", ">", ">=", "==", "!="] or
@@ -1303,6 +1299,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
                           callArgs: (if tswap: @[e.binRight, e.binLeft] else: @[e.binLeft, e.binRight]), typ: tres)
       if tneg: e[] = Expr(line: e.line, kind: ekUnary, unOp: "not", unExpr: timeCall, typ: tBool)[]
       else: e[] = timeCall[]
+      e.lowered = true
       return e.typ
     case e.binOp
     of "+":
@@ -1327,6 +1324,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         if isU64(lt): e.binLeft = u64ToFloatNode(e.binLeft)
         if isU64(rt): e.binRight = u64ToFloatNode(e.binRight)
         e.fastOp = fboDivFloat; e.typ = tFloat
+        if isU64(lt) or isU64(rt): e.lowered = true
       else:
         cfail("TypeError", "'/' requires (string, string) for path join or matching numbers, got (" & $lt & ", " & $rt & ")", e.line, tc.curFile)
     of "div":

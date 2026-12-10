@@ -1,0 +1,11 @@
+# bench: arithmetic on float32 (21.8 round B); run with tools/run_bench.py
+proc benchLoop(): float32 =
+  var acc: float32 = 0.0
+  var x: float32 = 1.5
+  for i in 0 ..< 3000000:
+    acc = acc + x
+    acc = acc * 0.5
+    x += 0.25
+  acc
+
+echo benchLoop()

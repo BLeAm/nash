@@ -1,0 +1,59 @@
+# seq operations that go through the storage accessors (21.8 round C1): same output as before the refactor
+import json
+var xs: seq[int] = @[]
+echo xs.len
+echo xs
+echo 3 in xs
+echo xs.find(3)
+echo xs[0 ..< 0]
+xs.add(3)
+xs.add(1)
+xs.add(@[4, 1, 5])
+echo xs
+xs.insert(9)
+xs.insert(8, 6)
+echo xs
+echo xs.pop()
+xs.delete(0)
+echo xs
+echo xs.count(1)
+echo xs.find(4)
+echo 5 in xs
+echo 7 notin xs
+echo xs[1 .. 99]
+echo xs[^2 .. ^1]
+echo xs[3 .. 1]
+xs[0] = 7
+xs[1] += 10
+echo xs
+for x in mitems(xs):
+  x *= 2
+echo xs
+echo xs.sorted()
+echo xs.reversed()
+echo xs.deduplicate()
+echo xs.map((x) => x div 2)
+echo xs.filter((x) => x > 8)
+echo concat(xs, @[1])
+echo xs & @[2]
+xs &= @[6]
+echo xs
+for i, x in xs:
+  if i < 2:
+    echo $i & "=" & $x
+var ys = xs
+ys.add(100)
+echo xs.len
+echo ys.len
+var s = @[1, 2]
+s.add(s)
+echo s
+echo s == @[1, 2, 1, 2]
+echo toJson(s)
+echo zip(@[1, 2], @[3, 4, 5]).len
+echo @["a", "b"].join("-")
+var b: seq[byte] = @[72, 105]
+echo b
+echo fromBytes(b)
+echo b.find(105)
+echo toBytes("abc")

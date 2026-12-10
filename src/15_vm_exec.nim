@@ -12,7 +12,7 @@ proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
     else: Val(kind: vkFloat, vFloat: cur.vFloat * rhs.vFloat)
   of "&=":
     if cur.kind == vkStr: Val(kind: vkStr, vStr: cur.vStr & rhs.vStr)
-    else: Val(kind: vkSeq, vSeq: SeqRef(data: cur.vSeq.data & rhs.vSeq.data))
+    else: sqConcatRaw(cur.vSeq, rhs.vSeq)
   else: rhs
 
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
@@ -59,9 +59,9 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
     let k = vm.evalExpr(fp, curClosure, target.idxExpr)
     case t.kind
     of vkSeq:
-      let idx = if target.idxFromBack: t.vSeq.data.len - k.vInt else: k.vInt
-      if idx < 0 or idx >= t.vSeq.data.len: rfail("Seq index out of bounds", line, "IndexDefect")
-      t.vSeq.data[idx] = applyAssignOp(op, t.vSeq.data[idx], rhs)
+      let idx = if target.idxFromBack: sqLen(t.vSeq) - k.vInt else: k.vInt
+      if idx < 0 or idx >= sqLen(t.vSeq): rfail("Seq index out of bounds", line, "IndexDefect")
+      sqSet(t.vSeq, idx, applyAssignOp(op, sqGet(t.vSeq, idx), rhs))
     of vkTable:
       if op == "=":
         t.vTab.data[k] = rhs
@@ -181,16 +181,16 @@ proc execMutFor(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
   var keys: seq[Val]
   var n = 0
   if cont.kind == vkSeq:
-    n = cont.vSeq.data.len
+    n = sqLen(cont.vSeq)
   else:
     for k in cont.vTab.data.keys: keys.add(k)
     n = keys.len
   var idx = 0
   while idx < n:
     if cont.kind == vkSeq:
-      if idx >= cont.vSeq.data.len: break
+      if idx >= sqLen(cont.vSeq): break
       if s.forMut == 2: vm.setSlot(s.forIsGlobal, s.forSlots[0], fp, Val(kind: vkInt, vInt: idx))
-      vm.setSlot(s.forIsGlobal, wbSlot, fp, cont.vSeq.data[idx])
+      vm.setSlot(s.forIsGlobal, wbSlot, fp, sqGet(cont.vSeq, idx))
     else:
       if not cont.vTab.data.hasKey(keys[idx]):
         inc idx
@@ -214,7 +214,7 @@ proc execMutFor(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     finally:
       let nv = vm.getSlotVal(s.forIsGlobal, wbSlot, fp)
       if cont.kind == vkSeq:
-        if idx < cont.vSeq.data.len: cont.vSeq.data[idx] = nv
+        if idx < sqLen(cont.vSeq): sqSet(cont.vSeq, idx, nv)
       elif cont.vTab.data.hasKey(keys[idx]):
         cont.vTab.data[keys[idx]] = nv
     if stop: return outSig
@@ -370,12 +370,12 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     of vkSeq:
       # NOTE(design): walks the live seq by index, length fixed at loop start (no copy of the whole seq).
       let seqRef = it.vSeq
-      let seqLen = seqRef.data.len
+      let seqLen = sqLen(seqRef)
       var idx = -1
       while true:
         inc idx
-        if idx >= seqLen or idx >= seqRef.data.len: break
-        let item = seqRef.data[idx]
+        if idx >= seqLen or idx >= sqLen(seqRef): break
+        let item = sqGet(seqRef, idx)
         if s.forUnpack:
           for vi in 0 ..< s.forVars.len:
             vm.setSlot(s.forIsGlobal, s.forSlots[vi], fp, item.vTup.fields[vi].val)

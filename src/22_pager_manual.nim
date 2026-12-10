@@ -921,15 +921,18 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   objects, no `$("cmd")` shell call (use sh("cmd") or $"cmd").
   Sized numbers: byte and the other sized types wrap around on overflow
   (there is no overflow error; plain int wraps too: the largest int + 1
-  is the smallest), cost one extra call per operation and
+  is the smallest), are a little slower than int, and
   never convert implicitly except literals (write int(b)). uint64 lives in
   a signed 64-bit slot; its results carry an unsigned flag, so printing and
   comparing read values above 2^63-1 as unsigned (int(x) gives the signed
   bit pattern); an unsuffixed literal above high(int) is an error. float32
   is rounded to single precision but stored and printed as a 64-bit float.
   byte(300) wraps to 44, but the literal 300'u8 is a compile error.
-  A seq[byte] costs one value per byte: read big
-  files in chunks with a FileStream. A FileStream that is never closed
+  A seq[byte] from toBytes, readBytes, stream reads, fromHex, base64Decode
+  or pack* takes one byte per element, and so do its slices and copies. One
+  built by map, filter, sorted, reversed, zip, deduplicate or typed JSON
+  takes one value (several bytes) per element. Read very big files in
+  chunks with a FileStream. A FileStream that is never closed
   keeps its file open (use `defer: close(s)`); there is no finalizer.
   Modules: names, procs and variables are per module, but TYPES and
   converters are not: all modules share one type registry, so two modules
