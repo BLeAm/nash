@@ -117,7 +117,8 @@ proc floatToIntSlot(f: float, name: string, toU64: bool, line: int): int =
 
 # ---- binary helpers (section 21, round 2; the engine is 03e_binary.nim) ----
 # A string as a `seq[byte]` value: a packed seq (one byte per element, 21.8 round C2).
-proc bytesToVal(s: string): Val = newBytesVal(s)
+# `sink`: the producers pass a temporary (the bytes just read), which is moved into the seq; a plain `string` parameter would copy it.
+proc bytesToVal(s: sink string): Val = newBytesVal(s)
 
 # The bytes of a string value or of a `seq[byte]` value, as a string.
 proc valToBytes(v: Val): string =

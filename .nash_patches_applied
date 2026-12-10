@@ -137,3 +137,5 @@ bin-7b-packed-bytes
 docs-bin7b-confirm
 docs-bin-branch-status
 manual-packed-bytes
+bin-7c-bytes-sink
+docs-bin7c-confirm
