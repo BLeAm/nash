@@ -1,0 +1,36 @@
+#!/usr/bin/env nash
+
+!mv config.nims config.nims.bak
+defer: !mv config.nims.bak config.nims
+
+let
+  argv = parseArgs()
+  isArm = try: argv.opts['d'] == 'arm64' except: false
+  oName = try: argv.rest[0] except: if isArm: "nash_zig_arm64" else: "nash_zig"
+var
+  params = [
+    "--cc:clang",
+    "-d:danger",
+    "--opt:speed",
+    &"-o:./{oName}"
+  ]
+
+if isArm:
+  echo "Compiling for ARM64"
+  params = params.concat([
+    "--cpu:arm64",
+    "--os:linux",
+    '--clang.exe="zigcc-arm64"',
+    '--clang.linkerexe="zigcc-arm64"',
+    '--passC:"-O3 -flto"',
+    '--passL:"-O3 -flto -s"'
+  ])
+else:
+  params = params.concat([
+    '--clang.exe="zigcc"',
+    '--clang.linkerexe="zigcc"',
+    '--passC:"-O3 -march=native -flto"',
+    '--passL:"-O3 -march=native -flto -s"'
+  ])
+
+!nim c {params.join(' ')} nash

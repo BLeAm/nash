@@ -41,3 +41,21 @@ proc acColor(
 
   # ประกอบร่าง ANSI Escape Code และปิดท้ายด้วย \e[0m เพื่อรีเซ็ตสี
   result = "\e[" & codes.join(";") & "m" & s & "\e[0m"
+
+proc cDefault(s: string): string = acColor(s,acDefault)
+proc cBlack(s: string): string = acColor(s, acBlack)
+proc cRed(s: string): string = acColor(s, acRed)
+proc cGreen(s: string): string = acColor(s, acGreen)
+proc cYellow(s: string): string = acColor(s, acYellow)
+proc cBlue(s: string): string = acColor(s, acBlue)
+proc cMagenta(s: string): string = acColor(s, acMagenta)
+proc cCyan(s: string): string = acColor(s, acCyan)
+proc cWhite(s: string): string = acColor(s, acWhite)
+proc cBBlack(s: string): string = acColor(s, acBrightBlack)
+proc cBRed(s: string): string = acColor(s, acBrightRed)
+proc cBGreen(s: string): string = acColor(s, acBrightGreen)
+proc cBYellow(s: string): string = acColor(s, acBrightYellow)
+proc cBBlue(s: string): string = acColor(s, acBrightBlue)
+proc cBMagenta(s: string): string = acColor(s, acBrightMagenta)
+proc cBCyan(s: string): string = acColor(s, acBrightCyan)
+proc cBWhite(s: string): string = acColor(s, acBrightWhite)
