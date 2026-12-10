@@ -106,7 +106,7 @@ proc defaultVal(t: NType): Val =
   if t.isRef: return Val(kind: vkVoid)
   case t.kind
   of tkAny, tkVoid, tkNil: Val(kind: vkVoid)
-  of tkInt: Val(kind: vkInt, vInt: 0)
+  of tkInt: Val(kind: vkInt, vInt: 0, vUns: t.isUnsigned and t.intBits >= 64)
   of tkFloat: Val(kind: vkFloat, vFloat: 0.0)
   of tkBool: Val(kind: vkBool, vBool: false)
   of tkStr: Val(kind: vkStr, vStr: "")
@@ -582,12 +582,60 @@ proc valToJsonNode(v: Val): JsonNode =
   of vkHtml:
     result = newJString(htmlOuter(v.vHtml))
 
+# Typed JSON integers (section 21.8, round A): a number outside the range of its type is a RangeDefect, worded like the string conversions
+# of 13 ("'300' is out of range for byte"). `neg` / `mag` are the sign and the magnitude of the number; `uint64` reads 0 .. 2^64-1 and sets
+# Val.vUns (the flag stays advisory, D2); plain `int` keeps the full int64 range.
+proc jsonIntVal(neg: bool, mag: uint64, t: NType, what: string, line: int): Val =
+  let bits = (if t.intBits == 0: 64 else: t.intBits)
+  var ok = true
+  if t.isUnsigned:
+    if neg: ok = mag == 0'u64
+    elif bits < 64: ok = mag <= (1'u64 shl bits) - 1'u64
+  elif neg: ok = mag <= (1'u64 shl (bits - 1))
+  else: ok = mag <= (1'u64 shl (bits - 1)) - 1'u64
+  if not ok: rfail("'" & what & "' is out of range for " & $t, line, "RangeDefect")
+  let slot = (if neg: cast[int](0'u64 - mag) else: cast[int](mag))
+  Val(kind: vkInt, vInt: slot, vUns: t.isUnsigned and bits >= 64)
+
+# true when `s` is an optional '-' followed by digits only (an integer token, as opposed to a float token)
+proc jsonIsIntToken(s: string): bool =
+  var i = 0
+  if s.len > 0 and s[0] == '-': i = 1
+  if i >= s.len: return false
+  while i < s.len:
+    if s[i] notin {'0'..'9'}: return false
+    inc i
+  true
+
+# A Table key of an integer type: `parseInt`, then the same range check; a uint64 key above high(int) is read as unsigned.
+proc jsonIntKey(k: string, kt: NType, line: int): Val =
+  var n = 0
+  var parsed = false
+  try:
+    n = parseInt(k)
+    parsed = true
+  except ValueError: discard
+  if parsed:
+    let un = cast[uint64](n)
+    return jsonIntVal(n < 0, (if n < 0: 0'u64 - un else: un), kt, k, line)
+  if kt.isUnsigned and kt.intBits >= 64:
+    var u = 0'u64
+    var uOk = false
+    try:
+      u = parseBiggestUInt(k.strip())
+      uOk = true
+    except ValueError: discard
+    if uOk: return Val(kind: vkInt, vInt: cast[int](u), vUns: true)
+  rfail("Cannot parse JSON key '" & k & "' as int", line)
+
 proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
   case t.kind
   of tkJson: return Val(kind: vkJson, vJson: jn)
   of tkInt:
     if jn.kind != JInt: rfail("JSON expected int, got " & $jn.kind, line)
-    return Val(kind: vkInt, vInt: int(jn.getBiggestInt()))
+    let jb = jn.getBiggestInt()
+    let jub = cast[uint64](jb)
+    return jsonIntVal(jb < 0, (if jb < 0: 0'u64 - jub else: jub), t, $jb, line)
   of tkFloat:
     if jn.kind == JFloat: return Val(kind: vkFloat, vFloat: jn.getFloat())
     if jn.kind == JInt: return Val(kind: vkFloat, vFloat: float(jn.getBiggestInt()))
@@ -619,9 +667,7 @@ proc jsonNodeToTypedVal(jn: JsonNode, t: NType, line: int): Val =
     for k, v in jn.pairs:
       let kv = case t.tabKey.kind
         of tkStr: Val(kind: vkStr, vStr: k)
-        of tkInt:
-          try: Val(kind: vkInt, vInt: parseInt(k))
-          except ValueError: rfail("Cannot parse JSON key '" & k & "' as int", line)
+        of tkInt: jsonIntKey(k, t.tabKey, line)
         of tkBool:
           try: Val(kind: vkBool, vBool: parseBool(k))
           except ValueError: rfail("Cannot parse JSON key '" & k & "' as bool", line)
@@ -1028,7 +1074,20 @@ proc fjpParseTypedVal(p: var FastJsonParser, t: NType, depth = 0): Val =
       let saved = p.pos
       let (isFlt, iv, _) = p.fjpParseNumberToken()
       if not isFlt:
-        return Val(kind: vkInt, vInt: int(iv))
+        let ivUb = cast[uint64](iv)
+        return jsonIntVal(iv < 0, (if iv < 0: 0'u64 - ivUb else: ivUb), t, $iv, p.line)
+      # an integer token outside the int64 range (fjpParseNumberToken reports it as a float): only a uint64 holds it, up to 2^64-1
+      let intTok = p.s[saved ..< p.pos]
+      if jsonIsIntToken(intTok):
+        if t.isUnsigned and t.intBits >= 64 and intTok[0] != '-':
+          var wideOk = false
+          var wideVal = 0'u64
+          try:
+            wideVal = parseBiggestUInt(intTok)
+            wideOk = true
+          except ValueError: discard
+          if wideOk: return Val(kind: vkInt, vInt: cast[int](wideVal), vUns: true)
+        rfail("'" & intTok & "' is out of range for " & $t, p.line, "RangeDefect")
       p.pos = saved
     let kn = p.fjpPeekKindName()
     rfail("JSON expected int, got " & kn, p.line)
@@ -1111,9 +1170,7 @@ proc fjpParseTypedVal(p: var FastJsonParser, t: NType, depth = 0): Val =
       inc p.pos
       let kv = case t.tabKey.kind
         of tkStr: Val(kind: vkStr, vStr: k)
-        of tkInt:
-          try: Val(kind: vkInt, vInt: parseInt(k))
-          except ValueError: rfail("Cannot parse JSON key '" & k & "' as int", p.line)
+        of tkInt: jsonIntKey(k, t.tabKey, p.line)
         of tkBool:
           try: Val(kind: vkBool, vBool: parseBool(k))
           except ValueError: rfail("Cannot parse JSON key '" & k & "' as bool", p.line)

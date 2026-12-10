@@ -107,6 +107,14 @@ proc wrapToBits(n, bits: int, unsigned: bool): int =
   if unsigned or m < (1 shl (bits - 1)): result = m
   else: result = m - (1 shl bits)
 
+# Float -> integer slot for the conversion builtins (21.8, D6): truncate toward zero; NaN, an infinity and a value outside the 64-bit range
+# are a RangeDefect (`uint64` accepts up to 2^64-1 and keeps the value as its two's complement bit pattern); the caller then wraps to the width.
+proc floatToIntSlot(f: float, name: string, toU64: bool, line: int): int =
+  if (f - f) != 0.0 or f < -9223372036854775808.0 or f >= 18446744073709551616.0 or (not toU64 and f >= 9223372036854775808.0):
+    rfail("float " & $f & " is out of range for " & name, line, "RangeDefect")
+  if toU64 and f >= 9223372036854775808.0: return cast[int](uint64(f))
+  int(f)
+
 # ---- binary helpers (section 21, round 2; the engine is 03e_binary.nim) ----
 # A string as a `seq[byte]` value: one vkInt 0..255 per byte.
 proc bytesToVal(s: string): Val =
@@ -819,7 +827,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let unb = (if name[7] == '1': 2 elif name[7] == '3': 4 else: 8)
       let uchunk = binWindow(ubuf, uoff, unb, name, line)
       if name[6] == 'F': return (true, Val(kind: vkFloat, vFloat: binUnpackFloat(uchunk, name[9] == 'L')))
-      return (true, Val(kind: vkInt, vInt: binUnpackInt(uchunk, name[9] == 'L', name[6] == 'I')))
+      return (true, Val(kind: vkInt, vInt: binUnpackInt(uchunk, name[9] == 'L', name[6] == 'I'), vUns: name[6] == 'U' and name[7] == '6'))
     of "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint":
       # section 21: an integer wraps to the width of the type (two's complement); a string is parsed and range-checked
       let v = av(0)
@@ -827,12 +835,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       var n = 0
       case v.kind
       of vkInt: n = v.vInt
-      of vkFloat:
-        if toU64 and v.vFloat >= 9223372036854775808.0:
-          # above high(int) the unsigned value is kept as its two's complement bit pattern (rev 96)
-          if v.vFloat >= 18446744073709551616.0: rfail("float " & $v.vFloat & " is out of range for " & name, line, "RangeDefect")
-          n = cast[int](uint64(v.vFloat))
-        else: n = int(v.vFloat)
+      of vkFloat: n = floatToIntSlot(v.vFloat, name, toU64, line)     # above high(int) a uint64 keeps its two's complement bit pattern (rev 96)
       of vkBool: n = ord(v.vBool)
       of vkEnum: n = v.vEnumType.enumOrdinal(v.vEnumOrd)
       of vkStr:
@@ -881,7 +884,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let v = av(0)
       case v.kind
       of vkInt: return (true, Val(kind: vkInt, vInt: v.vInt))      # a new Val: the result is a plain int, not a uint64 (rev 96)
-      of vkFloat: return (true, Val(kind: vkInt, vInt: int(v.vFloat)))
+      of vkFloat: return (true, Val(kind: vkInt, vInt: floatToIntSlot(v.vFloat, name, false, line)))
       of vkBool: return (true, Val(kind: vkInt, vInt: ord(v.vBool)))
       of vkEnum: return (true, Val(kind: vkInt, vInt: v.vEnumType.enumOrdinal(v.vEnumOrd)))
       of vkStr:

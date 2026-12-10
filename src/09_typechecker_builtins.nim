@@ -602,7 +602,9 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if not (sameType(t0, tStr) or tc.isBytesArg(args[0], t0)):
       cfail("TypeError", "'" & name & "' requires seq[byte] or string, got " & $t0, line, tc.curFile)
     if args.len == 2 and argT(1).kind != tkInt: cfail("TypeError", "'" & name & "' offset must be int", line, tc.curFile)
-    return (true, (if name.startsWith("unpackF"): tFloat else: tInt))
+    if name.startsWith("unpackF"): return (true, tFloat)
+    if name == "unpackU64LE" or name == "unpackU64BE": return (true, tc.types["uint64"])     # D4 (21.8 round A): unsigned, flagged in 13
+    return (true, tInt)
   of "int", "parseInt":
     reqCount(1, 1)
     let t0 = argT(0)

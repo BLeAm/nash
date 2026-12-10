@@ -1,0 +1,14 @@
+# a default uint64 and the results of unpackU64LE / unpackU64BE are unsigned (section 21.8, round A)
+var u: uint64
+echo u
+u -= 1
+echo u
+let a = unpackU64LE(fromHex("ffffffffffffffff"))
+let b = unpackU64BE(fromHex("8000000000000000"))
+echo a
+echo b
+echo a > b
+echo unpackU64LE(packU64LE(0x0102030405060708)) == 0x0102030405060708
+echo unpackU64BE(fromHex("00000000000000ff")) + 1
+let asInt = int(a)
+echo asInt

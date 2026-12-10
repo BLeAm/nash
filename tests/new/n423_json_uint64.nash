@@ -1,0 +1,11 @@
+# uint64 reads and writes the whole range 0 .. 2^64-1 through JSON (section 21.8, round A)
+import json
+let big = "18446744073709551615".fromJson(uint64)
+echo big
+echo "9223372036854775808".fromJson(uint64)
+echo "0".fromJson(uint64)
+let xs = "[1, 18446744073709551615, 9223372036854775808]".fromJson(seq[uint64])
+echo xs
+echo xs[1] > xs[2]
+echo toJson(big)
+echo toJson(xs)

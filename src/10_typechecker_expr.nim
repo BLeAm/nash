@@ -1242,6 +1242,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       wrapSized(e, lt)
       return e.typ
     if isSizedInt(lt) and rt.kind == tkInt and e.binOp in ["shl", "shr", "ashr"]:
+      if e.binOp == "shr" and not lt.isUnsigned and lt.intBits in [8, 16, 32]:
+        # D5 (21.8 round A): the slot holds the sign-extended value, so mask it to the type's width before the logical shift
+        # (`int8(-1) shr 1` is 127 as in Nim); the wrap below cuts the result to the width again
+        e.binLeft = Expr(line: e.line, kind: ekBinary, binOp: "and", fastOp: fboAndInt, binLeft: e.binLeft,
+                         binRight: Expr(line: e.line, kind: ekInt, intVal: (1 shl lt.intBits) - 1, typ: tInt), typ: tInt)
       e.fastOp = (if e.binOp == "shl": fboShlInt elif e.binOp == "shr": fboShrInt else: fboAshrInt)
       e.typ = tInt
       wrapSized(e, lt)
@@ -1859,6 +1864,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
         let (isB, bt) = tc.checkBuiltinCall(mname, ufcsArgs, e.line)
         if isB:
           tc.checkFuncBuiltin(mname, e.line)
+          if mname == "toHex" and e.callArgs.len == 0 and isSizedInt(recvT):
+            # D7 (21.8 round A): `x.toHex()` of a sized int gets its width (bits / 4 digits) from the static type; the VM stays type-erased
+            e.callArgs.add(Expr(line: e.line, kind: ekInt, intVal: recvT.intBits div 4, typ: tInt))
           e.typ = bt; return e.typ
         let (ok, sinfo) = tc.scope.lookupSym(mname)
         if ok and sinfo.typ.kind == tkProc:
@@ -1928,6 +1936,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       let (isB, bt) = tc.checkBuiltinCall(fnName, e.callArgs, e.line, e.callStd)
       if isB:
         tc.checkFuncBuiltin(fnName, e.line)
+        if fnName == "toHex" and e.callArgs.len == 1 and isSizedInt(e.callArgs[0].typ):
+          # D7 (21.8 round A): the width (bits / 4 digits) of a sized int comes from the static type; a plain `int` keeps the shortest even form
+          e.callArgs.add(Expr(line: e.line, kind: ekInt, intVal: e.callArgs[0].typ.intBits div 4, typ: tInt))
         e.typ = bt; return e.typ
       if fnName in tc.genericProcs:
         cfail("TypeError", "No instantiation of generic proc '" & fnName & "' accepts these arguments " &

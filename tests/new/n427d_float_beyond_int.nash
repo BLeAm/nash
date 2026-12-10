@@ -1,0 +1,2 @@
+# expect-error: is out of range for int
+echo int(1000000000000000000000000000000.0)

@@ -1,0 +1,3 @@
+# expect-error: '256' is out of range for byte
+import json
+echo "{\"256\":1}".fromJson(Table[byte, int])

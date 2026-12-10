@@ -1,0 +1,2 @@
+# expect-error: Integer literal '0x1FF'u8' is out of range for uint8
+echo 0x1FF'u8

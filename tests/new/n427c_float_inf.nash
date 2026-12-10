@@ -1,0 +1,5 @@
+# expect-error: float inf is out of range for byte
+var huge = 10.0
+for i in 0 ..< 400:
+  huge = huge * 10.0
+echo byte(huge)

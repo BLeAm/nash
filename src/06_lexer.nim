@@ -120,6 +120,39 @@ proc numSuffixAt(src: string, i: int, allowBareF: bool): (int, string) =
   if name.len == 0: return (0, "")
   (k - i, name)
 
+# Section 21.8 (round A, D3): a suffixed integer literal must fit its type (`300'u8` is a LexerError; the explicit `byte(300)` still wraps).
+# `litMagnitude` is the value of the digits in `radix` (false when it does not fit 64 bits), `suffixedLitFits` the range test:
+# a decimal literal of a signed type may use the positive range (or one more when it follows a unary minus: `-128'i8`; int64 stops at
+# high(int)), a hex / binary / octal literal or an unsigned type may use all the bits of the type (a bit pattern: `0xFF'i8` is -1 as in Nim).
+proc litMagnitude(digits: string, radix: int): (bool, uint64) =
+  var v = 0'u64
+  let r = uint64(radix)
+  for c in digits:
+    var d = 99
+    case c
+    of '0'..'9': d = ord(c) - ord('0')
+    of 'a'..'f': d = ord(c) - ord('a') + 10
+    of 'A'..'F': d = ord(c) - ord('A') + 10
+    else: discard
+    if d >= radix: return (false, 0'u64)
+    if v > (high(uint64) - uint64(d)) div r: return (false, 0'u64)
+    v = v * r + uint64(d)
+  (true, v)
+
+proc suffixedLitFits(mag: uint64, fits64: bool, typeName: string, radix: int, negated: bool): bool =
+  if not fits64: return false
+  var bits = 64
+  case typeName
+  of "uint8", "int8": bits = 8
+  of "uint16", "int16": bits = 16
+  of "uint32", "int32": bits = 32
+  else: discard
+  if radix != 10 or typeName.startsWith("uint"):
+    return bits >= 64 or mag <= (1'u64 shl bits) - 1'u64
+  if bits >= 64: return mag <= 9223372036854775807'u64
+  if negated: return mag <= (1'u64 shl (bits - 1))
+  mag <= (1'u64 shl (bits - 1)) - 1'u64
+
 proc readRawStr(src: string, i: var int, line: int, file = "", q = '"'): string =
   inc i # skip the opening quote
   while i < src.len:
@@ -175,6 +208,11 @@ const
                   tokBangBoth, tokIdent, tokNil, tokRParen, tokRBracket, tokRBrace, tokBreak, tokContinue}
 
 proc isSoftNl(t: Token): bool = t.kind == tokNewline and t.lexeme.len > 0
+
+# the last token is a unary minus (the one before it does not end an expression): `-128'i8` yes, `x - 128'i8` no (21.8, D3)
+proc litNegated(toks: seq[Token]): bool =
+  if toks.len == 0 or toks[^1].kind != tokOp or toks[^1].lexeme != "-": return false
+  toks.len == 1 or toks[^2].kind notin softExprEnds
 
 # Indentation column of the first line at or after src[start] that is neither blank nor a comment.
 proc nextLineIndent(src: string, start: int): int =
@@ -493,6 +531,10 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         if hexSufLen > 0:
           if hexSufName.startsWith("float"):
             cfail("LexerError", "a float suffix cannot follow the integer literal '" & src[start ..< i] & "'", line, file)
+          let radixN = (if radix == 'x': 16 elif radix == 'b': 2 else: 8)
+          let (fitsH, magH) = litMagnitude(digits, radixN)
+          if not suffixedLitFits(magH, fitsH, hexSufName, radixN, false):
+            cfail("LexerError", "Integer literal '" & src[start ..< i + hexSufLen] & "' is out of range for " & hexSufName, line, file)
           i += hexSufLen
           result.add(Token(kind: tokIdent, lexeme: hexSufName, line: line))
           result.add(Token(kind: tokLParen, lexeme: "(", line: line))
@@ -512,6 +554,10 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         if isFloat and not decSufName.startsWith("float"):
           cfail("LexerError", "an integer suffix cannot follow the float literal '" & numStr & "'", line, file)
         i += decSufLen
+        if not isFloat and not decSufName.startsWith("float") and decSufName != "uint64":
+          let (fitsD, magD) = litMagnitude(numStr, 10)
+          if not suffixedLitFits(magD, fitsD, decSufName, 10, litNegated(result)):
+            cfail("LexerError", "Integer literal '" & src[start ..< i] & "' is out of range for " & decSufName, line, file)
         # `18446744073709551615'u64`: above high(int) the token carries the two's complement bit pattern (a negative number), the same
         # as a hex literal such as 0xFFFFFFFFFFFFFFFF'u64; above 2^64-1 it is a LexerError (rev 96).
         var litLex = numStr

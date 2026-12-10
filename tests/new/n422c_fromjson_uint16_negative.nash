@@ -1,0 +1,3 @@
+# expect-error: '-1' is out of range for uint16
+import json
+echo "[1, -1]".fromJson(seq[uint16])

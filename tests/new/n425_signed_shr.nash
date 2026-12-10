@@ -1,0 +1,12 @@
+# shr on a signed sized type is a logical shift of the type's own width, like Nim (section 21.8, round A)
+echo int8(-1) shr 1
+echo int8(-128) shr 7
+echo int8(-1) shr 0
+echo int16(-1) shr 1
+echo int16(-32768) shr 15
+echo int32(-1) shr 1
+echo int32(-2) shr 31
+echo int8(-1) ashr 1
+echo byte(255) shr 1
+let s: int8 = -64
+echo s shr 2

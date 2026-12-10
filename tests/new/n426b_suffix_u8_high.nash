@@ -1,0 +1,2 @@
+# expect-error: Integer literal '300'u8' is out of range for uint8
+echo 300'u8

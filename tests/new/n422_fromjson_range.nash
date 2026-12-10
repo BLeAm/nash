@@ -1,0 +1,11 @@
+# typed JSON decoding of sized integers inside their range (section 21.8, round A)
+import json
+echo "200".fromJson(byte)
+echo "-128".fromJson(int8)
+echo "127".fromJson(int8)
+echo "65535".fromJson(uint16)
+echo "4294967295".fromJson(uint32)
+echo "0".fromJson(uint16)
+echo "[1,255]".fromJson(seq[byte])
+let tb = "{\"7\":1,\"255\":2}".fromJson(Table[byte, int])
+echo tb.len

@@ -354,8 +354,12 @@ let p, q = "hi"           # the value is evaluated once for each name
   (uint = uint64) and float32; int64 is int, float64 is float. An int
   literal fits where a sized type is expected (var b: byte = 255) and out
   of range is a compile error; 0xFF'u8, 7'i16 and 1.5'f32 are typed
-  literals. byte(x), int16(x) ... convert and wrap around (byte(300) is
-  44), and so do + - * and or xor not shl on a sized type. Two different
+  literals; a suffixed literal that does not fit is an error (300'u8,
+  128'i8; -128'i8 is fine). byte(x), int16(x) ... convert and wrap around
+  (byte(300) is 44; a float is cut toward zero first, and NaN, inf or a
+  value beyond 64 bits is a RangeDefect), and so do + - * and or xor not
+  shl on a sized type. shr on a signed sized type shifts the bits of its
+  own width (int8(-1) shr 1 is 127). Two different
   sized types, or int and byte, never mix: write int(b). seq[byte] is the
   type of binary data (see 7).
   Value semantics: `var b = a` copies a seq/Table/tuple/object. For sharing
@@ -561,10 +565,11 @@ echo fromBytes(fromHex("48 69"))          # Hi
   I16 U32 I32 U64 I64 F32 F64, E is LE or BE (little / big endian):
   packU16BE(0x1234) is @[0x12, 0x34]. unpack<T><E>(buf, offset = 0) reads
   one back from a seq[byte] or a string and gives an int (float for F32
-  and F64); a U64 above 2^63-1 comes back negative. pack raises
+  and F64, uint64 for U64). pack raises
   RangeDefect for a value that does not fit (it never truncates), unpack
   raises IndexDefect past the end. toHex(x) (lower case; also toHex(n, len)
-  for an int) and fromHex(s); base64Encode(x), base64Decode(s) (a seq[byte])
+  for an int; a sized int has the width of its type: toHex(int8(-1)) is ff)
+  and fromHex(s); base64Encode(x), base64Decode(s) (a seq[byte])
   and base64DecodeStr(s) (a string): bad input is a ValueError. bitnot
   bswap16 bswap32 bswap64 rotl32 rotr32 work on ints. xs.add(ys) appends
   all of ys when ys is a seq of the same type.
@@ -918,10 +923,12 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   (there is no overflow error; plain int wraps too: the largest int + 1
   is the smallest), cost one extra call per operation and
   never convert implicitly except literals (write int(b)). uint64 lives in
-  a signed 64-bit slot, so < div mod shr treat values above 2^63-1 as
-  negative; a literal above high(int) is an error. float32 is rounded to
-  single precision but stored and printed as a 64-bit float. 300'u8 wraps
-  to 44 (byte(300) too). A seq[byte] costs one value per byte: read big
+  a signed 64-bit slot; its results carry an unsigned flag, so printing and
+  comparing read values above 2^63-1 as unsigned (int(x) gives the signed
+  bit pattern); an unsuffixed literal above high(int) is an error. float32
+  is rounded to single precision but stored and printed as a 64-bit float.
+  byte(300) wraps to 44, but the literal 300'u8 is a compile error.
+  A seq[byte] costs one value per byte: read big
   files in chunks with a FileStream. A FileStream that is never closed
   keeps its file open (use `defer: close(s)`); there is no finalizer.
   Modules: names, procs and variables are per module, but TYPES and
