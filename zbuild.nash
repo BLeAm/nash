@@ -1,4 +1,11 @@
 #!/usr/bin/env nash
+"""
+zbuild
+ึิis a script that help to build Nash Zig c compiler,
+and link with musl libc instead of glibc
+"""
+
+import ncolor
 
 !mv config.nims config.nims.bak
 defer: !mv config.nims.bak config.nims
@@ -16,7 +23,7 @@ var
   ]
 
 if isArm:
-  echo "Compiling for ARM64"
+  echo "Compiling for " & "ARM64".cBCyan
   params = params.concat([
     "--cpu:arm64",
     "--os:linux",
@@ -25,6 +32,13 @@ if isArm:
     '--passC:"-O3 -flto"',
     '--passL:"-O3 -flto -s"'
   ])
+  if 'musl' in argv.flags:
+    echo "Static Link with " & "musl-libc".cBCyan
+    params = params.concat([
+      '--passC:"-target aarch64-linux-musl -mcpu=generic"',
+      '--passL:"-target aarch64-linux-musl -mcpu=generic"',
+      '--clang.options.always="-w -ferror-limit=3"'
+    ])
 else:
   params = params.concat([
     '--clang.exe="zigcc"',
@@ -32,5 +46,12 @@ else:
     '--passC:"-O3 -march=native -flto"',
     '--passL:"-O3 -march=native -flto -s"'
   ])
+  if 'musl' in argv.flags:
+    echo "Static Link with " & 'musl-libc'.cBCyan
+    let ltarget = "-target x86_64-linux-musl"
+    params = params.concat([
+      &'--passC:"{ltarget}"',
+      &'--passL:"{ltarget}"'
+    ])
 
 !nim c {params.join(' ')} nash

@@ -79,7 +79,7 @@ proc main() =
       quit(2)
     let absPath = absolutePath(path)
     nashScriptDir = parentDir(normalizedPath(absPath)); nashScriptDirReal = realDirOf(absPath)
-    let tc = newTypeChecker(parentDir(absPath))
+    let tc = newTypeChecker(parentDir(realFileOf(absPath)))
     tc.loadedModules[absPath] = true
     let vm = newVM(tc, argv[2 .. ^1])
     try:

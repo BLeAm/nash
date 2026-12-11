@@ -658,6 +658,11 @@ export util                     # re-export (also: export util except a)
                  std/ and lib/ next to the nash binary. "./x" and "../x"
                  are relative to the importing file only, an absolute path
                  is used as is. `Module not found` lists the directories.
+  Symlinks       a script or module reached through a symbolic link imports
+                 from the directory of the REAL file: a script linked into
+                 ~/bin finds the lib/ next to its target, not ~/bin/lib.
+                 `include` does the same. Several links to one file are one
+                 module, usable under each name written in an import.
   Rules          import, include and export are top-level only. A module
                  runs once however often it is imported; a circular import
                  or include is an error. `include` shares the private names
@@ -943,8 +948,9 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   forwards all of M. `object of m.Parent` is not parsed. With `import a as
   m` and `import b as m` the last module wins for qualified variables. A
   generic proc of two modules with the same instance signature resolves to
-  the first. `./` and `../` need `/`; symbolic links are not resolved. In
-  the REPL, `from M import <Tab>` knows only loaded modules, and a
+  the first. `./` and `../` need `/`. Symbolic links are not followed on
+  Windows (not tested). In the REPL, `from M import <Tab>` knows only
+  loaded modules, and a
   module that fails at RUN time stays loaded (importing it again is a no-op).
   Sets: `{}` is an empty Table; keys/hasKey/values still typecheck on a set;
   `pop` removes the newest element; `-+-` has no operator form

@@ -46,6 +46,21 @@ proc importSearchDirs(tc: TypeChecker): seq[string] =
     let d = getAppDir() / sub
     if dirExists(d): addSearchDir(result, d)
 
+# The file a path really names (symbolic links followed); the path itself when that cannot be determined.
+proc realFileOf(path: string): string =
+  try: normalizedPath(expandFilename(path))
+  except OSError: path
+
+# INVARIANT: one file has one module path. A file reached again through another (symbolic link) path gets the path it
+# was first loaded by, so tc.modules / loadedModules / loadingStack stay keyed by plain paths.
+proc knownPath(tc: TypeChecker, path: string): string =
+  let real = realFileOf(path)
+  for k in tc.loadingStack:
+    if realFileOf(k) == real: return k
+  for k in tc.loadedModules.keys:
+    if realFileOf(k) == real: return k
+  path
+
 # CONTRACT(11->importers): `import`, `include`, `export` and the `*` pre-scan all resolve through here. The result is
 # normalised (no `..`, no `./`) because the absolute path is the key of tc.modules / tc.loadedModules / tc.loadingStack.
 # `./x` and `../x` are looked up only relative to the importing file; an absolute path is used as is.
@@ -58,7 +73,7 @@ proc resolveImportPath(tc: TypeChecker, raw: string, line: int): string =
   else: dirs = tc.importSearchDirs()
   for d in dirs:
     for c in importCandidatesIn(d, raw):
-      if fileExists(c): return normalizedPath(absolutePath(c))
+      if fileExists(c): return tc.knownPath(normalizedPath(absolutePath(c)))
   var msg = "Module not found: '" & raw & "' (searched: " & (if isAbs: "absolute path" else: dirs.join(", "))
   if not isAbs and not isRel and getEnv("NASH_PATH").len == 0: msg.add("; NASH_PATH is not set")
   msg.add(")")
@@ -226,7 +241,7 @@ proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[str
         if absPath in seen: continue      # a cycle is reported by includeFile when the statement is checked
         seen.add(absPath)
         let sub = parseProgram(readFile(absPath), absPath)
-        tc.dirStack.add(parentDir(absPath))
+        tc.dirStack.add(parentDir(realFileOf(absPath)))
         try:
           if moduleHasStarExports(sub) or tc.includedHasStarExports(sub, seen): return true
         finally:
@@ -245,7 +260,7 @@ proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
     cfail("ImportError", "Circular include detected: " & absPath, line, tc.curFile)
   let subStmts = parseProgram(readFile(absPath), absPath)
   tc.loadingStack.add(absPath)
-  tc.dirStack.add(parentDir(absPath))
+  tc.dirStack.add(parentDir(realFileOf(absPath)))
   try:
     for st in subStmts: tc.checkStmt(st)
   finally:
@@ -297,7 +312,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.impCompiled = @[]
     for idx, raw in s.impRawPaths:
       # CONTRACT(07->11): statements built outside the parser may omit impItems (plain import then).
-      let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
+      var item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
       if item.kind == 4:
         tc.includeFile(s, raw, s.line)
         continue
@@ -310,6 +325,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         tc.bindImportItem(nm, item, s.line)
         continue
       let absPath = tc.resolveImportPath(raw, s.line)
+      # another name of an already loaded file must still bind under the name written here
+      if item.alias.len == 0: item.alias = splitFile(raw).name
       if absPath in tc.loadingStack:
         cfail("ImportError", "Circular import detected: " & absPath, s.line, tc.curFile)
       if absPath in tc.modules:              # already compiled (diamond / repeated import): bind only
@@ -318,7 +335,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       if absPath in tc.loadedModules: continue
       tc.loadedModules[absPath] = true
       tc.loadingStack.add(absPath)
-      tc.dirStack.add(parentDir(absPath))
+      tc.dirStack.add(parentDir(realFileOf(absPath)))
       # INVARIANT: an imported file is checked in its own top-level scope (19.2); it sees only its own
       # declarations, the builtins and its own imports — never the importer's symbols.
       let m = newModuleInfo(absPath)

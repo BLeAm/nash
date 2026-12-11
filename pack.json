@@ -3,6 +3,7 @@
   "prelude":"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending. ",
 "include":[],
 "exclude":[
+  "./**/*.md",
   "./buildNash",
   "./genInterface",
   "./*.nash",

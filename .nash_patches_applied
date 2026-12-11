@@ -139,3 +139,6 @@ docs-bin-branch-status
 manual-packed-bytes
 bin-7c-bytes-sink
 docs-bin7c-confirm
+claude-import-symlink
+claude-docs-import-symlink
+claude-docs-import-symlink-confirm

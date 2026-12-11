@@ -556,7 +556,7 @@ proc runInto(tc: TypeChecker, vm: VM, src, path: string) =
 
 proc runScript(src, path: string, scriptArgs: seq[string]): int =
   let absPath = if path.len > 0: absolutePath(path) else: ""
-  let baseDir = if absPath.len > 0: parentDir(absPath) else: getCurrentDir()
+  let baseDir = if absPath.len > 0: parentDir(realFileOf(absPath)) else: getCurrentDir()
   let tc = newTypeChecker(baseDir)
   if absPath.len > 0:
     tc.loadedModules[absPath] = true
@@ -578,7 +578,7 @@ proc runScript(src, path: string, scriptArgs: seq[string]): int =
 
 proc checkScript(src, path: string): int =
   let absPath = if path.len > 0: absolutePath(path) else: ""
-  let baseDir = if absPath.len > 0: parentDir(absPath) else: getCurrentDir()
+  let baseDir = if absPath.len > 0: parentDir(realFileOf(absPath)) else: getCurrentDir()
   let tc = newTypeChecker(baseDir)
   if absPath.len > 0:
     tc.loadedModules[absPath] = true
