@@ -1,0 +1,9 @@
+
+{
+  "prelude":"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending. ",
+"include":[
+  "src/*.nim"
+],
+"exclude":[],
+"output": "arch.txt"
+}

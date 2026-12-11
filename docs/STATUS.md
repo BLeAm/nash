@@ -1,0 +1,33 @@
+# Nash — Status: verified state, completed features, work board
+
+> Part of the Nash documentation set; the section map is in [../ARCHITECTURE.md](../ARCHITECTURE.md). Until rev 116 everything was one file, and the **section numbers are the original ones**, so a reference such as `14.4`, `section 10` or `22.7` is found by looking the number up in that map.
+
+Last verified state (rev 116, reported by the maintainer; `python3 tools/run_symlink_tests.py` 5 ok at rev 112): `python3 run_tests.py --nash <binary>` reports 389 passed, 0 failed, 0 skipped (it includes `tests/repl/_start.nash` and `mtest.nash`); `python3 tools/check_sync.py` is in sync (48 lexer words, 322 builtins typed, 328 documented rows); `python3 tools/run_repl_tests.py` was last reported at rev 116 (15 tests, 0 failed, n420 and n470 included).
+
+Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
+and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
+`func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),
+untyped lambdas, `mitems`/`mpairs`/`mvalues`, command-call syntax (`foo a, b`), multi-name declarations (`var a, b: int`), unnamed `break` that leaves loops only, `when isMainModule:`.
+
+## Work board
+
+The maintainer edits this table; assistants read it first (it was in 14.9).
+
+| Task | Session / assistant | Branch | Hotspots touched | State |
+|---|---|---|---|---|
+| `claude-export-lists` (nashKeywords/nashBuiltinNames/nashBuiltinParams, 35 missing BuiltinDocs rows, check_sync) | Claude | master | 06, 16 | applied (the exported lists exist in 06/16) |
+| `TcSnapshot` fix (explicit field list + overload tables) + Tab candidate menu | done outside this workflow (Gemini's attempt at `TcSnapshot` failed) | master | 21, 19, 20 | done; `TcSnapshot` rollback checked in the REPL |
+| Use the exported lists in highlight/completion (replace the copies in 17/19) | Claude | master | 17, 19 | open (17/19 still use their own `NashKeywords` / `NashBuiltinFuncs` copies) |
+| Named arguments for procs; `HashSet[T]`/`set[T]`/`OrderedSet[T]` (patches `named-args`, `hashset`, `hashset-seqlike`) | Claude | merged to master | 04–11, 13, 14, 16, 17, 19 | done (71 tests green, rev 9) |
+| Untyped lambdas (patch `claude-untyped-lambda`) | Claude | master | 04, 07–11 | done (rev 12, 97 tests green) |
+| `mitems`/`mpairs`/`mvalues` (patch `claude-mitems`, requires the row above) | Claude | master | 04, 09, 11, 15, 16 | done (rev 13, 97 tests green) |
+| Command-call syntax (patch `claude-command-call`, requires both rows above) | Claude | master | 06, 07 | done (rev 14, 97 tests green) |
+| Regex bytecode VM & pre-filters (patch `regex-bytecode-vm`) | Gemini | master | 02 | done (rev 23, 109 tests green) |
+| Direct single-buffer JSON encoder & single-pass decoder (patch `fast-json`) | Gemini | master | 05, 13, 14 | done (rev 28, 132 tests green) |
+| Native date/time (patch `claude-native-times`) | Claude | master | 04b (new), nash, 05, 08, 09, 10, 13, 16, 22, 24 | done (rev 32, 144 tests green) |
+| HTML parser, `HtmlNode`, CSS selectors (patches `html-1-dom` … `html-5-polish`, plan in section 18) | Claude | master | 04, 05, 08, 09, 13, 16, 17, 19 (+ new 03b, 03c) | done (rev 40, 184 tests green, status: 18.6) |
+| Nim-grade modules, `import`/`from`/`include`/`export` & namespaces (patches `mod-1-isolation` … `mod-10-polish`, plan in section 19) | Claude / Gemini | master | 04, 06, 07, 08, 10, 11, 14, 15, 16, 17, 19, 21, 22, 24 | done (rev 57/59, 231 tests green; status: 19.6) |
+| Native standard-library modules: `import times/json/html`, gated builtins, qualified calls & zero-arg `times.now` (patches `mod-import1` … `mod-import5`, plan in section 20) | Claude / Gemini | dev-native_builtin_mod_namespace | 04, 07, 08, 08b (new), 09, 10, 11, 15, 16, 19, 21, 22 | done: rounds 1-5 and follow-ups confirmed at rev 66 (265 tests, 7 REPL tests); rev 67 `mod-import7-cleanup` confirmed green |
+| `byte`/`uint8`, sized numerics (`int8..uint64`, `float32`), binary packing/encoding & `FileStream` I/O (patches `bin-1-types-literals` … `bin-4-repl-manual`, plan in section 21) | Claude / Gemini / ChatGPT | feat/binary-streams | 03e (new), 04, 06, 08, 09, 10, 13, 16, 17, 19, 22, 24 | round 1 `bin-1-types-literals` done (rev 89, 317 tests green); round 2 `bin-2-bytes-pack` done (rev 91, 327 tests green); round 3 `bin-3-file-streams` done (rev 92, 333 tests green); round 4 `bin-4-repl-manual` done (rev 94, 336 tests green); section 21 finished |
+| Binary follow-up: hardening of sized ints / JSON / uint64 (A `bin-5-hardening`), inline wrap of sized arithmetic (B `bin-6-inline-wrap`), packed `seq[byte]` storage (C `bin-7a-seq-accessors`, `bin-7b-packed-bytes`); plan in 21.8 | Claude (planned; any assistant) | dev-byte_uint8 | A: 04, 05, 06, 09, 10, 13, 16; B: 04, 10, 11, 13, 14, 15; C: every file that touches `vSeq` (04, 05, 13, 14, 15, 17 + others found by grep) | A done (rev 98, confirmed green); B done (rev 100, confirmed green); C1 done (rev 103, confirmed green); C2 done (rev 104, confirmed green); state per round: 21.8.7 |
+| Nimony-style unnamed `break` (loops only) and `when isMainModule:` (patches `break-1-loop-only`, `when-1-main-module`; plan in section 22) | Claude (planned; any assistant) | fixBlockBehave_whenIsMain (base `9c80e06`) | R1: 11, 15 (+ 07, 10, 14 if the verification asks for it), 22 manual; R2: 04 (hotspot: one `Stmt` flag), 07, 08 (`ModuleInfo.isMain`), 11, 22 manual (16, 21, 24, 25 unchanged: every start mode goes through `newTypeChecker`) | done: plan (rev 113); R1 `break-1-loop-only` (rev 114) and R2 `when-1-main-module` (rev 115, built on top of R1) confirmed green in one run (rev 116, 389 tests, 15 REPL tests); section 22 finished; state per round: 22.7 |

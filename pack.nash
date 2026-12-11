@@ -22,7 +22,14 @@ type
 
 let
   argv = parseArgs()
-  config_name = try: argv.opts["config"] except: "pack.json"
+  config_name = block:
+    var res = "pack.json"
+    if "config" in argv.opts or "c" in argv.opts:
+      try:
+        res = argv.opts["config"]
+      except:
+        res = argv.opts["c"]
+    res
 var
   config = try:
     fromJson(readFile(config_name), Config)

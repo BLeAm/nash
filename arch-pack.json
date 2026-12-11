@@ -1,0 +1,10 @@
+
+{
+  "prelude":"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending. ",
+"include":[
+  "ARCHITECTURE.md",
+  "docs/COLLABORATION.md"
+],
+"exclude":[],
+"output": "arch.txt"
+}
