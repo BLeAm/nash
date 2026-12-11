@@ -1,0 +1,5 @@
+for i in 1..3:
+  block:
+    if i == 2: continue
+    echo "i=" & $i
+  echo "after " & $i

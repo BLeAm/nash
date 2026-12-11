@@ -1,0 +1,3 @@
+# a type error and unknown names inside the body of an imported module are never reported
+import m461b_lib
+echo libTwo()

@@ -1,0 +1,4 @@
+echo "lib top level"
+when isMainModule:
+  echo "lib main body (must not run)"
+proc libName(): string = "m461"

@@ -1,0 +1,3 @@
+# expect-error: Expected ':' after 'if' condition
+import m464_lib
+echo "not reached"

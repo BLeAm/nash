@@ -1,0 +1,16 @@
+# any statement position; the body opens no scope
+proc work(n: int): int =
+  var r = n
+  when isMainModule:
+    echo "in proc"
+    r = r * 10
+  return r
+
+echo work(4)
+block:
+  when isMainModule:
+    echo "in block"
+    var inBlock = 3
+  echo inBlock + 1
+if true:
+  when isMainModule: echo "in if"

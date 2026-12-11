@@ -1,0 +1,8 @@
+# the bodies below are parsed but never checked here (22, D8)
+when isMainModule:
+  var bad: int = "not an int"
+  echo undefinedName
+proc libTwo(): int =
+  when isMainModule:
+    echo unknownInProc
+  2

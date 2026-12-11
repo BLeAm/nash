@@ -1,0 +1,8 @@
+proc runner() =
+  for i in 0..3:
+    block flag:
+      echo "in block"
+      break flag
+    echo i
+
+runner()

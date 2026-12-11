@@ -1632,6 +1632,13 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     tc.scope = newScope(savedScope)
     let savedExprBlocks = tc.exprBlockStack
     tc.exprBlockStack = @[]
+    # NOTE(design): a body is a fresh `break` / `continue` context (see skProc in 11, section 22, D11)
+    let savedLoopDepth = tc.loopDepth
+    let savedBlockDepth = tc.blockDepth
+    let savedBlockLabels = tc.blockLabels
+    tc.loopDepth = 0
+    tc.blockDepth = 0
+    tc.blockLabels = @[]
     tc.fnStack.add((newPid, false))
     e.lamProcId = newPid
     e.lamResultSlot = -1
@@ -1663,6 +1670,9 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     e.lamUsesUp = tc.fnStack[^1].usesUp
     discard tc.fnStack.pop()
     tc.exprBlockStack = savedExprBlocks
+    tc.loopDepth = savedLoopDepth
+    tc.blockDepth = savedBlockDepth
+    tc.blockLabels = savedBlockLabels
     tc.scope = savedScope
     tc.curRet = savedRet
     tc.curIsIter = savedIterL

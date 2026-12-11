@@ -31,6 +31,7 @@ type
     reexports: seq[ReExport]             # mod-7: `export M [except ...]` statements of this module
     isNative: bool                       # section 20: true for built-in stdlib modules (times, json, html)
     nativeName: string                   # section 20: canonical native module name ("times", "json", "html")
+    isMain: bool                         # section 22: true only for the root module made by newTypeChecker (the program that was started); an imported module is never main
 
   # mod-7: one `export M [except a, b]`; buildModuleExports (11) merges M's exports into the exports of the exporter.
   ReExport = object
@@ -189,6 +190,7 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     genericProcs: initTable[string, seq[Stmt]]()
   )
   result.curModule = newModuleInfo("", g)   # g is seeded with the date/time enum constants below
+  result.curModule.isMain = true   # CONTRACT(08->11): script, -e, stdin, -i, REPL, :load and :reset all run the main program in this module (22, D7 / D14)
   result.types["int"] = tInt
   result.types["float"] = tFloat
   result.types["bool"] = tBool

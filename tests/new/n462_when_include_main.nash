@@ -1,0 +1,3 @@
+# an included file belongs to the module that includes it: main here, so its body runs
+include m462_inc
+echo incVar

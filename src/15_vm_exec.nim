@@ -576,7 +576,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
   of skBlock:
     for st in s.blockBody:
       let sig = vm.execStmt(fp, curClosure, st)
-      if sig.kind == sigBreak and (sig.label.len == 0 or sig.label == s.blockLabel):
+      if sig.kind == sigBreak and sig.label.len > 0 and sig.label == s.blockLabel:
         return ExecSig(kind: sigNone)
       if sig.kind != sigNone: return sig
 

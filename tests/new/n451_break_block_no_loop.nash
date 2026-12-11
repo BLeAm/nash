@@ -1,0 +1,4 @@
+# expect-error: only leaves a loop
+block:
+  break
+  echo "in block"

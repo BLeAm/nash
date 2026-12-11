@@ -1,0 +1,6 @@
+# expect-error: cannot leave a block expression
+for i in 1..2:
+  let v = block:
+    if i == 1: break
+    5
+  echo v

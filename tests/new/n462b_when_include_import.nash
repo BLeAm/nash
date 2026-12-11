@@ -1,0 +1,3 @@
+# the included file follows its includer, which is an imported module here: no body
+import m462b_outer
+echo outerVal()

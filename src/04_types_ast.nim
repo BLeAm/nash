@@ -241,6 +241,7 @@ type
   Stmt = ref object
     line: int
     isValue: bool        # tail expression whose value feeds a block expression (if/case/try)
+    whenMain: bool       # CONTRACT(07->11): an skGroup made from `when isMainModule:`; 11 empties it unless tc.curModule.isMain (22, D8)
     case kind: StmtKind
     of skVar:
       varIsLet: bool

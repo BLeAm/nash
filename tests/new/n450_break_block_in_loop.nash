@@ -1,0 +1,10 @@
+# an unnamed `break` leaves the loop, not the block (section 22)
+proc runner() =
+  for i in 0..3:
+    block flag:
+      echo "in block"
+      break
+    echo i
+
+runner()
+echo "done"

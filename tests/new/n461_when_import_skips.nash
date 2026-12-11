@@ -1,0 +1,5 @@
+# the body of `when isMainModule:` in an imported module does not run; the importer's own body does
+import m461_lib
+echo "importer: " & libName()
+when isMainModule:
+  echo "importer main body"

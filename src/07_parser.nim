@@ -923,6 +923,13 @@ proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
 proc parseStmt(p: var Parser): Stmt =
   while p.match(tokNewline): discard
   let ln = p.cur.line
+  # RULE(section 22, D6 / D9): `when isMainModule:` is the ONLY use of `when`, recognised by its exact token sequence at the start
+  # of a statement; any other statement that starts with the identifier `when` (`var when = 1`, `when = 2`) is parsed as before.
+  # The body is a plain skGroup (no new scope) flagged for 11, which empties it in a module that is not the main program.
+  if p.cur.kind == tokIdent and p.cur.lexeme == "when" and p.peek(1).kind == tokIdent and
+     p.peek(1).lexeme == "isMainModule" and p.peek(2).kind == tokColon:
+    discard p.advance(); discard p.advance(); discard p.advance()
+    return Stmt(line: ln, kind: skGroup, grpStmts: p.parseBlock(), whenMain: true)
   case p.cur.kind
   of tokBangOut:
     let raw = p.advance().lexeme

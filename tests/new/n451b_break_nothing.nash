@@ -1,0 +1,3 @@
+# expect-error: only allowed inside a loop
+echo "start"
+break

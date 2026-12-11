@@ -385,14 +385,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       if bi == blkLen - 1 and bst.kind in {skIf, skCase, skTry}:
         vm.lastTail = defaultVal(e.typ)                 # value when no branch yields one
         let tsig = vm.execStmt(fp, curClosure, bst)     # flagged tail exprs fill vm.lastTail
-        if tsig.kind == sigBreak and (tsig.label.len == 0 or tsig.label == e.blkLabel):
+        if tsig.kind == sigBreak and tsig.label.len > 0 and tsig.label == e.blkLabel:
           return defaultVal(e.typ)
         if tsig.kind != sigNone:
           rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
         return vm.lastTail
       let bsig = vm.execStmt(fp, curClosure, bst)
-      if bsig.kind == sigBreak and (bsig.label.len == 0 or bsig.label == e.blkLabel):
-        return defaultVal(e.typ)      # `break` inside a block expression yields the type's default value
+      if bsig.kind == sigBreak and bsig.label.len > 0 and bsig.label == e.blkLabel:
+        return defaultVal(e.typ)      # `break <name>` inside a block expression yields the type's default value
       if bsig.kind != sigNone:
         rfail("'return', 'break' and 'continue' cannot leave a block expression", e.line)
     Val(kind: vkVoid)

@@ -1,0 +1,7 @@
+repl main
+42
+m470_lib top
+after import
+load main
+1
+NOT: m470_lib body

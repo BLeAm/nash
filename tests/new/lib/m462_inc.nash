@@ -1,0 +1,4 @@
+echo "inc top"
+when isMainModule:
+  echo "inc main body"
+  var incVar = 5

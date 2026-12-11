@@ -136,7 +136,8 @@ proc moduleHasStarExports(stmts: seq[Stmt]): bool =
   for st in stmts:
     case st.kind
     of skGroup:
-      if moduleHasStarExports(st.grpStmts): return true
+      # CONTRACT(11): only imported modules are scanned, where a `when isMainModule:` body is dropped (22, D16)
+      if not st.whenMain and moduleHasStarExports(st.grpStmts): return true
     of skVar:
       for flag in st.varExported:
         if flag: return true
@@ -233,7 +234,7 @@ proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[str
   for st in stmts:
     case st.kind
     of skGroup:
-      if tc.includedHasStarExports(st.grpStmts, seen): return true
+      if not st.whenMain and tc.includedHasStarExports(st.grpStmts, seen): return true
     of skImport:
       for imp in st.impItems:
         if imp.kind != 4: continue
@@ -304,7 +305,12 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
   ensureExcTypes(tc)
   case s.kind
   of skGroup:
-    for sub in s.grpStmts: tc.checkStmt(sub)
+    if s.whenMain and not tc.curModule.isMain:
+      # CONTRACT(07->11): the body of `when isMainModule:` is parsed but neither checked nor run in a module that is not the
+      # main program (22, D8); the statement stays as an empty group. `include` keeps tc.curModule, so it follows the includer.
+      s.grpStmts = @[]
+    else:
+      for sub in s.grpStmts: tc.checkStmt(sub)
 
   of skImport:
     if tc.curProcId != 0:
@@ -843,6 +849,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     tc.scope = newScope(savedScope)
     let savedExprBlocks = tc.exprBlockStack
     tc.exprBlockStack = @[]
+    # NOTE(design): a body is a fresh `break` / `continue` context; loops and blocks around the declaration do not count (section 22, D11)
+    let savedLoopDepth = tc.loopDepth
+    let savedBlockDepth = tc.blockDepth
+    let savedBlockLabels = tc.blockLabels
+    tc.loopDepth = 0
+    tc.blockDepth = 0
+    tc.blockLabels = @[]
     tc.fnStack.add((newPid, false))
     s.procResultSlot = -1
     if retT.kind != tkVoid and not s.procIsIter:
@@ -877,6 +890,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.procUsesUp = tc.fnStack[^1].usesUp
     discard tc.fnStack.pop()
     tc.exprBlockStack = savedExprBlocks
+    tc.loopDepth = savedLoopDepth
+    tc.blockDepth = savedBlockDepth
+    tc.blockLabels = savedBlockLabels
     tc.scope = savedScope
     tc.curRet = savedRet
     tc.curIsIter = savedIter
@@ -916,8 +932,13 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         while li >= 0 and tc.blockLabels[li] != s.breakLabel: dec li
         if li < tc.exprBlockStack[^1].labelBase:
           cfail("TypeError", "'break " & s.breakLabel & "' cannot leave a block expression", s.line, tc.curFile)
-    elif tc.loopDepth == 0 and tc.blockDepth == 0:
-      cfail("TypeError", "'break' only allowed inside a loop or a block", s.line, tc.curFile)
+    elif tc.loopDepth == 0:
+      # NOTE(design): an unlabelled `break` leaves the innermost LOOP only, never a block (section 22, D2)
+      if tc.blockDepth > 0:
+        cfail("TypeError", "`break` without a label only leaves a loop; to leave a `block`, name it and use `break <name>`", s.line, tc.curFile)
+      cfail("TypeError", "'break' only allowed inside a loop", s.line, tc.curFile)
+    elif tc.exprBlockStack.len > 0 and tc.loopDepth <= tc.exprBlockStack[^1].loopBase:
+      cfail("TypeError", "'break' without a label cannot leave a block expression; it only leaves a loop (name the block and use `break <name>`)", s.line, tc.curFile)
   of skContinue:
     if tc.loopDepth == 0:
       cfail("TypeError", "'continue' only allowed inside a loop", s.line, tc.curFile)

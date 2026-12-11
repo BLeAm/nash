@@ -1,0 +1,5 @@
+# expect-error: no enclosing block with that label
+block b:
+  proc f() =
+    break b
+  f()

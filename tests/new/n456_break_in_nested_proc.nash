@@ -1,0 +1,5 @@
+# expect-error: only allowed inside a loop
+for i in 1..2:
+  proc f() =
+    break
+  f()

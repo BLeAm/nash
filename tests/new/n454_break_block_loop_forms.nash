@@ -1,0 +1,27 @@
+iterator count(n: int): int =
+  var k = 0
+  while k < n:
+    yield k
+    k += 1
+
+var w = 0
+while true:
+  block:
+    w += 1
+    if w == 3: break
+  echo "w=" & $w
+echo "while done " & $w
+
+for v in count(5):
+  block:
+    if v == 2: break
+  echo "v=" & $v
+echo "iter done"
+
+var xs = @[1, 2, 3, 4]
+for x in xs.mitems:
+  block:
+    if x == 3: break
+  x = x * 10
+for y in xs:
+  echo y

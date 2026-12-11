@@ -1,0 +1,7 @@
+# only the exact sequence `when isMainModule:` is special; `when` is still usable as a name
+var when = 1
+echo when
+when = 2
+echo when
+var isMainModule = 5
+echo isMainModule

@@ -1,0 +1,9 @@
+# when isMainModule runs in the program that was started; its declarations stay visible after it
+when isMainModule:
+  echo "main body"
+  var fromBody = 40
+  proc addTwo(x: int): int = x + 2
+
+echo fromBody + 2
+echo addTwo(fromBody)
+when isMainModule: echo "one line form"

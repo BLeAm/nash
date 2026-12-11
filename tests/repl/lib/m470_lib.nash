@@ -1,0 +1,3 @@
+echo "m470_lib top"
+when isMainModule:
+  echo "m470_lib body (must not run)"

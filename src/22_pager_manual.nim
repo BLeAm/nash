@@ -678,6 +678,13 @@ export util                     # re-export (also: export util except a)
                  Without the import: `Unknown proc 'parseHtml' (builtin of
                  module 'html': add 'import html')`. Each file needs its
                  own import, or imports a module that does `export html`.
+  Main program   `when isMainModule:` is the one use of `when` (a special
+                 form: no other condition, no else, not a value). Its body
+                 runs only in the program you started: the script, `-e`
+                 code, stdin, every REPL line and what `:load` runs. In an
+                 imported module it is parsed but not checked and not run;
+                 an `include`d file follows the file that includes it. The
+                 body opens no scope: its names stay visible after it.
   REPL           alias.<Tab>, import <Tab>, ?alias, ?alias.name, :modules
                  and :complete: see section 12.
 
@@ -952,6 +959,9 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   Windows (not tested). In the REPL, `from M import <Tab>` knows only
   loaded modules, and a
   module that fails at RUN time stays loaded (importing it again is a no-op).
+  `when` exists only as `when isMainModule:`. `isMainModule` is not a value
+  (`if isMainModule:` is an error), there is no elif or else, and a `defer:`
+  inside the body ends with the body.
   Sets: `{}` is an empty Table; keys/hasKey/values still typecheck on a set;
   `pop` removes the newest element; `-+-` has no operator form
   (use symmetricDifference). Default values of skipped named arguments are

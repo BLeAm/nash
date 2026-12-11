@@ -1,0 +1,10 @@
+var n = 1
+let a = block b:
+  if n == 1: break b
+  7
+n = 2
+let c = block b:
+  if n == 1: break b
+  7
+echo a
+echo c

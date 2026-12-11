@@ -1,0 +1,3 @@
+when isMainModule:
+  echo "load main"
+  var loadedOk = 1

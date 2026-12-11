@@ -1,0 +1,7 @@
+when isMainModule: echo "repl main"
+when isMainModule: var fromWhen = 41
+echo fromWhen + 1
+import m470_lib
+echo "after import"
+:load lib/m470_load.nash
+echo loadedOk
