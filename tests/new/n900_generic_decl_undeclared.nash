@@ -1,0 +1,5 @@
+# expect-error: Undeclared identifier 'oops'
+proc show[T](x: T) =
+  echo oops
+
+echo "never reached"

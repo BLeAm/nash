@@ -1,0 +1,6 @@
+# expect-error: Undeclared identifier 'missing'
+proc each3[T](x: T) =
+  for i in 0..<3:
+    echo missing
+
+echo "never reached"

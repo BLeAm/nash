@@ -1,0 +1,7 @@
+proc nn[T]() = echo "old-body"
+nn[int]()
+proc nn[T]() = echo "new-body"
+nn[int]()
+?nn
+proc bad[T]() = echo nope_undeclared
+echo "after-bad"

@@ -1,0 +1,15 @@
+proc pick[T](a: T, b: T, first: bool): T =
+  var r = b
+  if first:
+    r = a
+  result = r
+
+proc count[T](x: T, n: int): int =
+  var c = 0
+  for i in 0..<n:
+    c += 1
+  result = c
+
+echo pick(1, 2, true)
+echo pick("x", "y", false)
+echo count(1.5, 3)
