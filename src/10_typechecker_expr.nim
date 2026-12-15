@@ -630,6 +630,7 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
       tc.unbindTypeParams(gc.names, saved)
       tc.restoreChecker(snap)
     info = tc.globalScope.syms[fresh.procName]
+    gc.tmpl.procInst.add((slot: info.slot, key: sigKey(info.typ)))
   finally:
     tc.leaveHome(ctx)
   tc.pendingInst.add(fresh)

@@ -307,6 +307,7 @@ type
       procGenericConstraints: seq[seq[string]]
       procGenericId: int          # index into the parser's table of generic declaration tokens
       procDoc: string             # doc string (cleaned), empty when the proc has none; see the rule at the `tokProc` branch of parseStmt (07)
+      procInst: seq[tuple[slot: int, key: string]]   # generic template: its instances (global slot, sigKey); see dropGenericInstances (11)
     of skTry:
       tryBody: seq[Stmt]
       excVar: string

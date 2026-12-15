@@ -145,3 +145,4 @@ claude-docs-import-symlink-confirm
 docs-break-when-plan
 break-1-loop-only
 when-1-main-module
+claude-generic-decl-check

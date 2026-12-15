@@ -130,6 +130,247 @@ proc mutIterParts(e: Expr): (string, Expr) =
     return (e.dotField, e.dotTarget)
   ("", nil)
 
+# ---- generic procs: definition-time check of names (rev: generic-decl-check) ----
+# RULE(generic declaration check): the body of a generic proc is only type-checked when the proc is instantiated (10), so a plain
+# mistake such as an undeclared variable used to surface at the first call (or never). `checkGenericBodyNames` walks the body when
+# the proc is DECLARED and reports `Undeclared identifier` for an identifier used as a value, like an ordinary proc does.
+# It is deliberately conservative (no false positives are acceptable, type errors stay with the instantiation):
+#   * only identifiers in value position are looked at: callees (`f(x)`, `f[int](x)`), the target of `x.f` and the target of `x[i]`
+#     when it is not a known value (a type application such as `Box[int]`) are skipped; shell parts and `case` patterns are skipped;
+#   * a name is known when it is a local of the walk (parameter, `result`, the proc itself, `var`/`let`, loop variable, lambda
+#     parameter, `except` variable, nested proc), a type parameter, or anything the checker itself would resolve at this point
+#     (`lookupSym`, a type, a generic type / proc, a module alias);
+#   * a statement the walk cannot model (`type`, `import` / `include` / `from`, a nested generic proc) stops it silently.
+type
+  GenWalk = object
+    scopes: seq[seq[string]]
+    gnames: seq[string]
+    stop: bool
+    found: bool
+    badName: string
+    badLine: int
+
+proc gwDeclare(w: var GenWalk, name: string) =
+  if w.scopes.len == 0: w.scopes.add(newSeq[string]())
+  w.scopes[^1].add(name)
+
+proc gwKnownValue(tc: TypeChecker, w: GenWalk, name: string): bool =
+  for sc in w.scopes:
+    if name in sc: return true
+  if name in w.gnames: return true
+  tc.scope.lookupSym(name)[0]
+
+proc gwKnown(tc: TypeChecker, w: GenWalk, name: string): bool =
+  if tc.gwKnownValue(w, name): return true
+  if name in tc.types or name in tc.genericTypes or name in tc.genericProcs: return true
+  tc.lookupModuleAlias(name).len > 0
+
+proc gwExpr(tc: TypeChecker, w: var GenWalk, e: Expr)
+proc gwStmt(tc: TypeChecker, w: var GenWalk, s: Stmt)
+
+proc gwStmts(tc: TypeChecker, w: var GenWalk, stmts: seq[Stmt]) =
+  for st in stmts:
+    if w.stop: return
+    tc.gwStmt(w, st)
+
+proc gwScoped(tc: TypeChecker, w: var GenWalk, stmts: seq[Stmt]) =
+  w.scopes.add(newSeq[string]())
+  tc.gwStmts(w, stmts)
+  discard w.scopes.pop()
+
+proc gwExpr(tc: TypeChecker, w: var GenWalk, e: Expr) =
+  if e.isNil or w.stop: return
+  case e.kind
+  of ekInt, ekFloat, ekBool, ekStr, ekNil, ekShell: discard
+  of ekIdent:
+    if not tc.gwKnown(w, e.identName):
+      w.stop = true
+      w.found = true
+      w.badName = e.identName
+      w.badLine = e.line
+  of ekUnary: tc.gwExpr(w, e.unExpr)
+  of ekBinary:
+    tc.gwExpr(w, e.binLeft)
+    if e.binOp != "of": tc.gwExpr(w, e.binRight)     # `x of T`: the right side is a type
+  of ekIfExpr:
+    tc.gwExpr(w, e.ifeCond)
+    tc.gwExpr(w, e.ifeThen)
+    tc.gwExpr(w, e.ifeElse)
+  of ekSeqLit:
+    for it in e.seqItems: tc.gwExpr(w, it)
+  of ekTableLit:
+    for kv in e.tabPairs:
+      tc.gwExpr(w, kv.k)
+      tc.gwExpr(w, kv.v)
+  of ekTupleLit:
+    for f in e.tupItems: tc.gwExpr(w, f.val)
+  of ekIndex:
+    if e.idxTarget.kind == ekIdent:
+      # `xs[i]` with a known value: check the index; anything else (`Box[int]`, `seq[T]`) is a type application
+      if tc.gwKnownValue(w, e.idxTarget.identName): tc.gwExpr(w, e.idxExpr)
+    else:
+      tc.gwExpr(w, e.idxTarget)
+      tc.gwExpr(w, e.idxExpr)
+  of ekSlice:
+    tc.gwExpr(w, e.slTarget)
+    tc.gwExpr(w, e.slStart)
+    tc.gwExpr(w, e.slEnd)
+  of ekDot:
+    # `m.f`, `Color.red`, `x.field`: a bare identifier may be a module alias or a type, so only a compound target is walked
+    if e.dotTarget.kind != ekIdent: tc.gwExpr(w, e.dotTarget)
+  of ekCall:
+    if e.callTarget.kind notin {ekIdent, ekIndex}: tc.gwExpr(w, e.callTarget)
+    for a in e.callArgs: tc.gwExpr(w, a)
+    for n in e.callNamed: tc.gwExpr(w, n.val)
+  of ekLambda:
+    w.scopes.add(newSeq[string]())
+    for p in e.lamParams: w.gwDeclare(p.name)
+    w.gwDeclare("result")
+    tc.gwStmts(w, e.lamBody)
+    discard w.scopes.pop()
+  of ekFromJson: tc.gwExpr(w, e.fjExpr)
+  of ekBlock:
+    if e.blkNoScope: tc.gwStmts(w, e.blkBody) else: tc.gwScoped(w, e.blkBody)
+
+proc gwStmt(tc: TypeChecker, w: var GenWalk, s: Stmt) =
+  if s.isNil or w.stop: return
+  case s.kind
+  of skVar:
+    tc.gwExpr(w, s.varInit)
+    for n in s.varNames: w.gwDeclare(n)
+  of skAssign:
+    tc.gwExpr(w, s.asgnTarget)
+    tc.gwExpr(w, s.asgnVal)
+  of skExpr: tc.gwExpr(w, s.exprStmt)
+  of skEcho:
+    for a in s.echoArgs: tc.gwExpr(w, a)
+  of skIf:
+    for br in s.ifBranches:
+      tc.gwExpr(w, br.cond)
+      tc.gwScoped(w, br.body)
+    tc.gwScoped(w, s.ifElse)
+  of skWhile:
+    tc.gwExpr(w, s.whileCond)
+    tc.gwScoped(w, s.whileBody)
+  of skFor:
+    tc.gwExpr(w, s.forIter)
+    w.scopes.add(newSeq[string]())
+    for v in s.forVars: w.gwDeclare(v)
+    tc.gwStmts(w, s.forBody)
+    discard w.scopes.pop()
+  of skCase:
+    tc.gwExpr(w, s.caseExpr)
+    for br in s.caseBranches: tc.gwScoped(w, br.body)    # the patterns (enum members, ranges) are not looked at
+    tc.gwScoped(w, s.caseElse)
+  of skProc:
+    if s.procGenericNames.len > 0:
+      w.stop = true
+      return
+    w.gwDeclare(s.procName)
+    w.scopes.add(newSeq[string]())
+    for p in s.procParams: w.gwDeclare(p.name)
+    w.gwDeclare("result")
+    tc.gwStmts(w, s.procBody)
+    discard w.scopes.pop()
+  of skTry:
+    tc.gwScoped(w, s.tryBody)
+    w.scopes.add(newSeq[string]())
+    if s.excVar.len > 0: w.gwDeclare(s.excVar)
+    tc.gwStmts(w, s.exceptBody)
+    discard w.scopes.pop()
+    for br in s.excMore:
+      w.scopes.add(newSeq[string]())
+      if br.varName.len > 0: w.gwDeclare(br.varName)
+      tc.gwStmts(w, br.body)
+      discard w.scopes.pop()
+    tc.gwScoped(w, s.finallyBody)
+  of skRaise: tc.gwExpr(w, s.raiseExpr)
+  of skReturn: tc.gwExpr(w, s.retExpr)
+  of skDiscard: tc.gwExpr(w, s.discardExpr)
+  of skBreak, skContinue: discard
+  of skGroup: tc.gwStmts(w, s.grpStmts)                  # declares into the enclosing scope (`var a, b = 0`)
+  of skBlock: tc.gwScoped(w, s.blockBody)
+  of skDefer: tc.gwScoped(w, s.deferBody)
+  of skTypeDecl, skImport: w.stop = true                 # declares names the walk does not model
+
+proc checkGenericBodyNames(tc: TypeChecker, s: Stmt) =
+  var w = GenWalk(gnames: s.procGenericNames)
+  w.scopes.add(newSeq[string]())
+  w.gwDeclare(s.procName)
+  for p in s.procParams: w.gwDeclare(p.name)
+  w.gwDeclare("result")
+  tc.gwStmts(w, s.procBody)
+  if w.found:
+    cfail("TypeError", "Undeclared identifier '" & w.badName & "'" & tc.nativeHint(w.badName), w.badLine, tc.curFile)
+
+# ---- generic procs: redefinition (rev: generic-decl-check) ----
+# RULE(generic redefinition): like an ordinary proc (`declareProcSym`), a generic proc whose signature equals that of a template
+# already stored REPLACES it, and the instances made from the replaced template are removed from the scope (they would win the
+# overload tie against the new template and keep running the old body). The signature is compared with the type parameters
+# renamed by position, the return type is not part of it. An instance is remembered as (global slot, sigKey) in `procInst` of its
+# template; the key guards against a slot that is reused after a REPL rollback.
+proc tnKey(tn: TypeNode, gnames: seq[string]): string =
+  if tn.isNil: return "_"
+  result = (if tn.isRef: "ref " else: "")
+  case tn.kind
+  of tnNamed:
+    let gi = gnames.find(tn.tnName)
+    result.add(tn.tnModule & "." & (if tn.tnModule.len == 0 and gi >= 0: "#" & $gi else: tn.tnName))
+    if tn.tnArgs.len > 0:
+      result.add("[")
+      for a in tn.tnArgs: result.add(tnKey(a, gnames) & ",")
+      result.add("]")
+  of tnSeq: result.add("seq[" & tnKey(tn.tnSeqElem, gnames) & "]")
+  of tnTable: result.add("table[" & tnKey(tn.tnTabKey, gnames) & "," & tnKey(tn.tnTabVal, gnames) & "]")
+  of tnTuple:
+    result.add("(")
+    for f in tn.tnTupFields: result.add(f.name & ":" & tnKey(f.typ, gnames) & ";")
+    result.add(")")
+  of tnProc:
+    result.add("proc(")
+    for p in tn.tnProcParams: result.add((if p.isVar: "var " else: "") & tnKey(p.typ, gnames) & ";")
+    result.add("):" & tnKey(tn.tnProcRet, gnames))
+  of tnEnum, tnObject: result.add("<decl>")
+
+proc genericSigKey(s: Stmt): string =
+  result = $s.procGenericNames.len & "|"
+  for p in s.procParams:
+    result.add((if p.isVar: "var " else: "") & tnKey(p.typ, s.procGenericNames) & ";")
+
+# Removes from `list` the templates with the signature of `s` and returns them. A template of another module is never replaced
+# (`tc.genericProcs` is still global, see 6 / known gap 15); one without a recorded home (not exported) belongs to the current module.
+proc takeSameSigTemplates(tc: TypeChecker, list: var seq[Stmt], s: Stmt): seq[Stmt] =
+  let key = genericSigKey(s)
+  var keep: seq[Stmt]
+  for old in list:
+    if genericSigKey(old) == key:
+      let home = tc.homeOfGenericProc(old)
+      if home.isNil or home == tc.curModule:
+        result.add(old)
+        continue
+    keep.add(old)
+  list = keep
+
+# Removes the instances of the template `old` from the current global scope.
+proc dropGenericInstances(tc: TypeChecker, old: Stmt) =
+  if old.procInst.len == 0: return
+  let name = old.procName
+  let gs = tc.globalScope
+  proc isInst(c: SymInfo): bool =
+    if not c.isGlobal or c.typ.isNil or c.typ.kind != tkProc: return false
+    for it in old.procInst:
+      if it.slot == c.slot and it.key == sigKey(c.typ): return true
+    false
+  var keep: seq[SymInfo]
+  if name in gs.overloads:
+    for c in gs.overloads[name]:
+      if not isInst(c): keep.add(c)
+    if keep.len > 0: gs.overloads[name] = keep
+    else: gs.overloads.del(name)
+  if name in gs.syms and isInst(gs.syms[name]):
+    if keep.len > 0: gs.syms[name] = keep[^1]
+    else: gs.syms.del(name)
+
 proc checkStmtInner(tc: TypeChecker, s: Stmt)
 
 proc moduleHasStarExports(stmts: seq[Stmt]): bool =
@@ -793,11 +1034,14 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     if s.procGenericNames.len > 0:
       if tc.curProcId != 0 or tc.scope != tc.globalScope:
         cfail("TypeError", "generic procs must be declared at the top level", s.line, tc.curFile)
+      tc.checkGenericBodyNames(s)              # undeclared names are reported here; the types are checked when instantiated
       var tmplList = tc.genericProcs.getOrDefault(s.procName)
+      for old in tc.takeSameSigTemplates(tmplList, s): tc.dropGenericInstances(old)
       tmplList.add(s)
-      tc.genericProcs[s.procName] = tmplList   # type-checked when instantiated
+      tc.genericProcs[s.procName] = tmplList
       if not tc.curModule.isNil and tc.shouldExport(s.procExported):
         var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
+        discard tc.takeSameSigTemplates(mList, s)
         mList.add(s)
         tc.curModule.genericProcs[s.procName] = mList
       return

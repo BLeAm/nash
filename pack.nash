@@ -52,11 +52,12 @@ var
       var pat = argv.rest.map (p) => if p.startsWith("./"): p else: fmt"./{p}"
       var all = walkDirRec('.')
       masterResult = all.globFilter(pat).toHashSet
+      config = Config()
     else:
       if config.`include`.len > 0:
         var
           all = walkDirRec('.')
-          pat = config.`include`.map (f) => if f.startsWith "./": f else: &"./{f}"
+          pat =  config.`include`.map (f) => if f.startsWith "./": f else: &"./{f}"
         masterResult = all.globFilter(pat).toHashSet
       else:
         masterResult = walkDirRec(".").filter((f) => not(
