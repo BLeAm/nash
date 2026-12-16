@@ -3,6 +3,74 @@ proc readPasswordCompat(prompt: string): string =
   discard readPasswordFromStdin(prompt, pw)
   pw
 
+# Numeric core builtins and the `math` module (section 23, round M1): bindings of the C99 libm functions, as std/math itself
+# does. NOTE(design): `std/math` is NOT imported (its many exported names would join the one compilation unit); `round` is the
+# C function (half away from zero) and nothing here raises: the results follow IEEE 754 (D4). `-lm` is requested here so that the
+# link does not depend on another module having imported std/math.
+when not defined(windows): {.passL: "-lm".}
+proc nmcSin(x: cdouble): cdouble {.importc: "sin", header: "<math.h>".}
+proc nmcCos(x: cdouble): cdouble {.importc: "cos", header: "<math.h>".}
+proc nmcTan(x: cdouble): cdouble {.importc: "tan", header: "<math.h>".}
+proc nmcAsin(x: cdouble): cdouble {.importc: "asin", header: "<math.h>".}
+proc nmcAcos(x: cdouble): cdouble {.importc: "acos", header: "<math.h>".}
+proc nmcAtan(x: cdouble): cdouble {.importc: "atan", header: "<math.h>".}
+proc nmcSinh(x: cdouble): cdouble {.importc: "sinh", header: "<math.h>".}
+proc nmcCosh(x: cdouble): cdouble {.importc: "cosh", header: "<math.h>".}
+proc nmcTanh(x: cdouble): cdouble {.importc: "tanh", header: "<math.h>".}
+proc nmcAsinh(x: cdouble): cdouble {.importc: "asinh", header: "<math.h>".}
+proc nmcAcosh(x: cdouble): cdouble {.importc: "acosh", header: "<math.h>".}
+proc nmcAtanh(x: cdouble): cdouble {.importc: "atanh", header: "<math.h>".}
+proc nmcExp(x: cdouble): cdouble {.importc: "exp", header: "<math.h>".}
+proc nmcLog(x: cdouble): cdouble {.importc: "log", header: "<math.h>".}
+proc nmcLog2(x: cdouble): cdouble {.importc: "log2", header: "<math.h>".}
+proc nmcLog10(x: cdouble): cdouble {.importc: "log10", header: "<math.h>".}
+proc nmcSqrt(x: cdouble): cdouble {.importc: "sqrt", header: "<math.h>".}
+proc nmcCbrt(x: cdouble): cdouble {.importc: "cbrt", header: "<math.h>".}
+proc nmcFloor(x: cdouble): cdouble {.importc: "floor", header: "<math.h>".}
+proc nmcCeil(x: cdouble): cdouble {.importc: "ceil", header: "<math.h>".}
+proc nmcRound(x: cdouble): cdouble {.importc: "round", header: "<math.h>".}
+proc nmcTrunc(x: cdouble): cdouble {.importc: "trunc", header: "<math.h>".}
+proc nmcFabs(x: cdouble): cdouble {.importc: "fabs", header: "<math.h>".}
+proc nmcPow(x, y: cdouble): cdouble {.importc: "pow", header: "<math.h>".}
+proc nmcAtan2(x, y: cdouble): cdouble {.importc: "atan2", header: "<math.h>".}
+proc nmcHypot(x, y: cdouble): cdouble {.importc: "hypot", header: "<math.h>".}
+
+proc nmApply1(name: string, x: float): float =
+  case name
+  of "sin": nmcSin(x)
+  of "cos": nmcCos(x)
+  of "tan": nmcTan(x)
+  of "arcsin": nmcAsin(x)
+  of "arccos": nmcAcos(x)
+  of "arctan": nmcAtan(x)
+  of "sinh": nmcSinh(x)
+  of "cosh": nmcCosh(x)
+  of "tanh": nmcTanh(x)
+  of "arcsinh": nmcAsinh(x)
+  of "arccosh": nmcAcosh(x)
+  of "arctanh": nmcAtanh(x)
+  of "exp": nmcExp(x)
+  of "ln": nmcLog(x)
+  of "log2": nmcLog2(x)
+  of "log10": nmcLog10(x)
+  of "sqrt": nmcSqrt(x)
+  of "cbrt": nmcCbrt(x)
+  of "floor": nmcFloor(x)
+  of "ceil": nmcCeil(x)
+  of "round": nmcRound(x)
+  of "trunc": nmcTrunc(x)
+  of "degToRad": x * (3.14159265358979323846 / 180.0)
+  of "radToDeg": x * (180.0 / 3.14159265358979323846)
+  else: x      # unreachable: the type checker lets only the names above through
+
+proc nmApply2(name: string, a, b: float): float =
+  case name
+  of "pow": nmcPow(a, b)
+  of "arctan2": nmcAtan2(a, b)
+  of "hypot": nmcHypot(a, b)
+  of "log": nmcLog(a) / nmcLog(b)
+  else: a      # unreachable
+
 # Evaluates a builtin's argument; the receiver (first argument) may not be nil.
 proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
   result = vm.evalExpr(fp, curClosure, e)
@@ -176,6 +244,63 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       stdout.flushFile()
       sleep(av(0).vInt)
       return (true, Val(kind: vkVoid))
+    # ---- Numeric core builtins and the `math` module (section 23) ----
+    of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "round", "trunc", "degToRad", "radToDeg":
+      return (true, Val(kind: vkFloat, vFloat: nmApply1(name, av(0).vFloat)))
+    of "pow", "arctan2", "hypot", "log":
+      let a = av(0).vFloat
+      let b = av(1).vFloat
+      return (true, Val(kind: vkFloat, vFloat: nmApply2(name, a, b)))
+    of "isNaN":
+      let x = av(0).vFloat
+      return (true, Val(kind: vkBool, vBool: x != x))
+    of "isInf":
+      let x = av(0).vFloat
+      let inf = mathConstVal("Inf")[1]
+      return (true, Val(kind: vkBool, vBool: x == inf or x == -inf))
+    of "abs":
+      let v = av(0)
+      if v.kind == vkFloat: return (true, Val(kind: vkFloat, vFloat: nmcFabs(v.vFloat)))
+      return (true, Val(kind: vkInt, vInt: (if v.vInt < 0: 0 - v.vInt else: v.vInt)))
+    of "min", "max":
+      let a = av(0)
+      let b = av(1)
+      if a.kind == vkFloat:
+        let x = a.vFloat
+        let y = b.vFloat
+        if x != x or y != y: return (true, Val(kind: vkFloat, vFloat: mathConstVal("NaN")[1]))
+        let takeA = (if name == "min": x <= y else: x >= y)
+        return (true, Val(kind: vkFloat, vFloat: (if takeA: x else: y)))
+      let takeFirst = (if name == "min": a.vInt <= b.vInt else: a.vInt >= b.vInt)
+      return (true, (if takeFirst: a else: b))
+    # ---- Integer math (section 23; the engine is 03f_math.nim, its MathIntError is caught at the end of evalBuiltin) ----
+    of "floorDiv", "floorMod", "euclDiv", "euclMod", "gcd", "lcm":
+      let a = av(0).vInt
+      let b = av(1).vInt
+      let n = case name
+        of "floorDiv": miFloorDiv(a, b)
+        of "floorMod": miFloorMod(a, b)
+        of "euclDiv": miEuclDiv(a, b)
+        of "euclMod": miEuclMod(a, b)
+        of "gcd": miGcd(a, b)
+        else: miLcm(a, b)
+      return (true, Val(kind: vkInt, vInt: n))
+    of "divmod":
+      let a = av(0).vInt
+      let b = av(1).vInt
+      let (q, r) = miDivMod(a, b)
+      return (true, Val(kind: vkTuple, vTup: TupRef(fields: @[("", Val(kind: vkInt, vInt: q)), ("", Val(kind: vkInt, vInt: r))])))
+    of "isqrt":
+      return (true, Val(kind: vkInt, vInt: miIsqrt(av(0).vInt)))
+    of "sgn":
+      let v = av(0)
+      return (true, Val(kind: vkInt, vInt: (if v.kind == vkFloat: miSgnF(v.vFloat) else: miSgn(v.vInt))))
+    of "clamp":
+      let x = av(0)
+      let lo = av(1)
+      let hi = av(2)
+      if x.kind == vkFloat: return (true, Val(kind: vkFloat, vFloat: miClampF(x.vFloat, lo.vFloat, hi.vFloat)))
+      return (true, Val(kind: vkInt, vInt: miClamp(x.vInt, lo.vInt, hi.vInt)))
     # ---- Date & time (04b_times.nim) ----
     of "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso", "timeAdd", "timeSub", "timeMul", "timeNeg", "timeLt", "timeLe", "timeEq":
       var timeArgs: seq[Val]
@@ -1252,4 +1377,6 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
     rfail(ose.msg, line, "OSError")
   except BinError as be:
     rfail(be.msg, line, be.excName)
+  except MathIntError as me:
+    rfail(me.msg, line, me.excName)
 

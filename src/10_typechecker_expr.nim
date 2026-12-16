@@ -1118,6 +1118,13 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
   of ekIdent:
     let (ok, info) = tc.scope.lookupSym(e.identName)
     if not ok:
+      # NOTE(design): the constants of `math` (PI E TAU Inf NegInf NaN) are not symbols: behind the import gate the node becomes
+      # a float literal. A declaration of the same name was found by lookupSym above and wins (finding 4).
+      let (isMc, mcv) = mathConstVal(e.identName)
+      if isMc and tc.nativeVisible(e.identName):
+        let fl = Expr(line: e.line, kind: ekFloat, floatVal: mcv, typ: tFloat)
+        e[] = fl[]
+        return tFloat
       cfail("TypeError", "Undeclared identifier '" & e.identName & "'" & tc.nativeHint(e.identName), e.line, tc.curFile)
     # mod-6: only the first visit reports a conflict between imports; a node rewritten from `m.x` is already bound
     # (typ set) and a re-check must not raise for it.
@@ -1514,6 +1521,11 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           e[] = callNode[]
           return tc.checkExpr(e)
         if nativeModuleOwns(mods, fname):
+          let (isMc, mcv) = mathConstVal(fname)      # `math.PI`: the same literal as the unqualified constant
+          if isMc:
+            let fl = Expr(line: e.line, kind: ekFloat, floatVal: mcv, typ: tFloat)
+            e[] = fl[]
+            return tFloat
           let (bOk, bt) = tc.checkBuiltinCall(fname, @[], e.line, true)
           if bOk:
             tc.checkFuncBuiltin(fname, e.line)

@@ -1,0 +1,3 @@
+# expect-error: 'floorDiv' argument 1 must be int, got float
+import math
+echo floorDiv(7.0, 2)

@@ -1,0 +1,4 @@
+# expect-error: argument 1 must be float, got int
+import math
+let n = 16
+echo sqrt(n)

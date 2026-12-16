@@ -42,6 +42,16 @@ const
     "getStr", "getInt", "getFloat", "getBool", "toJsonNode"
   ]
 
+  # Section 23 (round M1). The functions are documented rows (category "Math"); the constants are not procs: they have no
+  # BuiltinDocs row and are turned into float literals by the ekIdent / ekDot branches of 10 (mathConstVal).
+  NativeMathBuiltins = [
+    "sin", "cos", "tan", "arcsin", "arccos", "arctan", "arctan2", "sinh", "cosh", "tanh",
+    "arcsinh", "arccosh", "arctanh", "exp", "ln", "log", "log2", "log10", "pow", "sqrt", "cbrt", "hypot",
+    "floor", "ceil", "round", "trunc", "isNaN", "isInf", "degToRad", "radToDeg",
+    "floorDiv", "floorMod", "euclDiv", "euclMod", "divmod", "gcd", "lcm", "sgn", "clamp", "isqrt"
+  ]
+  NativeMathConsts = ["PI", "E", "TAU", "Inf", "NegInf", "NaN"]
+
 # Round 3 (20.2 item 6): the types of the native modules. The enum constants `mJan..mDec` and `dMon..dSun` are the members of
 # the types `Month` and `WeekDay` and belong to `times` as well (they are read from those types, never listed twice).
 # `Regex`, `Rune`, `Process`, `HashSet` stay core.
@@ -49,6 +59,17 @@ const
   NativeHtmlTypes = ["HtmlNode"]
   NativeJsonTypes = ["JsonNode"]
   NativeTimesTypes = ["DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay"]
+
+# NOTE(design): Inf / NaN are built from their IEEE bit patterns (no dependency on what `system` exports under these names).
+proc mathConstVal(name: string): (bool, float) =
+  case name
+  of "PI": return (true, 3.14159265358979323846)
+  of "E": return (true, 2.71828182845904523536)
+  of "TAU": return (true, 6.28318530717958647692)
+  of "Inf": return (true, cast[float](0x7FF0000000000000'u64))
+  of "NegInf": return (true, cast[float](0xFFF0000000000000'u64))
+  of "NaN": return (true, cast[float](0x7FF8000000000000'u64))
+  else: return (false, 0.0)
 
 proc nativeTypeNames(modName: string): seq[string] =
   case modName
@@ -78,19 +99,21 @@ proc nativeTypeValue(name: string): NType =
   else: NType(nil)
 
 proc nativeModuleNames(): seq[string] =
-  @["times", "json", "html"]
+  @["times", "json", "html", "math"]
 
 proc nativeMembers(modName: string): seq[string] =
   case modName
   of "html": @NativeHtmlBuiltins
   of "times": @NativeTimesBuiltins
   of "json": @NativeJsonBuiltins
+  of "math": @NativeMathBuiltins & @NativeMathConsts
   else: @[]
 
 proc nativeModuleOf(name: string): string =
   if name in NativeHtmlBuiltins: return "html"
   if name in NativeTimesBuiltins: return "times"
   if name in NativeJsonBuiltins: return "json"
+  if name in NativeMathBuiltins or name in NativeMathConsts: return "math"
   ""
 
 # Resolves a bare module name (`json`) or `std/<name>` (`std/json`) to the native module name, or `""` when it is a file import.
@@ -99,7 +122,7 @@ proc resolveNativeModuleName(raw: string): string =
   if raw.startsWith("./") or raw.startsWith("../") or raw.endsWith(".nash") or raw.endsWith(".nsh"):
     return ""
   let cand = if raw.startsWith("std/"): raw[4 .. ^1] else: raw
-  if cand in ["times", "json", "html"]: return cand
+  if cand in ["times", "json", "html", "math"]: return cand
   ""
 
 proc getOrCreateNativeModule(tc: TypeChecker, name: string): ModuleInfo =

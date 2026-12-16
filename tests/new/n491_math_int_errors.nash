@@ -1,0 +1,53 @@
+import math
+
+let lo = -9223372036854775807 - 1
+let hi = 9223372036854775807
+
+try:
+  discard floorDiv(1, 0)
+except DivByZeroDefect:
+  echo "floorDiv zero"
+try:
+  discard floorMod(1, 0)
+except DivByZeroDefect:
+  echo "floorMod zero"
+try:
+  discard euclDiv(1, 0)
+except DivByZeroDefect:
+  echo "euclDiv zero"
+try:
+  discard euclMod(1, 0)
+except DivByZeroDefect:
+  echo "euclMod zero"
+try:
+  discard divmod(1, 0)
+except DivByZeroDefect:
+  echo "divmod zero"
+try:
+  discard gcd(lo, 0)
+except RangeDefect:
+  echo "gcd overflow"
+try:
+  discard gcd(lo, lo)
+except RangeDefect:
+  echo "gcd overflow 2"
+try:
+  discard lcm(hi, 2)
+except RangeDefect:
+  echo "lcm overflow"
+try:
+  discard lcm(lo, 1)
+except RangeDefect:
+  echo "lcm overflow 2"
+try:
+  discard isqrt(-1)
+except RangeDefect:
+  echo "isqrt negative"
+try:
+  discard clamp(1, 5, 0)
+except RangeDefect:
+  echo "clamp reversed"
+try:
+  discard clamp(1.0, NaN, 2.0)
+except RangeDefect:
+  echo "clamp NaN bound"

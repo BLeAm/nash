@@ -1,0 +1,7 @@
+import math
+echo isNaN(sqrt(-1.0)), " ", isNaN(ln(-1.0)), " ", isNaN(arcsin(2.0))
+echo isInf(ln(0.0)), " ", ln(0.0) < 0.0
+echo isInf(pow(0.0, -1.0)), " ", pow(0.0, -1.0) > 0.0
+echo isInf(exp(1000.0))
+echo isNaN(Inf - Inf), " ", isNaN(0.0 * Inf)
+echo isNaN(PI), " ", isInf(1.0)

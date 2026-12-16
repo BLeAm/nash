@@ -1,0 +1,11 @@
+import math
+
+echo gcd(12, 18), " ", gcd(-12, 18), " ", gcd(12, -18), " ", gcd(0, 5), " ", gcd(-7, 0), " ", gcd(0, 0), " ", gcd(17, 5)
+echo lcm(4, 6), " ", lcm(-4, 6), " ", lcm(0, 5), " ", lcm(7, 7), " ", lcm(21, 6)
+let lo = -9223372036854775807 - 1
+echo gcd(lo, 2)
+echo isqrt(0), " ", isqrt(1), " ", isqrt(3), " ", isqrt(4), " ", isqrt(15), " ", isqrt(16)
+echo isqrt(1000000000000000000), " ", isqrt(9223372036854775807)
+echo sgn(-5), " ", sgn(0), " ", sgn(9), " ", sgn(-2.5), " ", sgn(NaN), " ", sgn(NegInf)
+echo clamp(5, 0, 10), " ", clamp(-5, 0, 10), " ", clamp(15, 0, 10), " ", clamp(3, 3, 3)
+echo clamp(2.5, 0, 1), " ", clamp(0.5, 0.0, 1.0), " ", isNaN(clamp(NaN, 0.0, 1.0))

@@ -1,0 +1,2 @@
+# expect-error: builtin of module 'math'
+echo gcd(4, 6)

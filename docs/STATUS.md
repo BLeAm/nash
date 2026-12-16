@@ -4,6 +4,9 @@
 
 Last verified state (rev 116, reported by the maintainer; `python3 tools/run_symlink_tests.py` 5 ok at rev 112): `python3 run_tests.py --nash <binary>` reports 389 passed, 0 failed, 0 skipped (it includes `tests/repl/_start.nash` and `mtest.nash`); `python3 tools/check_sync.py` is in sync (48 lexer words, 322 builtins typed, 328 documented rows); `python3 tools/run_repl_tests.py` was last reported at rev 116 (15 tests, 0 failed, n420 and n470 included).
 
+M1 `math-1-float` (rev 119): `run_tests.py` 405 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 355 builtins typed, 361 documented rows).
+
+
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,
 `func`, `converter`, operator overloading and custom operators, user-defined generics, named arguments for procs, sets (`HashSet[T]`),

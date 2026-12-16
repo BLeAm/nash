@@ -74,7 +74,9 @@ const
     "append", "prepend", "before", "after", "replaceWith", "newElement", "newText", "cloneNode", "parseHtmlFragment", "prettyHtml", "fromHtmlTable", "htmlToJson",
     "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso",
     "readBytes", "writeBytes", "appendBytes", "openStream", "flush", "atEnd", "getPosition", "setPosition", "seek",
-    "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr"
+    "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr",
+    "abs", "min", "max", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log", "log2", "log10", "pow", "sqrt", "cbrt", "hypot", "arctan2", "floor", "ceil", "round", "trunc", "isNaN", "isInf", "degToRad", "radToDeg",
+    "floorDiv", "floorMod", "euclDiv", "euclMod", "divmod", "gcd", "lcm", "sgn", "clamp", "isqrt"
   ]
 
   NashColonCmds = [
@@ -426,7 +428,50 @@ const BuiltinDocs = [
   BuiltinDoc(name: "inNanoseconds", sig: "inNanoseconds(d: Duration): int", category: "Date/Time", desc: "Nanoseconds (an int holds about 292 years)."),
   BuiltinDoc(name: "format", sig: "format(dt: DateTime, pattern: string): string", category: "Date/Time", desc: "Format with tokens yyyy yy y MMMM MMM MM M dddd ddd dd d HH H hh h mm m ss s tt t f..fffffffff zzz zz z; quote literal text with 'single quotes' ('' is a quote)."),
   BuiltinDoc(name: "parse", sig: "parse(s: string, pattern: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse text with the same tokens as format; a zzz in the text overrides `zone`. Raises ValueError on mismatch or an impossible date."),
-  BuiltinDoc(name: "parseIso", sig: "parseIso(s: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse ISO 8601: 2024-03-05, 2024-03-05T14:30[:15[.fff]][Z|+07:00|+0700]; a space may replace the T.")
+  BuiltinDoc(name: "parseIso", sig: "parseIso(s: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse ISO 8601: 2024-03-05, 2024-03-05T14:30[:15[.fff]][Z|+07:00|+0700]; a space may replace the T."),
+  BuiltinDoc(name: "abs", sig: "abs(x: int | float): int | float", category: "Numbers", desc: "Absolute value of an int or a float (no import). abs(low(int)) is not defined."),
+  BuiltinDoc(name: "min", sig: "min(a: int | float, b: int | float): int | float", category: "Numbers", desc: "Smaller of two ints or two floats (an int literal converts to float); NaN if an argument is NaN."),
+  BuiltinDoc(name: "max", sig: "max(a: int | float, b: int | float): int | float", category: "Numbers", desc: "Larger of two ints or two floats (an int literal converts to float); NaN if an argument is NaN."),
+  BuiltinDoc(name: "sin", sig: "sin(x: float): float", category: "Math", desc: "Sine of x (radians)."),
+  BuiltinDoc(name: "cos", sig: "cos(x: float): float", category: "Math", desc: "Cosine of x (radians)."),
+  BuiltinDoc(name: "tan", sig: "tan(x: float): float", category: "Math", desc: "Tangent of x (radians)."),
+  BuiltinDoc(name: "arcsin", sig: "arcsin(x: float): float", category: "Math", desc: "Inverse sine in radians; NaN outside [-1, 1]."),
+  BuiltinDoc(name: "arccos", sig: "arccos(x: float): float", category: "Math", desc: "Inverse cosine in radians; NaN outside [-1, 1]."),
+  BuiltinDoc(name: "arctan", sig: "arctan(x: float): float", category: "Math", desc: "Inverse tangent in radians."),
+  BuiltinDoc(name: "arctan2", sig: "arctan2(y: float, x: float): float", category: "Math", desc: "Angle of the point (x, y) in radians, in [-PI, PI]; uses the signs of both arguments."),
+  BuiltinDoc(name: "sinh", sig: "sinh(x: float): float", category: "Math", desc: "Hyperbolic sine."),
+  BuiltinDoc(name: "cosh", sig: "cosh(x: float): float", category: "Math", desc: "Hyperbolic cosine."),
+  BuiltinDoc(name: "tanh", sig: "tanh(x: float): float", category: "Math", desc: "Hyperbolic tangent."),
+  BuiltinDoc(name: "arcsinh", sig: "arcsinh(x: float): float", category: "Math", desc: "Inverse hyperbolic sine."),
+  BuiltinDoc(name: "arccosh", sig: "arccosh(x: float): float", category: "Math", desc: "Inverse hyperbolic cosine; NaN below 1."),
+  BuiltinDoc(name: "arctanh", sig: "arctanh(x: float): float", category: "Math", desc: "Inverse hyperbolic tangent; NaN outside [-1, 1]."),
+  BuiltinDoc(name: "exp", sig: "exp(x: float): float", category: "Math", desc: "e raised to x."),
+  BuiltinDoc(name: "ln", sig: "ln(x: float): float", category: "Math", desc: "Natural logarithm; -Inf for 0.0, NaN for a negative x."),
+  BuiltinDoc(name: "log", sig: "log(x: float, base: float): float", category: "Math", desc: "Logarithm of x to the given base, computed as ln(x) / ln(base)."),
+  BuiltinDoc(name: "log2", sig: "log2(x: float): float", category: "Math", desc: "Base-2 logarithm."),
+  BuiltinDoc(name: "log10", sig: "log10(x: float): float", category: "Math", desc: "Base-10 logarithm."),
+  BuiltinDoc(name: "pow", sig: "pow(x: float, y: float): float", category: "Math", desc: "x raised to y (IEEE: pow(0.0, -1.0) is Inf, no error)."),
+  BuiltinDoc(name: "sqrt", sig: "sqrt(x: float): float", category: "Math", desc: "Square root; NaN for a negative x, no error."),
+  BuiltinDoc(name: "cbrt", sig: "cbrt(x: float): float", category: "Math", desc: "Cube root (also of a negative x)."),
+  BuiltinDoc(name: "hypot", sig: "hypot(x: float, y: float): float", category: "Math", desc: "sqrt(x*x + y*y) without intermediate overflow."),
+  BuiltinDoc(name: "floor", sig: "floor(x: float): float", category: "Math", desc: "Largest whole number <= x, as a float."),
+  BuiltinDoc(name: "ceil", sig: "ceil(x: float): float", category: "Math", desc: "Smallest whole number >= x, as a float."),
+  BuiltinDoc(name: "round", sig: "round(x: float): float", category: "Math", desc: "Nearest whole number as a float; halves go away from zero (round(2.5) is 3.0, round(-2.5) is -3.0)."),
+  BuiltinDoc(name: "trunc", sig: "trunc(x: float): float", category: "Math", desc: "x without its fractional part (toward zero), as a float."),
+  BuiltinDoc(name: "isNaN", sig: "isNaN(x: float): bool", category: "Math", desc: "True when x is NaN."),
+  BuiltinDoc(name: "isInf", sig: "isInf(x: float): bool", category: "Math", desc: "True when x is Inf or NegInf."),
+  BuiltinDoc(name: "degToRad", sig: "degToRad(x: float): float", category: "Math", desc: "Degrees to radians."),
+  BuiltinDoc(name: "radToDeg", sig: "radToDeg(x: float): float", category: "Math", desc: "Radians to degrees."),
+  BuiltinDoc(name: "floorDiv", sig: "floorDiv(a: int, b: int): int", category: "Math", desc: "Quotient rounded down: floorDiv(-7, 2) is -4. A zero divisor raises DivByZeroDefect."),
+  BuiltinDoc(name: "floorMod", sig: "floorMod(a: int, b: int): int", category: "Math", desc: "Remainder of floorDiv, with the sign of the divisor: floorMod(-7, 2) is 1."),
+  BuiltinDoc(name: "euclDiv", sig: "euclDiv(a: int, b: int): int", category: "Math", desc: "Euclidean quotient: a == b * euclDiv(a, b) + euclMod(a, b)."),
+  BuiltinDoc(name: "euclMod", sig: "euclMod(a: int, b: int): int", category: "Math", desc: "Euclidean remainder, never negative: euclMod(-7, -2) is 1."),
+  BuiltinDoc(name: "divmod", sig: "divmod(a: int, b: int): (int, int)", category: "Math", desc: "(a div b, a mod b): truncates toward zero like the operators, unlike Python: divmod(-7, 2) is (-3, -1)."),
+  BuiltinDoc(name: "gcd", sig: "gcd(a: int, b: int): int", category: "Math", desc: "Greatest common divisor, never negative; gcd(0, 0) is 0. RangeDefect when it does not fit int."),
+  BuiltinDoc(name: "lcm", sig: "lcm(a: int, b: int): int", category: "Math", desc: "Least common multiple, never negative; 0 when an argument is 0. RangeDefect when it does not fit int."),
+  BuiltinDoc(name: "sgn", sig: "sgn(x: int | float): int", category: "Math", desc: "-1, 0 or 1 by the sign of x (0 for NaN)."),
+  BuiltinDoc(name: "clamp", sig: "clamp(x: int | float, a: int | float, b: int | float): int | float", category: "Math", desc: "x limited to a .. b (three ints or three floats). RangeDefect when a > b."),
+  BuiltinDoc(name: "isqrt", sig: "isqrt(n: int): int", category: "Math", desc: "Integer square root, rounded down. RangeDefect for a negative n.")
 ]
 
 # CONTRACT(16->17,19,22): the REPL reads builtin names/parameters from here instead of keeping its own lists.

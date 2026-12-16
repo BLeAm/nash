@@ -40,6 +40,23 @@ proc isBytesArg(tc: TypeChecker, e: Expr, t: NType): bool =
   if t.kind == tkSeq and not t.seqElem.isNil and sameType(t.seqElem, tUInt8): return true
   tc.litToSized(e, bytesSeqType())
 
+# CONTRACT(09->10): defined in 10 (included after this file); forward-declared for the numeric builtins (section 23).
+proc intLitToFloat(e: Expr): bool
+
+# One float argument of a numeric builtin: a float, or an int LITERAL that is converted in place (`sqrt(16)`, `pow(2, 3)`).
+# A non-literal int and a float32 are TypeErrors (D5).
+proc mathFloatArg(tc: TypeChecker, name: string, args: seq[Expr], i, line: int) =
+  var t = tc.checkExpr(args[i])
+  if t.kind == tkInt and intLitToFloat(args[i]): t = tFloat
+  if not sameType(t, tFloat):
+    cfail("TypeError", "'" & name & "' argument " & $(i + 1) & " must be float, got " & $t, line, tc.curFile)
+
+# One plain `int` argument of an integer math function (a sized integer needs int(x)).
+proc mathIntArg(tc: TypeChecker, name: string, args: seq[Expr], i, line: int) =
+  let t = tc.checkExpr(args[i])
+  if not sameType(t, tInt):
+    cfail("TypeError", "'" & name & "' argument " & $(i + 1) & " must be int, got " & $t, line, tc.curFile)
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int, viaModule = false): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -935,6 +952,67 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if not isSeqLike(t0):
       cfail("TypeError", "'toSeq' requires a HashSet[T] or seq[T], got '" & $t0 & "'", line, tc.curFile)
     return (true, NType(kind: tkSeq, seqElem: elemOf(t0)))
+  # Numeric core builtins (no import) and the `math` module (section 23, round M1)
+  of "abs":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not (sameType(t0, tInt) or sameType(t0, tFloat)):
+      cfail("TypeError", "'abs' requires an int or a float, got " & $t0, line, tc.curFile)
+    return (true, t0)
+  of "min", "max":
+    reqCount(2, 2)
+    var t0 = argT(0)
+    var t1 = argT(1)
+    if t0.kind == tkFloat and t1.kind == tkInt and intLitToFloat(args[1]): t1 = tFloat
+    elif t0.kind == tkInt and t1.kind == tkFloat and intLitToFloat(args[0]): t0 = tFloat
+    if not ((sameType(t0, tInt) and sameType(t1, tInt)) or (sameType(t0, tFloat) and sameType(t1, tFloat))):
+      cfail("TypeError", "'" & name & "' requires two ints or two floats, got " & $t0 & " and " & $t1, line, tc.curFile)
+    return (true, t0)
+  of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "round", "trunc", "degToRad", "radToDeg":
+    reqCount(1, 1)
+    tc.mathFloatArg(name, args, 0, line)
+    return (true, tFloat)
+  of "isNaN", "isInf":
+    reqCount(1, 1)
+    tc.mathFloatArg(name, args, 0, line)
+    return (true, tBool)
+  of "pow", "arctan2", "hypot", "log":
+    reqCount(2, 2)
+    tc.mathFloatArg(name, args, 0, line)
+    tc.mathFloatArg(name, args, 1, line)
+    return (true, tFloat)
+  of "floorDiv", "floorMod", "euclDiv", "euclMod", "gcd", "lcm":
+    reqCount(2, 2)
+    tc.mathIntArg(name, args, 0, line)
+    tc.mathIntArg(name, args, 1, line)
+    return (true, tInt)
+  of "divmod":
+    reqCount(2, 2)
+    tc.mathIntArg(name, args, 0, line)
+    tc.mathIntArg(name, args, 1, line)
+    return (true, NType(kind: tkTuple, tupFields: @[("", tInt), ("", tInt)]))
+  of "isqrt":
+    reqCount(1, 1)
+    tc.mathIntArg(name, args, 0, line)
+    return (true, tInt)
+  of "sgn":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if not (sameType(t0, tInt) or sameType(t0, tFloat)):
+      cfail("TypeError", "'sgn' requires an int or a float, got " & $t0, line, tc.curFile)
+    return (true, tInt)
+  of "clamp":
+    reqCount(3, 3)
+    var ts = @[argT(0), argT(1), argT(2)]
+    if ts[0].kind == tkFloat or ts[1].kind == tkFloat or ts[2].kind == tkFloat:
+      for i in 0 .. 2:
+        if ts[i].kind == tkInt and intLitToFloat(args[i]): ts[i] = tFloat
+    let want = (if ts[0].kind == tkFloat: tFloat else: tInt)
+    for t in ts:
+      if not sameType(t, want):
+        cfail("TypeError", "'clamp' requires three ints or three floats, got " & $ts[0] & ", " & $ts[1] & " and " & $ts[2],
+              line, tc.curFile)
+    return (true, want)
   # Date & time (types and signatures: 04b_times.nim)
   of "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso":
     let tsig = tmSigOf(name)

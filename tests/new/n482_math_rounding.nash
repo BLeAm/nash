@@ -1,0 +1,6 @@
+import math
+echo floor(2.7), " ", floor(-2.7)
+echo ceil(2.1), " ", ceil(-2.1)
+echo round(2.5), " ", round(-2.5), " ", round(2.4), " ", round(0.5)
+echo trunc(2.7), " ", trunc(-2.7)
+echo floor(5.0)
