@@ -6,6 +6,12 @@ Last verified state (rev 116, reported by the maintainer; `python3 tools/run_sym
 
 M1 `math-1-float` (rev 119): `run_tests.py` 405 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 355 builtins typed, 361 documented rows).
 
+M2 `math-2-int` (rev 120) and F1a `fmt-1-float` (rev 121): `run_tests.py` 419 passed, 0 failed, 0 skipped. (The 20 failures reported for M2 came from testing a wrong binary.) Last reported `check_sync.py`, before F1a: in sync (48 lexer words, 365 builtins typed, 371 documented rows).
+
+R1 `rand-1-xoshiro` (rev 123) and F1b `fmt-2-spec` (rev 124): `run_tests.py` 434 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 370 builtins typed, 376 documented rows).
+
+S1 `stats-1-seq` (rev 126), latest verified state: `run_tests.py` 444 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 383 builtins typed, 389 documented rows); `run_repl_tests.py` 16 tests, 0 failed.
+
 
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
 and implicit proc results, exceptions with a type hierarchy, iterators/`yield`, full `for`, proc overloading,

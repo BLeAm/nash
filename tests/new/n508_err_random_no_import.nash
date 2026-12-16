@@ -1,0 +1,2 @@
+# expect-error: add 'import random'
+echo rand(5)

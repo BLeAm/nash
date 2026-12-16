@@ -1,0 +1,8 @@
+# gauss: reference values for seeds 42 and 0 (Python mirror of rngGauss; printed with 6 decimals, D13)
+import random
+randomize(42)
+for i in 1..6:
+  echo formatFloat(gauss(), ffDecimal, 6)
+randomize(0)
+for i in 1..4:
+  echo formatFloat(gauss(), ffDecimal, 6)

@@ -38,7 +38,8 @@ const impureBuiltins = ["readLine", "readKey", "readPassword", "sh", "shOut", "s
   "wait", "exitCode", "pid", "readStdout", "readStderr", "readStdoutAll", "readStderrAll",
   "writeStdin", "closeStdin", "kill", "terminate", "close", "loadHtml",
   "readBytes", "writeBytes", "appendBytes", "openStream", "flush", "atEnd", "getPosition", "setPosition", "seek",
-  "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr"]
+  "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr",
+  "randomize", "rand", "sample", "shuffle"]
 
 proc checkFuncBuiltin(tc: TypeChecker, name: string, line: int) =
   if tc.curIsFunc and name in impureBuiltins:

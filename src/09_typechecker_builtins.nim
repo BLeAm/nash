@@ -57,6 +57,14 @@ proc mathIntArg(tc: TypeChecker, name: string, args: seq[Expr], i, line: int) =
   if not sameType(t, tInt):
     cfail("TypeError", "'" & name & "' argument " & $(i + 1) & " must be int, got " & $t, line, tc.curFile)
 
+# The element type (int or float) of a seq argument of the numeric seq builtins (section 23, round S1).
+proc statsSeqArg(tc: TypeChecker, name: string, args: seq[Expr], i, line: int): NType =
+  let t = tc.checkExpr(args[i])
+  if t.kind == tkSeq and not t.seqElem.isNil:
+    if sameType(t.seqElem, tInt): return tInt
+    if sameType(t.seqElem, tFloat): return tFloat
+  cfail("TypeError", "'" & name & "' requires seq[int] or seq[float], got " & $t, line, tc.curFile)
+
 proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int, viaModule = false): (bool, NType) =
   template reqCount(lo, hi: int) =
     if args.len < lo or args.len > hi:
@@ -75,6 +83,14 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
   # INVARIANT(20.2 item 4): the import gate of the native stdlib builtins; `viaModule` = the call was written qualified
   # (`html.f(x)`, `times.now`), which is valid whatever the import filters say. A hidden name is simply "not a builtin" here.
   if not viaModule and not tc.nativeVisible(name): return (false, nil)
+
+  if name == "fmt:float":      # `{x:.3f}`, built by 07 (not a documented builtin)
+    let t0 = argT(0)
+    if not sameType(t0, tFloat):
+      cfail("TypeError", "the format spec .Nf / .Ne / .Ng needs a float, got " & $t0, line, tc.curFile)
+    discard argT(1)
+    discard argT(2)
+    return (true, tStr)
 
   case name
   # Input & Terminal
@@ -960,7 +976,8 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
       cfail("TypeError", "'abs' requires an int or a float, got " & $t0, line, tc.curFile)
     return (true, t0)
   of "min", "max":
-    reqCount(2, 2)
+    reqCount(1, 2)
+    if args.len == 1: return (true, tc.statsSeqArg(name, args, 0, line))
     var t0 = argT(0)
     var t1 = argT(1)
     if t0.kind == tkFloat and t1.kind == tkInt and intLitToFloat(args[1]): t1 = tFloat
@@ -968,10 +985,57 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     if not ((sameType(t0, tInt) and sameType(t1, tInt)) or (sameType(t0, tFloat) and sameType(t1, tFloat))):
       cfail("TypeError", "'" & name & "' requires two ints or two floats, got " & $t0 & " and " & $t1, line, tc.curFile)
     return (true, t0)
-  of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "round", "trunc", "degToRad", "radToDeg":
+  of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "trunc", "degToRad", "radToDeg":
     reqCount(1, 1)
     tc.mathFloatArg(name, args, 0, line)
     return (true, tFloat)
+  of "round":
+    reqCount(1, 2)
+    tc.mathFloatArg(name, args, 0, line)
+    if args.len > 1: tc.mathIntArg(name, args, 1, line)
+    return (true, tFloat)
+  of "randomize":
+    reqCount(0, 1)
+    if args.len == 1: tc.mathIntArg(name, args, 0, line)
+    return (true, tVoid)
+  of "rand":
+    reqCount(1, 2)
+    if args.len == 2:
+      tc.mathIntArg(name, args, 0, line)
+      tc.mathIntArg(name, args, 1, line)
+      return (true, tInt)
+    let t0 = argT(0)
+    if sameType(t0, tFloat): return (true, tFloat)
+    if not sameType(t0, tInt):
+      cfail("TypeError", "'rand' argument 1 must be int or float, got " & $t0, line, tc.curFile)
+    return (true, tInt)
+  of "gauss":
+    reqCount(0, 2)
+    for i in 0 ..< args.len: tc.mathFloatArg(name, args, i, line)
+    return (true, tFloat)
+  of "sample":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkSeq or t0.seqElem.isNil:
+      cfail("TypeError", "'sample' requires seq[T], got " & $t0, line, tc.curFile)
+    return (true, t0.seqElem)
+  of "shuffle":
+    reqCount(1, 1)
+    let t0 = argT(0)
+    if t0.kind != tkSeq:
+      cfail("TypeError", "'shuffle' requires var seq[T], got " & $t0, line, tc.curFile)
+    if not tc.isMutableLVal(args[0]):
+      cfail("TypeError", "Cannot call 'shuffle' on immutable seq; declare with 'var'", line, tc.curFile)
+    return (true, tVoid)
+  of "formatFloat":
+    reqCount(1, 3)
+    tc.mathFloatArg(name, args, 0, line)
+    if args.len > 1:
+      let tm = argT(1)
+      if tm.kind != tkEnum or tm.enumMembers != tFloatFormatMode.enumMembers:
+        cfail("TypeError", "'formatFloat' argument 2 must be FloatFormatMode, got " & $tm, line, tc.curFile)
+    if args.len > 2: tc.mathIntArg(name, args, 2, line)
+    return (true, tStr)
   of "isNaN", "isInf":
     reqCount(1, 1)
     tc.mathFloatArg(name, args, 0, line)
@@ -1013,6 +1077,29 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
         cfail("TypeError", "'clamp' requires three ints or three floats, got " & $ts[0] & ", " & $ts[1] & " and " & $ts[2],
               line, tc.curFile)
     return (true, want)
+  # Numeric seq builtins (section 23, round S1): `sum` is core, the others belong to module `stats`
+  of "sum", "prod", "cumsum", "argmin", "argmax", "mean", "median", "variance", "varianceS", "stddev", "stddevS":
+    reqCount(1, 1)
+    let elemT = tc.statsSeqArg(name, args, 0, line)
+    if name == "sum" or name == "prod": return (true, elemT)
+    if name == "cumsum": return (true, NType(kind: tkSeq, seqElem: elemT))
+    if name == "argmin" or name == "argmax": return (true, tInt)
+    return (true, tFloat)
+  of "dot":
+    reqCount(2, 2)
+    let t0 = tc.statsSeqArg(name, args, 0, line)
+    let t1 = tc.statsSeqArg(name, args, 1, line)
+    if not sameType(t0, t1):
+      cfail("TypeError", "'dot' requires two seqs of the same element type, got " & $t0 & " and " & $t1, line, tc.curFile)
+    return (true, t0)
+  of "linspace":
+    reqCount(3, 4)
+    tc.mathFloatArg(name, args, 0, line)
+    tc.mathFloatArg(name, args, 1, line)
+    tc.mathIntArg(name, args, 2, line)
+    if args.len == 4 and not sameType(argT(3), tBool):
+      cfail("TypeError", "'linspace' endpoint must be bool", line, tc.curFile)
+    return (true, NType(kind: tkSeq, seqElem: tFloat))
   # Date & time (types and signatures: 04b_times.nim)
   of "now", "utcNow", "epochTime", "utc", "local", "fixedZone", "initDateTime", "initDuration", "initTimeInterval", "fromUnix", "toUnix", "inZone", "toUtc", "toLocal", "isLeapYear", "getDaysInMonth", "getDaysInYear", "getDayOfWeek", "getDayOfYear", "isoWeek", "monthNumber", "toMonth", "isNegative", "inWeeks", "inDays", "inHours", "inMinutes", "inSeconds", "inMilliseconds", "inMicroseconds", "inNanoseconds", "format", "parse", "parseIso":
     let tsig = tmSigOf(name)

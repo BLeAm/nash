@@ -1,0 +1,21 @@
+import random
+randomize()
+echo rand(0)
+randomize(7)
+let a = @[rand(1000), rand(1000), rand(1000)]
+randomize(7)
+let b = @[rand(1000), rand(1000), rand(1000)]
+echo a == b
+var ok = true
+for i in 1..10000:
+  let r = rand(6)
+  if r < 0 or r > 6: ok = false
+  let f = rand(2.0)
+  if f < 0.0 or f >= 2.0: ok = false
+echo ok
+var xs = @[1, 2, 3, 4, 5]
+shuffle(xs)
+echo len(xs)
+echo sorted(xs)
+echo sample(@[9])
+echo rand(7, 7)

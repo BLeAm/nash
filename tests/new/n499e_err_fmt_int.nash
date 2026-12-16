@@ -1,0 +1,3 @@
+# expect-error: needs a float, got int
+let n = 5
+echo fmt"{n:.2f}"

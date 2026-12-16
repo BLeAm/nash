@@ -1,0 +1,24 @@
+import stats
+var e: seq[float] = @[]
+var ei: seq[int] = @[]
+echo sum(e), " ", sum(ei), " ", prod(e), " ", prod(ei), " ", len(cumsum(e))
+try:
+  echo mean(e)
+except ValueError as err:
+  echo err.msg
+try:
+  echo min(ei)
+except ValueError as err:
+  echo err.msg
+try:
+  echo varianceS(@[1.0])
+except ValueError as err:
+  echo err.msg
+try:
+  echo dot(@[1, 2], @[1])
+except ValueError as err:
+  echo err.msg
+try:
+  echo linspace(0.0, 1.0, -1)
+except ValueError as err:
+  echo err.msg

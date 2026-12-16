@@ -63,6 +63,22 @@ proc nmApply1(name: string, x: float): float =
   of "radToDeg": x * (180.0 / 3.14159265358979323846)
   else: x      # unreachable: the type checker lets only the names above through
 
+# round(x * 10^places) / 10^places, as Nim's math.round(x, places). Unlike Nim, an overflowing scale returns x
+# and a vanishing one returns a signed zero (Nim would give NaN).
+proc nmRoundPlaces(x: float, places: int): float =
+  if x - x != 0.0 or places == 0: return nmcRound(x)     # NaN / Inf pass through nmcRound unchanged
+  let mult = nmcPow(10.0, float(places))
+  if mult == 0.0: return x * 0.0
+  let y = x * mult
+  if y - y != 0.0: return x
+  nmcRound(y) / mult
+
+# NaN / Inf are spelled as `$` spells them: C printf may give "-nan" for a NaN with the sign bit set.
+proc nmFormatFloat(x: float, mode, precision: int): string =
+  if x != x: return "nan"
+  if x - x != 0.0: return (if x > 0.0: "inf" else: "-inf")
+  strutils.formatFloat(x, FloatFormatMode(mode), precision)
+
 proc nmApply2(name: string, a, b: float): float =
   case name
   of "pow": nmcPow(a, b)
@@ -245,8 +261,59 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       sleep(av(0).vInt)
       return (true, Val(kind: vkVoid))
     # ---- Numeric core builtins and the `math` module (section 23) ----
-    of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "round", "trunc", "degToRad", "radToDeg":
+    of "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log2", "log10", "sqrt", "cbrt", "floor", "ceil", "trunc", "degToRad", "radToDeg":
       return (true, Val(kind: vkFloat, vFloat: nmApply1(name, av(0).vFloat)))
+    of "round":
+      let x = av(0).vFloat
+      let places = (if args.len > 1: av(1).vInt else: 0)
+      return (true, Val(kind: vkFloat, vFloat: nmRoundPlaces(x, places)))
+    # ---- random (section 23; the engine is 03g_random.nim) ----
+    of "randomize":
+      if args.len == 0: rngSeedFromClock()
+      else: rngSeed(cast[uint64](av(0).vInt))
+      return (true, Val(kind: vkVoid))
+    of "rand":
+      let a = av(0)
+      if args.len == 2:
+        let hi = av(1).vInt
+        if hi < a.vInt:
+          rfail("rand: the upper bound is below the lower one (" & $a.vInt & ", " & $hi & ")", line, "RangeDefect")
+        return (true, Val(kind: vkInt, vInt: rngRange(a.vInt, hi)))
+      if a.kind == vkFloat:
+        if not (a.vFloat >= 0.0) or a.vFloat - a.vFloat != 0.0:
+          rfail("rand: max must be a finite number >= 0, got " & $a.vFloat, line, "RangeDefect")
+        return (true, Val(kind: vkFloat, vFloat: a.vFloat * rngFloat()))
+      if a.vInt < 0: rfail("rand: max must be >= 0, got " & $a.vInt, line, "RangeDefect")
+      return (true, Val(kind: vkInt, vInt: rngRange(0, a.vInt)))
+    of "gauss":
+      let mu = (if args.len > 0: av(0).vFloat else: 0.0)
+      let sigma = (if args.len > 1: av(1).vFloat else: 1.0)
+      if not (sigma >= 0.0) or sigma - sigma != 0.0:
+        rfail("gauss: sigma must be a finite number >= 0, got " & $sigma, line, "RangeDefect")
+      # The value is drawn even when sigma is 0, so the sequence does not depend on the arguments.
+      return (true, Val(kind: vkFloat, vFloat: mu + sigma * rngGauss()))
+    of "sample":
+      let src = av(0)
+      let n = sqLen(src.vSeq)
+      if n == 0: rfail("sample: empty seq", line, "IndexDefect")
+      return (true, cloneValueSemantics(sqGet(src.vSeq, rngRange(0, n - 1))))
+    of "shuffle":
+      # INVARIANT: the draw order (i from the end, j in 0 .. i) is part of the seeded sequence.
+      let src = av(0)
+      var items = sqCopyElems(src.vSeq)
+      for i in countdown(items.len - 1, 1):
+        swap(items[i], items[rngRange(0, i)])
+      sqAssign(src.vSeq, items)
+      return (true, Val(kind: vkVoid))
+    of "fmt:float":
+      return (true, Val(kind: vkStr, vStr: nmFormatFloat(av(0).vFloat, av(1).vInt, av(2).vInt)))
+    of "formatFloat":
+      let x = av(0).vFloat
+      let mode = (if args.len > 1: av(1).vEnumOrd else: 0)
+      let precision = (if args.len > 2: av(2).vInt else: 16)
+      if precision < -1 or precision > 32:
+        rfail("formatFloat: precision must be in -1..32, got " & $precision, line, "RangeDefect")
+      return (true, Val(kind: vkStr, vStr: nmFormatFloat(x, mode, precision)))
     of "pow", "arctan2", "hypot", "log":
       let a = av(0).vFloat
       let b = av(1).vFloat
@@ -263,6 +330,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if v.kind == vkFloat: return (true, Val(kind: vkFloat, vFloat: nmcFabs(v.vFloat)))
       return (true, Val(kind: vkInt, vInt: (if v.vInt < 0: 0 - v.vInt else: v.vInt)))
     of "min", "max":
+      if args.len == 1:
+        let s = av(0).vSeq
+        return (true, sqGet(s, stExtreme(s, stIsFloat(args[0]), name == "max", name, line)))
       let a = av(0)
       let b = av(1)
       if a.kind == vkFloat:
@@ -273,6 +343,33 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         return (true, Val(kind: vkFloat, vFloat: (if takeA: x else: y)))
       let takeFirst = (if name == "min": a.vInt <= b.vInt else: a.vInt >= b.vInt)
       return (true, (if takeFirst: a else: b))
+    # ---- numeric seq builtins (section 23, round S1; the engine is 05b_stats.nim) ----
+    of "sum":
+      return (true, stSum(av(0).vSeq, stIsFloat(args[0])))
+    of "prod":
+      return (true, stProd(av(0).vSeq, stIsFloat(args[0])))
+    of "cumsum":
+      return (true, stCumsum(av(0).vSeq, stIsFloat(args[0])))
+    of "argmin", "argmax":
+      return (true, stIntVal(stExtreme(av(0).vSeq, stIsFloat(args[0]), name == "argmax", name, line)))
+    of "mean":
+      return (true, stFloatVal(stMean(av(0).vSeq, line)))
+    of "median":
+      return (true, stFloatVal(stMedian(av(0).vSeq, line)))
+    of "variance", "varianceS":
+      return (true, stFloatVal(stVariance(av(0).vSeq, name == "varianceS", name, line)))
+    of "stddev", "stddevS":
+      return (true, stFloatVal(nmcSqrt(stVariance(av(0).vSeq, name == "stddevS", name, line))))
+    of "dot":
+      let a = av(0)
+      let b = av(1)
+      return (true, stDot(a.vSeq, b.vSeq, stIsFloat(args[0]) or stIsFloat(args[1]), line))
+    of "linspace":
+      let a = av(0).vFloat
+      let b = av(1).vFloat
+      let n = av(2).vInt
+      let endpoint = args.len < 4 or av(3).vBool
+      return (true, stLinspace(a, b, n, endpoint, line))
     # ---- Integer math (section 23; the engine is 03f_math.nim, its MathIntError is caught at the end of evalBuiltin) ----
     of "floorDiv", "floorMod", "euclDiv", "euclMod", "gcd", "lcm":
       let a = av(0).vInt

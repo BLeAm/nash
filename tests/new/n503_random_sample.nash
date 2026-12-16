@@ -1,0 +1,4 @@
+import random
+let xs = @["a", "b", "c", "d"]
+randomize(42)
+for i in 1..6: echo sample(xs)

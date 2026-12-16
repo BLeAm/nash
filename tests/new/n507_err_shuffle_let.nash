@@ -1,0 +1,4 @@
+# expect-error: Cannot call 'shuffle' on immutable seq
+import random
+let xs = @[1, 2]
+shuffle(xs)

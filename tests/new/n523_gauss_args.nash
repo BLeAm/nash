@@ -1,0 +1,9 @@
+import random
+randomize(42)
+echo formatFloat(gauss(10.0, 2.0), ffDecimal, 6)
+randomize(42)
+echo formatFloat(gauss(10, 2), ffDecimal, 6)
+randomize(42)
+echo formatFloat(gauss(10.0), ffDecimal, 6)
+randomize(42)
+echo formatFloat(gauss(0.0, 0.0), ffDecimal, 6)

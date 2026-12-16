@@ -1,0 +1,2 @@
+# expect-error: precision must be in -1..32
+echo formatFloat(1.0, ffDecimal, 33)

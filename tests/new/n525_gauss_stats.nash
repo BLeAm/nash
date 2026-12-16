@@ -1,0 +1,12 @@
+import random, stats
+randomize(7)
+var xs: seq[float]
+for i in 1..20000:
+  xs.add(gauss())
+echo abs(mean(xs)) < 0.05
+echo abs(stddev(xs) - 1.0) < 0.05
+echo max(xs) < 6.0 and min(xs) > -6.0
+var inside = 0
+for x in xs:
+  if abs(x) < 1.0: inside += 1
+echo inside > 13200 and inside < 14000

@@ -4,7 +4,10 @@
   "include":[
     "./docs_structure.txt",
     "ARCHITECTURE.md",
-    "docs/COLLABORATION.md"
+    "docs/14_COLLABORATION.md",
+    "docs/HISTORY.md",
+    "docs/STATUS.md",
+    "docs/roadmaps/23-math-random-stats.md"
   ],
   "exclude":[],
   "output": "arch.txt"

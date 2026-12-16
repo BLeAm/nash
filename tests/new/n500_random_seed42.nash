@@ -1,0 +1,7 @@
+import random
+randomize(42)
+for i in 1..8: echo rand(9)
+randomize(42)
+for i in 1..6: echo rand(-5, 5)
+randomize(42)
+for i in 1..3: echo formatFloat(rand(1.0), ffDecimal, 6)

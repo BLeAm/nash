@@ -1,0 +1,6 @@
+0.0 0 1.0 1 0
+mean of an empty seq
+min of an empty seq
+varianceS needs at least two elements
+dot: the lengths differ (2 and 1)
+linspace: n must be >= 0, got -1

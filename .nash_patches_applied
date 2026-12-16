@@ -150,3 +150,11 @@ docs-math-random-stats-plan
 math-1-float
 math-1-float-fix1
 math-2-int
+fmt-1-float
+docs-f1a-green
+rand-1-xoshiro
+fmt-2-spec
+docs-r1-green
+stats-1-seq
+docs-s1-green
+rand-2-gauss

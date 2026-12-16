@@ -36,6 +36,26 @@ proc parseExprOrCommand(p: var Parser): Expr
 proc isCommandCallStart(p: Parser, inOperand = false): bool
 proc parseCommandCall(p: var Parser): Expr
 
+# `{expr:.Nf}` / `.Ne` / `.Ng` (section 23): the spec is only ever the END of the braces, so a `:` inside the expression
+# (`if a: 1 else: 2`, `t["a:b"]`) is not mistaken for it. Returns (expression source, FloatFormatMode ordinal, precision);
+# mode -1: no spec.
+proc splitFormatSpec(code: string, line: int, file: string): (string, int, int) =
+  result = (code, -1, 0)
+  if code.len < 4: return
+  let mode = case code[^1]
+    of 'g': 0
+    of 'f': 1
+    of 'e': 2
+    else: -1
+  if mode < 0: return
+  var i = code.len - 2
+  while i >= 0 and code[i] in {'0'..'9'}: dec i
+  if i == code.len - 2 or i < 1 or code[i] != '.' or code[i-1] != ':': return
+  let digits = code[i+1 ..< code.len-1]
+  if digits.len > 2 or parseInt(digits) > 32:
+    cfail("ParseError", "format spec precision must be 0..32, got " & digits, line, file)
+  result = (code[0 ..< i-1].strip(), mode, parseInt(digits))
+
 proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
   var buf = ""
   var i = 0
@@ -65,9 +85,21 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
       # the tokens of `{expr}` carry the line of the string (plus the line breaks before the '{' in a multi-line string),
       # so a parse, type or run time error in it names the right line instead of always 1
       let innerLine = line + raw[0 ..< start].count('\n')
-      var subParser = Parser(toks: tokenize(innerCode, file, innerLine), pos: 0, file: file)
+      # shell interpolation (keepBashDollar) has no format specs
+      let (exprSrc, fmtMode, fmtPrec) = if keepBashDollar: (innerCode, -1, 0)
+                                        else: splitFormatSpec(innerCode, innerLine, file)
+      var subParser = Parser(toks: tokenize(exprSrc, file, innerLine), pos: 0, file: file)
       let subExpr = subParser.parseExpr()
-      result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
+      if not keepBashDollar and subParser.cur.kind == tokColon:
+        cfail("ParseError", "Unsupported format spec in string interpolation (only {x:.Nf}, {x:.Ne}, {x:.Ng})",
+              innerLine, file)
+      if fmtMode < 0:
+        result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
+      else:
+        # CONTRACT(07->09,13): "fmt:float" is not a valid identifier, so no user proc can take its place
+        result.add(Expr(line: line, kind: ekCall, callTarget: Expr(line: line, kind: ekIdent, identName: "fmt:float"),
+                        callArgs: @[subExpr, Expr(line: line, kind: ekInt, intVal: fmtMode),
+                                    Expr(line: line, kind: ekInt, intVal: fmtPrec)]))
     elif raw[i] == '}' and i + 1 < raw.len and raw[i+1] == '}':
       buf.add('}'); i += 2
     else:

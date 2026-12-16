@@ -13,7 +13,7 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
   6. manual           : ManualSource (src/22_pager_manual.nim) keeps lines <= 78 columns (the pager counts lines),
                         numbered headings `## 1.` .. `## N.` in order, exactly one @@KEYWORDS@@ and one @@BUILTINS@@
                         line, balanced ``` code fences
-  7. stdlib modules   : every BuiltinDocs row of category "HTML", "Date/Time", "JSON", "Math" is in the corresponding table in
+  7. stdlib modules   : every BuiltinDocs row of category "HTML", "Date/Time", "JSON", "Math", "Random", "Stats" is in the corresponding table in
                         src/08b_std_modules.nim, and those tables list only documented builtins of that category
   8. FileStream wiring: every BuiltinDocs row whose first parameter is a FileStream is in FileStreamMethods (src/19), and
                         FileStreamMethods lists only documented builtins
@@ -154,6 +154,8 @@ def main():
         "Date/Time": ("times", "NativeTimesBuiltins"),
         "JSON": ("json", "NativeJsonBuiltins"),
         "Math": ("math", "NativeMathBuiltins"),
+        "Random": ("random", "NativeRandomBuiltins"),
+        "Stats": ("stats", "NativeStatsBuiltins"),
     }
     doc_by_cat = {}
     for n, _, cat in re.findall(r'BuiltinDoc\(name: "([^"]+)", sig: "((?:[^"\\]|\\.)*)", category: "([^"]*)"', docs):

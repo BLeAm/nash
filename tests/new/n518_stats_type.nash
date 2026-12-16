@@ -1,0 +1,2 @@
+# expect-error: requires seq[int] or seq[float]
+echo sum(@["a"])

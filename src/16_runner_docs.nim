@@ -31,7 +31,7 @@ const
     "int", "float", "bool", "string", "void", "seq", "Table",
     "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64", "uint", "float32", "float64",
     "JsonNode", "Regex", "Process", "HashSet", "OrderedSet", "set", "Rune", "HtmlNode",
-    "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay", "FileStream"
+    "DateTime", "Duration", "TimeInterval", "Timezone", "Month", "WeekDay", "FileStream", "FloatFormatMode"
   ]
 
   NashBuiltinFuncs = [
@@ -76,7 +76,10 @@ const
     "readBytes", "writeBytes", "appendBytes", "openStream", "flush", "atEnd", "getPosition", "setPosition", "seek",
     "streamSize", "readStreamBytes", "readStreamStr", "readStreamLine", "readStreamAllBytes", "writeStreamBytes", "writeStreamStr",
     "abs", "min", "max", "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log", "log2", "log10", "pow", "sqrt", "cbrt", "hypot", "arctan2", "floor", "ceil", "round", "trunc", "isNaN", "isInf", "degToRad", "radToDeg",
-    "floorDiv", "floorMod", "euclDiv", "euclMod", "divmod", "gcd", "lcm", "sgn", "clamp", "isqrt"
+    "floorDiv", "floorMod", "euclDiv", "euclMod", "divmod", "gcd", "lcm", "sgn", "clamp", "isqrt",
+    "formatFloat",
+    "randomize", "rand", "sample", "shuffle", "gauss",
+    "sum", "prod", "mean", "median", "variance", "varianceS", "stddev", "stddevS", "dot", "cumsum", "linspace", "argmin", "argmax"
   ]
 
   NashColonCmds = [
@@ -430,8 +433,9 @@ const BuiltinDocs = [
   BuiltinDoc(name: "parse", sig: "parse(s: string, pattern: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse text with the same tokens as format; a zzz in the text overrides `zone`. Raises ValueError on mismatch or an impossible date."),
   BuiltinDoc(name: "parseIso", sig: "parseIso(s: string, zone: Timezone = utc()): DateTime", category: "Date/Time", desc: "Parse ISO 8601: 2024-03-05, 2024-03-05T14:30[:15[.fff]][Z|+07:00|+0700]; a space may replace the T."),
   BuiltinDoc(name: "abs", sig: "abs(x: int | float): int | float", category: "Numbers", desc: "Absolute value of an int or a float (no import). abs(low(int)) is not defined."),
-  BuiltinDoc(name: "min", sig: "min(a: int | float, b: int | float): int | float", category: "Numbers", desc: "Smaller of two ints or two floats (an int literal converts to float); NaN if an argument is NaN."),
-  BuiltinDoc(name: "max", sig: "max(a: int | float, b: int | float): int | float", category: "Numbers", desc: "Larger of two ints or two floats (an int literal converts to float); NaN if an argument is NaN."),
+  BuiltinDoc(name: "min", sig: "min(a: int | float | seq[T], b: int | float): int | float", category: "Numbers", desc: "Smaller of two ints or two floats (an int literal converts to float), or min(xs) of a seq[int] / seq[float] (empty: ValueError). NaN if a value is NaN. No import."),
+  BuiltinDoc(name: "max", sig: "max(a: int | float | seq[T], b: int | float): int | float", category: "Numbers", desc: "Larger of two ints or two floats (an int literal converts to float), or max(xs) of a seq[int] / seq[float] (empty: ValueError). NaN if a value is NaN. No import."),
+  BuiltinDoc(name: "sum", sig: "sum(xs: seq[int] | seq[float]): int | float", category: "Numbers", desc: "Sum from left to right (no import); 0 or 0.0 for an empty seq. An int sum wraps like +."),
   BuiltinDoc(name: "sin", sig: "sin(x: float): float", category: "Math", desc: "Sine of x (radians)."),
   BuiltinDoc(name: "cos", sig: "cos(x: float): float", category: "Math", desc: "Cosine of x (radians)."),
   BuiltinDoc(name: "tan", sig: "tan(x: float): float", category: "Math", desc: "Tangent of x (radians)."),
@@ -456,7 +460,13 @@ const BuiltinDocs = [
   BuiltinDoc(name: "hypot", sig: "hypot(x: float, y: float): float", category: "Math", desc: "sqrt(x*x + y*y) without intermediate overflow."),
   BuiltinDoc(name: "floor", sig: "floor(x: float): float", category: "Math", desc: "Largest whole number <= x, as a float."),
   BuiltinDoc(name: "ceil", sig: "ceil(x: float): float", category: "Math", desc: "Smallest whole number >= x, as a float."),
-  BuiltinDoc(name: "round", sig: "round(x: float): float", category: "Math", desc: "Nearest whole number as a float; halves go away from zero (round(2.5) is 3.0, round(-2.5) is -3.0)."),
+  BuiltinDoc(name: "round", sig: "round(x: float, places: int = 0): float", category: "Math", desc: "Round to places decimals (negative: tens, hundreds); halves go away from zero. Binary floats apply: round(2.675, 2) is 2.68 but formatFloat gives 2.67."),
+  BuiltinDoc(name: "randomize", sig: "randomize(seed: int)", category: "Random", desc: "Seed the generator: the same seed gives the same sequence on every machine. randomize() seeds from the clock, which also happens by itself on first use."),
+  BuiltinDoc(name: "rand", sig: "rand(max: int | float): int | float", category: "Random", desc: "int: 0 .. max inclusive; float: 0.0 up to but not max. rand(a, b) is an int in a .. b inclusive. Not cryptographic; not the sequence of Nim std/random."),
+  BuiltinDoc(name: "sample", sig: "sample(xs: seq[T]): T", category: "Random", desc: "One element of xs, chosen uniformly; an empty seq raises IndexDefect."),
+  BuiltinDoc(name: "shuffle", sig: "shuffle(xs: var seq[T])", category: "Random", desc: "Shuffle xs in place (Fisher-Yates)."),
+  BuiltinDoc(name: "gauss", sig: "gauss(mu: float = 0.0, sigma: float = 1.0): float", category: "Random", desc: "Normally distributed float with mean mu and standard deviation sigma (Marsaglia polar method). sigma must be finite and >= 0, else RangeDefect. A seed gives the same sequence, but ln comes from libm, so the last digits can differ between machines."),
+  BuiltinDoc(name: "formatFloat", sig: "formatFloat(x: float, mode: FloatFormatMode = ffDefault, precision: int = 16): string", category: "Numbers", desc: "Float as text (no import): ffDefault, ffDecimal or ffScientific; precision -1..32, else RangeDefect."),
   BuiltinDoc(name: "trunc", sig: "trunc(x: float): float", category: "Math", desc: "x without its fractional part (toward zero), as a float."),
   BuiltinDoc(name: "isNaN", sig: "isNaN(x: float): bool", category: "Math", desc: "True when x is NaN."),
   BuiltinDoc(name: "isInf", sig: "isInf(x: float): bool", category: "Math", desc: "True when x is Inf or NegInf."),
@@ -471,7 +481,19 @@ const BuiltinDocs = [
   BuiltinDoc(name: "lcm", sig: "lcm(a: int, b: int): int", category: "Math", desc: "Least common multiple, never negative; 0 when an argument is 0. RangeDefect when it does not fit int."),
   BuiltinDoc(name: "sgn", sig: "sgn(x: int | float): int", category: "Math", desc: "-1, 0 or 1 by the sign of x (0 for NaN)."),
   BuiltinDoc(name: "clamp", sig: "clamp(x: int | float, a: int | float, b: int | float): int | float", category: "Math", desc: "x limited to a .. b (three ints or three floats). RangeDefect when a > b."),
-  BuiltinDoc(name: "isqrt", sig: "isqrt(n: int): int", category: "Math", desc: "Integer square root, rounded down. RangeDefect for a negative n.")
+  BuiltinDoc(name: "isqrt", sig: "isqrt(n: int): int", category: "Math", desc: "Integer square root, rounded down. RangeDefect for a negative n."),
+  BuiltinDoc(name: "prod", sig: "prod(xs: seq[int] | seq[float]): int | float", category: "Stats", desc: "Product of the elements; 1 or 1.0 for an empty seq. An int product wraps like *."),
+  BuiltinDoc(name: "mean", sig: "mean(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Arithmetic mean. ValueError for an empty seq."),
+  BuiltinDoc(name: "median", sig: "median(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Middle value of a sorted copy (xs is not changed); the average of the two middle values for an even length. NaN if an element is NaN. ValueError for an empty seq."),
+  BuiltinDoc(name: "variance", sig: "variance(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Population variance (divides by n). ValueError for an empty seq."),
+  BuiltinDoc(name: "varianceS", sig: "varianceS(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Sample variance (divides by n - 1). ValueError for fewer than two elements."),
+  BuiltinDoc(name: "stddev", sig: "stddev(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Population standard deviation. ValueError for an empty seq."),
+  BuiltinDoc(name: "stddevS", sig: "stddevS(xs: seq[int] | seq[float]): float", category: "Stats", desc: "Sample standard deviation. ValueError for fewer than two elements."),
+  BuiltinDoc(name: "dot", sig: "dot(a: seq[int] | seq[float], b: seq[int] | seq[float]): int | float", category: "Stats", desc: "Sum of a[i] * b[i]; both seqs have the same element type. ValueError when the lengths differ."),
+  BuiltinDoc(name: "cumsum", sig: "cumsum(xs: seq[int] | seq[float]): seq[int] | seq[float]", category: "Stats", desc: "Running sums as a new seq of the same element type."),
+  BuiltinDoc(name: "linspace", sig: "linspace(a: float, b: float, n: int, endpoint: bool = true): seq[float]", category: "Stats", desc: "n evenly spaced values from a to b; with endpoint the last one is exactly b, without it b is left out. n = 1 gives @[a]; a negative n is a ValueError."),
+  BuiltinDoc(name: "argmin", sig: "argmin(xs: seq[int] | seq[float]): int", category: "Stats", desc: "Index of the first smallest element (of the first NaN if there is one). ValueError for an empty seq."),
+  BuiltinDoc(name: "argmax", sig: "argmax(xs: seq[int] | seq[float]): int", category: "Stats", desc: "Index of the first largest element (of the first NaN if there is one). ValueError for an empty seq.")
 ]
 
 # CONTRACT(16->17,19,22): the REPL reads builtin names/parameters from here instead of keeping its own lists.

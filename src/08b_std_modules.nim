@@ -51,6 +51,12 @@ const
     "floorDiv", "floorMod", "euclDiv", "euclMod", "divmod", "gcd", "lcm", "sgn", "clamp", "isqrt"
   ]
   NativeMathConsts = ["PI", "E", "TAU", "Inf", "NegInf", "NaN"]
+  # Section 23 (round R1), BuiltinDocs category "Random".
+  NativeRandomBuiltins = ["randomize", "rand", "sample", "shuffle", "gauss"]
+  # Section 23 (round S1), BuiltinDocs category "Stats". `sum`, `min`, `max` over a seq are core on purpose (D15): listing them
+  # here would hide the scalar `min` / `max` behind `import stats`.
+  NativeStatsBuiltins = ["prod", "mean", "median", "variance", "varianceS", "stddev", "stddevS", "dot", "cumsum",
+                         "linspace", "argmin", "argmax"]
 
 # Round 3 (20.2 item 6): the types of the native modules. The enum constants `mJan..mDec` and `dMon..dSun` are the members of
 # the types `Month` and `WeekDay` and belong to `times` as well (they are read from those types, never listed twice).
@@ -99,7 +105,7 @@ proc nativeTypeValue(name: string): NType =
   else: NType(nil)
 
 proc nativeModuleNames(): seq[string] =
-  @["times", "json", "html", "math"]
+  @["times", "json", "html", "math", "random", "stats"]
 
 proc nativeMembers(modName: string): seq[string] =
   case modName
@@ -107,6 +113,8 @@ proc nativeMembers(modName: string): seq[string] =
   of "times": @NativeTimesBuiltins
   of "json": @NativeJsonBuiltins
   of "math": @NativeMathBuiltins & @NativeMathConsts
+  of "random": @NativeRandomBuiltins
+  of "stats": @NativeStatsBuiltins
   else: @[]
 
 proc nativeModuleOf(name: string): string =
@@ -114,6 +122,8 @@ proc nativeModuleOf(name: string): string =
   if name in NativeTimesBuiltins: return "times"
   if name in NativeJsonBuiltins: return "json"
   if name in NativeMathBuiltins or name in NativeMathConsts: return "math"
+  if name in NativeRandomBuiltins: return "random"
+  if name in NativeStatsBuiltins: return "stats"
   ""
 
 # Resolves a bare module name (`json`) or `std/<name>` (`std/json`) to the native module name, or `""` when it is a file import.
@@ -122,7 +132,7 @@ proc resolveNativeModuleName(raw: string): string =
   if raw.startsWith("./") or raw.startsWith("../") or raw.endsWith(".nash") or raw.endsWith(".nsh"):
     return ""
   let cand = if raw.startsWith("std/"): raw[4 .. ^1] else: raw
-  if cand in ["times", "json", "html", "math"]: return cand
+  if cand in ["times", "json", "html", "math", "random", "stats"]: return cand
   ""
 
 proc getOrCreateNativeModule(tc: TypeChecker, name: string): ModuleInfo =

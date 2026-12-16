@@ -1,0 +1,12 @@
+# the polar method caches a second value; randomize(seed) must forget it (D8)
+import random
+randomize(42)
+let a = gauss()
+randomize(42)
+let b = gauss()
+echo a == b
+randomize(42)
+let t = gauss()
+randomize(42)
+echo formatFloat(gauss(), ffDecimal, 6)
+echo formatFloat(gauss(), ffDecimal, 6)
