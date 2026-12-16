@@ -1,0 +1,5 @@
+import stats
+echo linspace(0.0, 1.0, 5)
+echo linspace(0.0, 1.0, 4, endpoint = false)
+echo linspace(2.0, 9.0, 1), " ", len(linspace(0.0, 1.0, 0))
+echo linspace(0, 10, 3)

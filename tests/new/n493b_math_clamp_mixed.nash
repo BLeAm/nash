@@ -1,0 +1,4 @@
+# expect-error: 'clamp' requires three ints or three floats
+import math
+let n = 3
+echo clamp(n, 0.0, 1.0)

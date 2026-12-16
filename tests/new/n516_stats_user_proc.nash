@@ -1,0 +1,5 @@
+import stats
+proc mean(xs: seq[float]): string = "mine"
+let xs = @[1.0, 3.0]
+echo mean(xs), " ", stats.mean(xs)
+echo xs.sum(), " ", xs.median()

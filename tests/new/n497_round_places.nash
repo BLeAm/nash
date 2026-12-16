@@ -1,0 +1,13 @@
+import math
+let x = 3.14159
+echo round(x)
+echo round(x, 2)
+echo x.round(3)
+echo round(x, places = 1)
+echo round(-2.5, 0)
+echo round(1234.0, -2)
+echo round(7, 2)
+echo round(2.675, 2)
+echo round(Inf, 2)
+echo round(1.5, 400)
+echo round(1234.5, -400)

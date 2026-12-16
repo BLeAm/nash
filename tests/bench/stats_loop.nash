@@ -1,0 +1,8 @@
+import stats
+var xs: seq[float] = @[]
+for i in 0..<1000000:
+  xs.add(float(i))
+var total = 0.0
+for k in 0..<20:
+  total += sum(xs) + mean(xs)
+echo total

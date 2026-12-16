@@ -87,6 +87,10 @@ type
 proc newScope(parent: TypeScope = nil): TypeScope =
   TypeScope(syms: initTable[string, SymInfo](), overloads: initTable[string, seq[SymInfo]](), parent: parent)
 
+# The enum of `formatFloat`. INVARIANT: same member order as Nim's strutils.FloatFormatMode (13 converts by ordinal).
+let tFloatFormatMode = NType(kind: tkEnum, enumName: "FloatFormatMode",
+                             enumMembers: @["ffDefault", "ffDecimal", "ffScientific"])
+
 # A fresh module context. Without `scope` a new top-level scope is made and seeded with the built-in
 # date/time enum constants (same as newTypeChecker's global scope).
 proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
@@ -97,7 +101,7 @@ proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
                       genericProcs: initTable[string, seq[Stmt]]())
   sc.homeModule = result
   if scope.isNil:
-    for tt in [tMonth, tWeekDay]:
+    for tt in [tMonth, tWeekDay, tFloatFormatMode]:
       for idx, mem in tt.enumMembers:
         sc.syms[mem] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
 
@@ -218,7 +222,8 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
   # requireNativeType / checkNativeConst in 08b); see 04b_times.nim
   for tt in [tDateTime, tDuration, tTimeInterval, tTimezone, tMonth, tWeekDay]:
     result.types[(if tt.kind == tkEnum: tt.enumName else: tt.objName)] = tt
-  for tt in [tMonth, tWeekDay]:
+  result.types["FloatFormatMode"] = tFloatFormatMode
+  for tt in [tMonth, tWeekDay, tFloatFormatMode]:
     for idx, m in tt.enumMembers:
       g.syms[m] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
   result.types["Rune"] = tStr         # a Rune is a string holding exactly one code point (no char type in Nash)

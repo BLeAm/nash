@@ -1,0 +1,5 @@
+import stats
+let xs = @[1.0, 2.0, 3.0, 4.0]
+echo mean(xs), " ", median(xs), " ", variance(xs)
+echo formatFloat(varianceS(xs), ffDecimal, 6)
+echo sum(xs), " ", prod(xs), " ", min(xs), " ", max(xs)

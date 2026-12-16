@@ -200,7 +200,7 @@ proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
     let ex = exportScope(m)
     if not ex.isNil:
       for name, info in ex.syms:
-        if info.isEnumConst and $info.typ in ["Month", "WeekDay"]: continue
+        if info.isEnumConst and $info.typ in ["Month", "WeekDay", "FloatFormatMode"]: continue
         addMemberName(result, name)
       for name, _ in ex.overloads: addMemberName(result, name)
     for name, _ in m.types: addMemberName(result, name)

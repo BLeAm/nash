@@ -1,0 +1,7 @@
+import math
+echo formatFloat(Inf, ffDecimal, 2)
+echo formatFloat(NegInf, ffScientific, 2)
+echo formatFloat(NaN, ffDecimal, 2)
+echo formatFloat(round(-0.4), ffDecimal, 2)
+# 2.675 is stored slightly below 2.675
+echo formatFloat(2.675, ffDecimal, 2)

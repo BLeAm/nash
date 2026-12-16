@@ -1,0 +1,12 @@
+let x = 3.14159
+echo fmt"{x:.3f}"
+echo &"pi = {x:.2f}!"
+echo fmt"{x :.0f}"
+echo fmt"{12345.678:.3e}"
+echo fmt"{x:.3g}"
+echo fmt"{x * 2.0:.1f}"
+let xs = @[1.5, 2.0]
+echo fmt"{xs[0]:.2f} and {xs[1]:.1f}"
+echo fmt"{if x > 3.0: x else: 0.0:.4f}"
+echo fmt"{{x:.3f}}"
+echo fmt"{x}"

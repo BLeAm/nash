@@ -1,0 +1,4 @@
+# expect-error: gauss: sigma must be a finite number
+import random
+randomize(1)
+echo gauss(0.0, -1.0)

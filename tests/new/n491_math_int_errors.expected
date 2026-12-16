@@ -1,0 +1,12 @@
+floorDiv zero
+floorMod zero
+euclDiv zero
+euclMod zero
+divmod zero
+gcd overflow
+gcd overflow 2
+lcm overflow
+lcm overflow 2
+isqrt negative
+clamp reversed
+clamp NaN bound

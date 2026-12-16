@@ -1,0 +1,4 @@
+# expect-error: argument 1 must be float, got float32
+import math
+let f: float32 = 2.0
+echo sqrt(f)

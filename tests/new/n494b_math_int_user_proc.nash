@@ -1,0 +1,6 @@
+import math
+
+proc gcd(a: int, b: int): string = "mine"
+
+echo gcd(1, 2)
+echo math.gcd(12, 18)

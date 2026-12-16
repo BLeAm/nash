@@ -1,0 +1,7 @@
+import stats
+let ys = @[3, 1, 2]
+echo sum(ys), " ", prod(ys), " ", min(ys), " ", max(ys)
+echo mean(ys), " ", median(ys), " ", ys
+echo cumsum(@[1, 2, 3]), " ", cumsum(@[0.5, 0.25])
+echo dot(@[1, 2, 3], @[4, 5, 6]), " ", dot(@[1.5, 2.0], @[2.0, 0.5])
+echo sum(@[9223372036854775807, 1])

@@ -1,0 +1,7 @@
+import math
+echo sqrt(16), " ", pow(2, 3), " ", hypot(3, -4)
+echo abs(-3), " ", abs(2.5), " ", abs(-2.5)
+echo min(3, 7), " ", max(3, 7), " ", min(2.5, 1), " ", max(2.5, 1)
+echo isNaN(min(1.0, sqrt(-1.0))), " ", isNaN(max(sqrt(-1.0), 1.0))
+let x = 9.0
+echo sqrt(x) + sqrt(4)

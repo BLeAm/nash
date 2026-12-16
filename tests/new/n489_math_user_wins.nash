@@ -1,0 +1,7 @@
+import math
+proc sqrt(x: float): float = 42.0
+let E = 5
+echo sqrt(16.0)
+echo E
+echo math.sqrt(16.0)
+echo math.PI > 3.14 and math.E < 2.72

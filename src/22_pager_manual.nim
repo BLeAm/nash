@@ -313,6 +313,7 @@ const ManualSource = """
 true  false   nil                             # bool, nil
 "text\n"      r"raw \d"      TRIPLEQtwo linesTRIPLEQ
 &"x = {x + 1}"                                # interpolation, {{ }}
+&"{ratio:.2f}"                                # float spec .Nf .Ne .Ng
 'say "hi"'    &'{d["k"]}'    r'C:\dir'        # '...' = "...": no \" needed
 re"^\d+$"                                     # Regex (flags: i m s x)
 @[1, 2, 3]    {"a": 1, "b": 2}    {1, 2, 3}   # seq, Table, set
@@ -517,6 +518,43 @@ let u = {1, 2} + {3}                          # + - * < <= > >= on sets
   initTimeInterval(months = 1), dt2 - dt1 is a Duration. Fields: dt.year
   .month .monthday .hour .minute .second .nanosecond .weekday .yearday
   .utcOffset (seconds WEST, as in Nim) .zone. echo dt prints ISO 8601.
+  Numbers: abs(x), min(a, b) and max(a, b) take ints or floats (two of
+  the same kind; an int literal beside a float converts: max(x, 0)) and
+  need no import. `import math` adds the constants PI E TAU Inf NegInf
+  NaN and, on floats: sin cos tan arcsin arccos arctan arctan2 sinh cosh
+  tanh arcsinh arccosh arctanh exp ln log(x, base) log2 log10 pow sqrt
+  cbrt hypot floor ceil round trunc isNaN isInf degToRad radToDeg. IEEE
+  rules, nothing raises: sqrt(-1.0) is NaN, ln(0.0) is -Inf. floor, ceil,
+  round (halves away from zero) and trunc return floats. An int literal
+  converts (sqrt(16)); an int variable does not (sqrt(float(n))). div and
+  mod are unchanged.
+  Integers (also `import math`): floorDiv floorMod (round down), euclDiv
+  euclMod (remainder >= 0), divmod(a, b) = (a div b, a mod b) (truncates,
+  unlike Python), gcd lcm (never negative), isqrt, and on ints or floats
+  sgn(x) (an int) and clamp(x, a, b). A zero divisor raises
+  DivByZeroDefect; a result that does not fit, a negative isqrt argument
+  or clamp bounds with a > b raise RangeDefect.
+  Random numbers (`import random`): randomize(seed) or randomize();
+  rand(max) is 0 .. max inclusive for an int and 0.0 up to max for a
+  float; rand(a, b) is a .. b inclusive; sample(xs); shuffle(xs) on a
+  `var` seq. A seed gives the same sequence on every machine. Without
+  randomize the seed comes from the clock (unlike Nim). rand(1..6) is not
+  supported, and the generator (xoshiro256**) is not for secrets.
+  gauss(mu, sigma) is a normally distributed float (defaults 0.0 and 1.0;
+  sigma must be finite and >= 0). It uses libm's ln, so its last digits
+  can differ between machines, unlike rand.
+  Statistics on a seq[int] or seq[float]: sum(xs), min(xs) and max(xs)
+  need no import. `import stats` adds prod cumsum (same element type),
+  dot(a, b), argmin argmax (an index), linspace(a, b, n, endpoint = true)
+  and, as floats, mean median variance stddev (population) and varianceS
+  stddevS (sample, n - 1). An empty seq is a ValueError, except for sum
+  (0), prod (1) and cumsum (empty). int sums wrap. A NaN element makes
+  min, max and median NaN; argmin and argmax give its index.
+  Float text (no import): formatFloat(x, mode, precision) with ffDefault
+  (C %g), ffDecimal or ffScientific; precision -1..32, default 16. So
+  formatFloat(3.14159, ffDecimal, 2) is 3.14, and ffDecimal with 0 keeps
+  the dot (3.). `import math` also has round(x, places). echo and $ print
+  floats as before. In fmt"..." write {x:.3f} (also .Ne, .Ng) for a float.
 
 ### HTML (HtmlNode)
 ```
@@ -669,8 +707,9 @@ export util                     # re-export (also: export util except a)
                  of the including file and runs again at every execution.
                  `export M` needs M imported first and forwards ALL of its
                  exports.
-  Native         times, json and html are native modules: no file is
-                 read. Their builtins, types and constants need an import.
+  Native         times, json, html, math, random and stats are native: no
+                 file is read. Their builtins, types and constants need an
+                 import.
                  They take every import form above (`import times`,
                  `from json import toJson`, `import html as h`) and work
                  qualified: times.now, html.HtmlNode, times.Month.mJan.

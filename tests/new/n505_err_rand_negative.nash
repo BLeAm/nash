@@ -1,0 +1,3 @@
+# expect-error: max must be >= 0
+import random
+echo rand(-1)

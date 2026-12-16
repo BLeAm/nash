@@ -1,0 +1,2 @@
+proc formatFloat(x: float): string = "mine"
+echo formatFloat(1.0)

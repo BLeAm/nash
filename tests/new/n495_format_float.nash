@@ -1,0 +1,12 @@
+# formatFloat needs no import
+let x = 3.14159
+echo formatFloat(x, ffDecimal, 2)
+echo formatFloat(x, ffDecimal, 4)
+echo formatFloat(12345.678, ffScientific, 3)
+echo formatFloat(1.5)
+echo formatFloat(1.5, ffDefault, -1)
+echo formatFloat(3.0, ffDecimal, 0)
+echo formatFloat(2, ffDecimal, 1)
+echo formatFloat(x, precision = 2)
+echo x.formatFloat(ffDecimal, 3)
+echo formatFloat(x, FloatFormatMode.ffDecimal, 1)

@@ -1,0 +1,2 @@
+# expect-error: builtin of module 'stats': add 'import stats'
+echo mean(@[1.0])

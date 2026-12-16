@@ -3,7 +3,7 @@ import ncolor
 let
   nashPath = "/repos/nsh"
 
-proc runTest(n:string="/home/bleamz/bin/nash") =
+proc runTest(n:string="/home/bleamz/bin/nash_latest") =
   !python3 run_tests.py --nash {n}
 
 proc checkSync() =
@@ -44,4 +44,20 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
   let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
   runTest(&"/repos/nsh/{nash_bin}")
   checkSync()
+
+proc genCode(files:string) =
+  !rm code*.txt
+  var
+    flist = files.split(" ").map((f) => f.strip).join(",")
+    res = !pack.nash src/{{{flist}}}_*.nim -o:./code.txt --size-limit:200
+  echo res
+
+proc genAll(files:string="") =
+  !./genInterface
+  !pack.nash -c:tools-pack.json
+  !pack.nash -c:arch-pack.json
+  if files.len == 0:
+    !pack.nash -c:./all-pack.json
+  else:
+    genCode(files)
 

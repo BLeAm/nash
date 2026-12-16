@@ -1,0 +1,5 @@
+import random
+randomize(0)
+for i in 1..8: echo rand(9)
+randomize(0)
+for i in 1..6: echo rand(-5, 5)

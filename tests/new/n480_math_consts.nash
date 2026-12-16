@@ -1,0 +1,8 @@
+import math
+echo PI > 3.14159 and PI < 3.1416
+echo TAU == 2.0 * PI
+echo E > 2.71828 and E < 2.71829
+echo isInf(Inf), " ", isInf(NegInf), " ", isInf(PI)
+echo isNaN(NaN), " ", NaN == NaN
+echo math.PI == PI
+echo NegInf < 0.0 and Inf > 0.0

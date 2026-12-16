@@ -1,0 +1,20 @@
+import math
+
+proc show(a: int, b: int) =
+  echo a, " ", b, " | ", floorDiv(a, b), " ", floorMod(a, b), " | ", euclDiv(a, b), " ", euclMod(a, b)
+  let (q, r) = divmod(a, b)
+  echo "divmod ", q, " ", r
+
+show(7, 2)
+show(-7, 2)
+show(7, -2)
+show(-7, -2)
+show(-6, 3)
+show(0, -5)
+show(5, -1)
+
+let lo = -9223372036854775807 - 1
+echo floorDiv(lo, -1), " ", floorMod(lo, -1)
+echo euclDiv(-1, lo), " ", euclMod(-1, lo)
+let seven = 7
+echo seven.floorMod(-3)

@@ -1,0 +1,4 @@
+# expect-error: sample: empty seq
+import random
+var xs: seq[int] = @[]
+echo sample(xs)

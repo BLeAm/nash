@@ -5,5 +5,5 @@
   "src/*.nim"
 ],
 "exclude":[],
-"output": "arch.txt"
+"output": "code.txt"
 }

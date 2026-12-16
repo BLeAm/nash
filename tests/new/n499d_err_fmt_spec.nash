@@ -1,0 +1,3 @@
+# expect-error: Unsupported format spec
+let x = 1.5
+echo fmt"{x:>8}"

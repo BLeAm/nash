@@ -1,0 +1,11 @@
+import math
+import times
+let t0 = epochTime()
+var acc = 0.0
+var i = 0
+while i < 1000000:
+  let x = float(i) * 0.001
+  acc += sqrt(x) + sin(x) + floor(x)
+  i += 1
+echo acc > 0.0
+echo "seconds: ", epochTime() - t0

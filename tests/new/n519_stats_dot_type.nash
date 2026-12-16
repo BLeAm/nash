@@ -1,0 +1,3 @@
+# expect-error: two seqs of the same element type
+import stats
+echo dot(@[1], @[1.0])

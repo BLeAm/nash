@@ -1,0 +1,3 @@
+import math as m
+echo m.sqrt(9.0)
+echo m.TAU > 6.28

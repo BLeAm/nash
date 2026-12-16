@@ -1,0 +1,17 @@
+import math
+echo sqrt(16.0)
+echo hypot(3.0, 4.0)
+echo pow(2.0, 10.0)
+echo exp(0.0), " ", ln(1.0), " ", log2(8.0)
+echo sin(0.0), " ", cos(0.0), " ", tan(0.0)
+echo arctan2(0.0, 1.0)
+echo abs(cbrt(27.0) - 3.0) < 0.000000000001
+echo abs(log10(1000.0) - 3.0) < 0.000000000001
+echo abs(log(8.0, 2.0) - 3.0) < 0.000000000001
+echo abs(degToRad(180.0) - PI) < 0.000000000001
+echo abs(radToDeg(PI) - 180.0) < 0.000000000001
+echo abs(sin(PI / 6.0) - 0.5) < 0.000000000001
+echo abs(arcsin(1.0) - PI / 2.0) < 0.000000000001
+echo abs(tanh(0.0)) < 0.000000000001 and abs(sinh(0.0)) < 0.000000000001 and abs(cosh(0.0) - 1.0) < 0.000000000001
+echo abs(arctan(1.0) * 4.0 - PI) < 0.000000000001
+echo abs(arccos(1.0)) < 0.000000000001 and abs(arcsinh(0.0)) < 0.000000000001 and abs(arctanh(0.0)) < 0.000000000001 and abs(arccosh(1.0)) < 0.000000000001

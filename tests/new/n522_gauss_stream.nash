@@ -1,0 +1,7 @@
+# gauss uses 4 draws for the first value of a pair and none for the second
+import random
+randomize(42)
+echo formatFloat(gauss(), ffDecimal, 6)
+echo rand(9), " ", rand(9), " ", rand(9)
+echo formatFloat(gauss(), ffDecimal, 6)
+echo formatFloat(gauss(), ffDecimal, 6)
