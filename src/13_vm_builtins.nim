@@ -239,6 +239,11 @@ proc addAppends(args: seq[Expr]): bool =
   args.len == 2 and not args[0].typ.isNil and not args[1].typ.isNil and args[0].typ.kind == tkSeq and args[1].typ.kind == tkSeq and
     not args[0].typ.seqElem.isNil and not sameType(args[0].typ.seqElem, args[1].typ)
 
+# CONTRACT(evalBuiltin): no closure inside `evalBuiltin`. A closure that captures one of its parameters or locals makes Nim
+# allocate the environment on the heap at EVERY builtin call; put it in a proc of its own, like this one (24, P5).
+proc sortByProc(vm: VM, items: var seq[Val], sortFn: ProcRef) =
+  items.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
+
 proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[Expr], line: int): (bool, Val) =
   template av(i: int): Val = vm.evalArg(fp, curClosure, args[i], name, line, i == 0)
   try:
@@ -1247,8 +1252,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       let sortSrc = av(0)
       var sortItems = elemsOf(sortSrc)
       if args.len == 2:
-        let sortFn = av(1).vProc
-        sortItems.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
+        vm.sortByProc(sortItems, av(1).vProc)
       else:
         sortItems.sort(cmpVals)
       if name == "sorted":

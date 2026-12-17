@@ -1,0 +1,19 @@
+# n541: user calls, builtin calls, calls through a variable and field reads
+proc add2(a: int, b: int): int =
+  return a + b
+proc fib(n: int): int =
+  if n < 2:
+    return n
+  return fib(n - 1) + fib(n - 2)
+let xs = @[1, 2, 3]
+let t = (a: 5, b: 6)
+let tab = {"k": 1, "m": 2}
+let g = add2
+var total = 0
+for i in 0 ..< 3:
+  total = add2(total, len(xs))
+  total += xs.len + t.a + t.b + tab.len
+  total += int(float(i))
+  total += g(i, 1)
+echo total
+echo fib(10)

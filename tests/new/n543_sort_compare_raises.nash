@@ -1,0 +1,9 @@
+# n543: a compare proc that raises leaves the container as it was
+proc bad(a: int, b: int): int =
+  raise newException(ValueError, "boom")
+var xs = @[2, 3, 1]
+try:
+  sort(xs, bad)
+except ValueError:
+  echo "caught"
+echo xs[0], xs[1], xs[2]

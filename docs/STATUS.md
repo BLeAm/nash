@@ -10,7 +10,13 @@ M2 `math-2-int` (rev 120) and F1a `fmt-1-float` (rev 121): `run_tests.py` 419 pa
 
 R1 `rand-1-xoshiro` (rev 123) and F1b `fmt-2-spec` (rev 124): `run_tests.py` 434 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 370 builtins typed, 376 documented rows).
 
-S1 `stats-1-seq` (rev 126), latest verified state: `run_tests.py` 444 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 383 builtins typed, 389 documented rows); `run_repl_tests.py` 16 tests, 0 failed.
+S1 `stats-1-seq` (rev 126): `run_tests.py` 444 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 383 builtins typed, 389 documented rows); `run_repl_tests.py` 16 tests, 0 failed.
+
+P1 `perf-1-range-in-case` (rev 130, test fix rev 131): `run_tests.py` 460 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
+
+P5 `perf-5-builtin-env` (rev 136), latest verified state: `run_tests.py` 466 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
+
+P2 `perf-2-vm-types-guard` (rev 133): `run_tests.py` 464 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
 
 
 Language features completed so far: bitwise operators, hex/bin/oct literals, `case`/`if`/`try` as values
@@ -40,3 +46,4 @@ The maintainer edits this table; assistants read it first (it was in 14.9).
 | `byte`/`uint8`, sized numerics (`int8..uint64`, `float32`), binary packing/encoding & `FileStream` I/O (patches `bin-1-types-literals` … `bin-4-repl-manual`, plan in section 21) | Claude / Gemini / ChatGPT | feat/binary-streams | 03e (new), 04, 06, 08, 09, 10, 13, 16, 17, 19, 22, 24 | round 1 `bin-1-types-literals` done (rev 89, 317 tests green); round 2 `bin-2-bytes-pack` done (rev 91, 327 tests green); round 3 `bin-3-file-streams` done (rev 92, 333 tests green); round 4 `bin-4-repl-manual` done (rev 94, 336 tests green); section 21 finished |
 | Binary follow-up: hardening of sized ints / JSON / uint64 (A `bin-5-hardening`), inline wrap of sized arithmetic (B `bin-6-inline-wrap`), packed `seq[byte]` storage (C `bin-7a-seq-accessors`, `bin-7b-packed-bytes`); plan in 21.8 | Claude (planned; any assistant) | dev-byte_uint8 | A: 04, 05, 06, 09, 10, 13, 16; B: 04, 10, 11, 13, 14, 15; C: every file that touches `vSeq` (04, 05, 13, 14, 15, 17 + others found by grep) | A done (rev 98, confirmed green); B done (rev 100, confirmed green); C1 done (rev 103, confirmed green); C2 done (rev 104, confirmed green); state per round: 21.8.7 |
 | Nimony-style unnamed `break` (loops only) and `when isMainModule:` (patches `break-1-loop-only`, `when-1-main-module`; plan in section 22) | Claude (planned; any assistant) | fixBlockBehave_whenIsMain (base `9c80e06`) | R1: 11, 15 (+ 07, 10, 14 if the verification asks for it), 22 manual; R2: 04 (hotspot: one `Stmt` flag), 07, 08 (`ModuleInfo.isMain`), 11, 22 manual (16, 21, 24, 25 unchanged: every start mode goes through `newTypeChecker`) | done: plan (rev 113); R1 `break-1-loop-only` (rev 114) and R2 `when-1-main-module` (rev 115, built on top of R1) confirmed green in one run (rev 116, 389 tests, 15 REPL tests); section 22 finished; state per round: 22.7 |
+| Performance tune: range boundaries, O(1) `in` range, `skCase` loop, `vm.types` guards, gated dispatch / `ExecSig` work (patches `perf-1-range-in-case`, `perf-2-vm-types-guard`, gate H, `perf-3-call-dispatch`, `perf-4-slim-execsig`; plan in section 24) | Claude (planned; any assistant) | perf-tune-17122026 (base `aab25ed`) | P1: 14, 15; P2: 14 (+ 04 read-only); P3: 04 (hotspot: one `Expr` field), 10, 13, 14; P4: 12, 14, 15 (+ 16, 21 callers) | plan delivered (rev 129); P1 done (rev 131, confirmed green); P2 done (rev 133, confirmed green); gate H: P3 and P4 dropped (rev 135); P5 done (rev 136, confirmed green), section finished; state per round: 24.7 |

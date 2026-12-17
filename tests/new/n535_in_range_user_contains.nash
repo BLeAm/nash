@@ -1,0 +1,6 @@
+# n535: a user-defined `contains` still wins over the range fast path (the call is rewritten before the VM)
+proc contains(s: seq[int], x: int): bool =
+  echo "user contains"
+  return true
+let b = 100 in 1 .. 3
+echo b

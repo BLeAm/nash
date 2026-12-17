@@ -1,0 +1,22 @@
+# n532: the range expression a .. b / a ..< b at the edges of int
+let maxInt = 9223372036854775807
+let minInt = -9223372036854775807 - 1
+let e1 = 0 ..< minInt
+echo e1.len
+let e2 = 5 .. 4
+echo e2.len
+let e3 = 5 ..< 5
+echo e3.len
+let e4 = (maxInt - 2) .. maxInt
+echo e4.len
+echo e4[0]
+echo e4[2]
+let e5 = minInt ..< (minInt + 2)
+echo e5.len
+echo e5[0]
+echo e5[1]
+let e6 = minInt .. minInt
+echo e6.len
+echo e6[0]
+let e7 = 1 .. 4
+echo e7.len

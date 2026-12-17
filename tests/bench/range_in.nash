@@ -1,0 +1,10 @@
+import times
+let t0 = epochTime()
+var hits = 0
+var i = 0
+while i < 1000000:
+  if i in 0 ..< 1000:
+    hits += 1
+  i += 1
+echo hits
+echo "seconds: ", epochTime() - t0

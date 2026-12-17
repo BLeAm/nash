@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 128** (2026-12-17). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 137** (2026-12-18). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -36,6 +36,7 @@ Until rev 116 this was one 373 KB file. It is now split by purpose. **Section nu
 | 21 | `byte`/`uint8`, Sized Numerics, Binary Packing & `FileStream` I/O — roadmap and status | `docs/roadmaps/21-binary.md` |
 | 22 | Unnamed `break` leaves loops only, and `when isMainModule:` — roadmap and status | `docs/roadmaps/22-break-when.md` |
 | 23 | Native `math`, `random`, `stats` modules, float formatting, packed `seq[float]` — roadmap and status | `docs/roadmaps/23-math-random-stats.md` |
+| 24 | Performance tune: range boundaries, O(1) `in` range, VM hot-path guards, measured dispatch work — roadmap and status | `docs/roadmaps/24-perf-tune.md` |
 | 14.9 (work board table) | moved out of section 14 | `docs/STATUS.md` |
 | — | Last verified state, completed features | `docs/STATUS.md` |
 | — | Revision history (rev 1 …) | `docs/HISTORY.md` |

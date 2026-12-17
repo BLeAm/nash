@@ -1,0 +1,19 @@
+# n542: sort / sorted with a user compare proc after it moved out of evalBuiltin
+proc desc(a: int, b: int): int =
+  return b - a
+var xs = @[3, 1, 4, 1, 5]
+let ys = sorted(xs, desc)
+echo ys[0], ys[1], ys[2], ys[3], ys[4]
+echo xs[0], xs[1], xs[2]
+sort(xs, desc)
+echo xs[0], xs[1], xs[2], xs[3], xs[4]
+sort(xs)
+echo xs[0], xs[4]
+proc dist(a: int): int =
+  if a < 10:
+    return 10 - a
+  return a - 10
+proc near(a: int, b: int): int =
+  return dist(a) - dist(b)
+let zs = sorted(@[1, 12, 9, 20], near)
+echo zs[0], " ", zs[1], " ", zs[2], " ", zs[3]

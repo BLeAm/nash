@@ -348,21 +348,26 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     # Fast zero-allocation integer range loop
     if s.forIsRange:
       let lo = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binLeft).vInt
-      var hi = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binRight).vInt
-      if not s.forRangeIncl: dec hi
-      let slot = s.forSlots[0]
-      var idx = lo
-      while idx <= hi:
-        if s.forIsGlobal: vm.globals[slot] = Val(kind: vkInt, vInt: idx)
-        else: vm.regs[fp + slot] = Val(kind: vkInt, vInt: idx)
-        for st in s.forBody:
-          let sig = vm.execStmt(fp, curClosure, st)
-          if sig.kind == sigReturn: return sig
-          if sig.kind == sigBreak:
-            if sig.label.len > 0: return sig
-            return ExecSig(kind: sigNone)
-          if sig.kind == sigContinue: break
-        inc idx
+      let rawHi = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binRight).vInt
+      let hasItems = if s.forRangeIncl: lo <= rawHi else: lo < rawHi
+      if hasItems:
+        # INVARIANT: `hi` is computed only for a non-empty range (lo < rawHi, so rawHi > low(int)), and idx is
+        # compared with hi BEFORE it is incremented, so neither step can wrap (24.3 D2).
+        let hi = if s.forRangeIncl: rawHi else: rawHi - 1
+        let slot = s.forSlots[0]
+        var idx = lo
+        while true:
+          if s.forIsGlobal: vm.globals[slot] = Val(kind: vkInt, vInt: idx)
+          else: vm.regs[fp + slot] = Val(kind: vkInt, vInt: idx)
+          for st in s.forBody:
+            let sig = vm.execStmt(fp, curClosure, st)
+            if sig.kind == sigReturn: return sig
+            if sig.kind == sigBreak:
+              if sig.label.len > 0: return sig
+              return ExecSig(kind: sigNone)
+            if sig.kind == sigContinue: break
+          if idx == hi: break
+          inc idx
       return ExecSig(kind: sigNone)
 
     let it = vm.callUfcsOrExpr(fp, curClosure, s.forIter)
@@ -449,12 +454,13 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
   of skCase:
     let cv = vm.callUfcsOrExpr(fp, curClosure, s.caseExpr)
-    for br in s.caseBranches:
+    # NOTE(design): index access on purpose, like skIf: `for br in s.caseBranches` binds a COPY of the (pats, body) tuple.
+    for bi in 0 ..< s.caseBranches.len:
       var matched = false
-      for pat in br.pats:
-        let pv = vm.callUfcsOrExpr(fp, curClosure, pat.val)
-        if pat.isRange:
-          let hv = vm.callUfcsOrExpr(fp, curClosure, pat.hiVal)
+      for pj in 0 ..< s.caseBranches[bi].pats.len:
+        let pv = vm.callUfcsOrExpr(fp, curClosure, s.caseBranches[bi].pats[pj].val)
+        if s.caseBranches[bi].pats[pj].isRange:
+          let hv = vm.callUfcsOrExpr(fp, curClosure, s.caseBranches[bi].pats[pj].hiVal)
           case cv.kind
           of vkInt: matched = cv.vInt >= pv.vInt and cv.vInt <= hv.vInt
           of vkEnum: matched = cv.vEnumOrd >= pv.vEnumOrd and cv.vEnumOrd <= hv.vEnumOrd
@@ -464,8 +470,8 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
           matched = (cv == pv)
         if matched: break
       if matched:
-        for st in br.body:
-          let sig = vm.execStmt(fp, curClosure, st)
+        for si in 0 ..< s.caseBranches[bi].body.len:
+          let sig = vm.execStmt(fp, curClosure, s.caseBranches[bi].body[si])
           if sig.kind != sigNone: return sig
         return ExecSig(kind: sigNone)
     for st in s.caseElse:
