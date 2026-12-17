@@ -1,3 +1,8 @@
+# a - b for a >= 0 without wrapping: saturates at high(int) when b is very negative (also b == low(int)).
+proc subSat(a, b: int): int =
+  if b < 0 and a > high(int) + b: high(int)
+  else: a - b
+
 # ---- bitwise shift helpers: shl/shr are logical (like Nim), ashr is arithmetic ----
 # Shift counts >= 64 saturate (shl/shr -> 0, ashr -> 0 or -1); negative counts are an error.
 proc nashShl(a, b: int, line: int): int =
@@ -212,13 +217,43 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       if lv.kind != vkObject: return Val(kind: vkBool, vBool: false)
       return Val(kind: vkBool, vBool: excParentChainHas(lv.vObj.typ, e.binRight.identName))
     of fboGeneric:
+      # NOTE(design): `x in a .. b` is a comparison, the range is never built. Decided from the static types (all three
+      # operands int), so nothing is evaluated twice; every other shape takes the generic path below unchanged.
+      if e.binRight.kind == ekBinary and (e.binOp == "in" or e.binOp == "notin") and
+         (e.binRight.binOp == ".." or e.binRight.binOp == "..<") and
+         e.binRight.wrapBits == 0 and e.binRight.fastOp == fboGeneric and
+         not e.binLeft.typ.isNil and e.binLeft.typ.kind == tkInt and
+         not e.binRight.binLeft.typ.isNil and e.binRight.binLeft.typ.kind == tkInt and
+         not e.binRight.binRight.typ.isNil and e.binRight.binRight.typ.kind == tkInt:
+        let xv = vm.evalExpr(fp, curClosure, e.binLeft)
+        let lov = vm.evalExpr(fp, curClosure, e.binRight.binLeft)
+        let hiv = vm.evalExpr(fp, curClosure, e.binRight.binRight)
+        let inclHi = e.binRight.binOp == ".."
+        # no arithmetic on the bounds, so nothing can wrap; uint64 values compare as unsigned
+        let inR =
+          if xv.vUns or lov.vUns or hiv.vUns:
+            cast[uint64](xv.vInt) >= cast[uint64](lov.vInt) and
+              (if inclHi: cast[uint64](xv.vInt) <= cast[uint64](hiv.vInt) else: cast[uint64](xv.vInt) < cast[uint64](hiv.vInt))
+          else:
+            xv.vInt >= lov.vInt and (if inclHi: xv.vInt <= hiv.vInt else: xv.vInt < hiv.vInt)
+        return Val(kind: vkBool, vBool: if e.binOp == "in": inR else: not inR)
       let l = vm.evalExpr(fp, curClosure, e.binLeft)
       let r = vm.evalExpr(fp, curClosure, e.binRight)
       case e.binOp
       of "..", "..<":
-        let hi = if e.binOp == "..": r.vInt else: r.vInt - 1
-        var xs = newSeqOfCap[Val](max(0, hi - l.vInt + 1))
-        for n in l.vInt .. hi: xs.add(Val(kind: vkInt, vInt: n))
+        # INVARIANT: an empty range never computes `hi`, so `r.vInt - 1` cannot wrap (24.3 D2, D4).
+        let inclHi = e.binOp == ".."
+        if (if inclHi: l.vInt > r.vInt else: l.vInt >= r.vInt):
+          return newSeqVal(@[])
+        let hi = if inclHi: r.vInt else: r.vInt - 1
+        let span = cast[uint64](hi) - cast[uint64](l.vInt)          # modular, exact because l.vInt <= hi
+        # the capacity is only a hint: clamped, an exact preallocation of a gigantic span only moves the failure earlier
+        var xs = newSeqOfCap[Val](if span >= uint64(1 shl 24): 1 shl 24 else: int(span) + 1)
+        var n = l.vInt
+        while true:
+          xs.add(Val(kind: vkInt, vInt: n))
+          if n == hi: break                              # never increments past hi (hi may be high(int))
+          inc n
         return newSeqVal(xs)
       of "==": return Val(kind: vkBool, vBool: l == r)
       of "!=": return Val(kind: vkBool, vBool: l != r)
@@ -326,9 +361,11 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
     let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
     let totalLen = if t.kind == vkStr: t.vStr.len else: sqLen(t.vSeq)
-    let lo = max(0, if e.slStartBack: totalLen - sRaw else: sRaw)
-    var hi = if e.slEndBack: totalLen - eRaw else: eRaw
-    if e.slExcl: dec hi
+    let lo = max(0, if e.slStartBack: subSat(totalLen, sRaw) else: sRaw)
+    var hi = if e.slEndBack: subSat(totalLen, eRaw) else: eRaw
+    if e.slExcl:
+      if hi == low(int): hi = -1          # `a ..< low(int)` is empty (lo >= 0 > hi); `dec hi` would wrap
+      else: dec hi
     hi = min(totalLen - 1, hi)
     if t.kind == vkStr:
       if lo > hi or totalLen == 0: Val(kind: vkStr, vStr: "")
@@ -338,7 +375,9 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       else: sqSliceVal(t.vSeq, lo, hi)
 
   of ekDot:
-    if e.dotTarget.kind == ekIdent and e.dotTarget.identName in vm.types:
+    # CONTRACT(10->14): the checker binds an identifier it reads as a value (`bindIdent` sets `vaKind`); a type name (`Color.red`)
+    # stays vaUnresolved. So a bound target never needs the string lookup in `vm.types` (24.3 D5).
+    if e.dotTarget.kind == ekIdent and e.dotTarget.vaKind == vaUnresolved and e.dotTarget.identName in vm.types:
       let et = vm.types[e.dotTarget.identName]
       if et.kind == tkEnum:
         return Val(kind: vkEnum, vEnumOrd: et.enumMembers.find(e.dotField), vEnumType: et)
@@ -409,7 +448,9 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     ))
 
   of ekCall:
-    if e.callTarget.kind == ekIdent and e.callTarget.identName in vm.types:
+    # A user proc call (`callUser`) and a call through a variable are never object constructors (24.3 D5).
+    if not e.callUser and e.callTarget.kind == ekIdent and e.callTarget.vaKind == vaUnresolved and
+       e.callTarget.identName in vm.types:
       let ot = vm.types[e.callTarget.identName]
       if ot.kind == tkObject:
         var provided = initFieldMap(e.callNamed.len + 1)

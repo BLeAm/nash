@@ -1,0 +1,10 @@
+# n540: a local variable named like an object type is read as the variable
+type Point = object
+  x: int
+  y: int
+proc f(): int =
+  let Point = (x: 40, y: 2)
+  return Point.x + Point.y
+echo f()
+let p = Point(x: 1, y: 2)
+echo p.x + p.y

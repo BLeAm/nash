@@ -158,3 +158,12 @@ docs-r1-green
 stats-1-seq
 docs-s1-green
 rand-2-gauss
+docs-perf-tune-plan
+perf-1-range-in-case
+perf-1-fix-tests
+docs-perf-1-green
+perf-2-vm-types-guard
+docs-perf-2-green
+docs-perf-gate-h
+perf-5-builtin-env
+docs-perf-5-green

@@ -1,0 +1,31 @@
+# n531: control flow in integer range loops, also at the largest int
+let maxInt = 9223372036854775807
+for i in 1 .. 5:
+  if i == 2:
+    continue
+  if i == 4:
+    break
+  echo "a", i
+for i in 1 .. 2:
+  for j in (maxInt - 1) .. maxInt:
+    if j == maxInt:
+      continue
+    echo i, ":", j
+proc firstOver(n: int): int =
+  for k in 1 .. 100:
+    if k * k > n:
+      return k
+  return -1
+echo firstOver(10)
+echo firstOver(100000)
+proc countTop(): int =
+  var s = 0
+  for k in (maxInt - 1) .. maxInt:
+    s += 1
+  return s
+echo countTop()
+var total = 0
+for i in 0 ..< 4:
+  for j in 0 ..< 4:
+    total += i * j
+echo total

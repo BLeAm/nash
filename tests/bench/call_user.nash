@@ -1,0 +1,8 @@
+import times
+proc fib(n: int): int =
+  if n < 2:
+    return n
+  return fib(n - 1) + fib(n - 2)
+let t0 = epochTime()
+echo fib(27)
+echo "seconds: ", epochTime() - t0

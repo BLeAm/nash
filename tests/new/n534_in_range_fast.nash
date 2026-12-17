@@ -1,0 +1,37 @@
+# n534: `x in a .. b` / `x notin a .. b` with integer operands (the range is not built)
+let maxInt = 9223372036854775807
+let minInt = -9223372036854775807 - 1
+let a1 = 5 in 0 ..< 0
+echo a1
+let a2 = 5 in 5 .. 5
+echo a2
+let a3 = 7 in minInt .. maxInt
+echo a3
+let a4 = minInt in minInt .. maxInt
+echo a4
+let a5 = maxInt in minInt ..< maxInt
+echo a5
+let a6 = minInt in minInt ..< maxInt
+echo a6
+let n1 = -3
+let a7 = n1 in (-5) .. (-1)
+echo a7
+let a8 = n1 notin (-5) .. (-1)
+echo a8
+let a9 = 10 notin 0 ..< 10
+echo a9
+let b1 = 9 notin 0 ..< 10
+echo b1
+let b2 = 0 in 0 ..< 1000
+echo b2
+proc px(): int =
+  echo "x"
+  return 5
+proc plo(): int =
+  echo "lo"
+  return 1
+proc phi(): int =
+  echo "hi"
+  return 9
+let t = px() in plo() .. phi()
+echo t

@@ -1,0 +1,14 @@
+import times
+type Point = object
+  x: int
+  y: int
+let xs = @[1, 2, 3]
+let p = Point(x: 1, y: 2)
+let t0 = epochTime()
+var total = 0
+var i = 0
+while i < 1000000:
+  total += xs.len + p.x + p.y
+  i += 1
+echo total
+echo "seconds: ", epochTime() - t0

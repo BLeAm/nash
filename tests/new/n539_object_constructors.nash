@@ -1,0 +1,24 @@
+# n539: object constructors still resolve after the vm.types guard
+type Point = object
+  x: int
+  y: int
+type Kind = enum
+  kNum, kText
+type Node = object
+  case kind: Kind
+  of kNum:
+    num: int
+  of kText:
+    text: string
+let p = Point(x: 1, y: 2)
+echo p.x, " ", p.y
+proc mk(n: int): Point =
+  return Point(x: n, y: n * 2)
+var sum = 0
+for i in 0 ..< 4:
+  let q = mk(i)
+  sum += q.x + q.y
+echo sum
+let a = Node(kind: Kind.kNum, num: 7)
+let b = Node(kind: kText, text: "hi")
+echo a.num, " ", b.text
