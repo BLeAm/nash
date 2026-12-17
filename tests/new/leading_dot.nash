@@ -1,0 +1,19 @@
+let xs = @[1, 2, 3, 4]
+var
+  total = xs
+    .filter((x) => x > 1)
+
+    # a comment inside the chain
+    .map((x) => x * 10)
+    .sum
+echo total
+if true:
+  let n = "a b c"
+    .split(" ")
+    .len
+  echo n
+let b = "a.bak"
+  .endsWith ".bak"
+echo b
+echo (xs
+  .len)
