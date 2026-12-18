@@ -19,8 +19,8 @@ type
   FileModel = object
     content: string
     files: seq[string]
-
 let
+  scrPath = getScriptPath()
   argv = parseArgs()
   config_name = block:
     var res = "pack.json"
@@ -43,7 +43,6 @@ let
       config.output
     else:
       "result.txt"
-var
   files = block:
     var
       masterResult:set[string]
@@ -63,22 +62,16 @@ var
         masterResult = walkDirRec(".").filter((f) => not(
           f.startsWith("./.")
         )).toHashSet
-    let
-      all = masterResult.toSeq
-      matchExcl = all.globFilter(config.exclude)
-      exclFO = (all.toHashSet - matchExcl.toHashSet)
-      scrPath = getScriptPath()
-      prepare = exclFO.toSeq.join('\n')
-      nowHash = now().toUnix
-      filename = &"/tmp/pack_args_{nowHash}"
 
-    writeFile(filename, prepare)
-    !?{scrPath}/blibs/fobin {filename}
-    # shOut(&"{scrPath}/blibs/fobin {filename}")
-    masterResult = filename.readFile.splitLines.toHashSet
-    !rm {filename}
-
-    masterResult.toSeq
+    var
+      excl = masterResult.toSeq.globFilter(config.exclude)
+      p = startProcess(&"{scrPath}/blibs/fobin")
+    for f in masterResult - excl.toHashSet:
+      p.writeStdin(f & "\n")
+    #filter binary file out by send it to fobin to check.
+    p.writeStdin("quit(0)\n")
+    p.wait
+    p.readStdout.splitLines.map(f => f.strip).filter(f => f.len > 0)
 
 proc writeHeader(rfile:string, config:Config) =
   var
@@ -156,3 +149,4 @@ case mode
       wData &= &"{header}{data}{footer}"
     rfile.appendFile(wData)
     echo &"Wrote: {files.len} file(s) into -> {rfile}"
+

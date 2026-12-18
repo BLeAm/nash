@@ -200,6 +200,15 @@ proc readInteractiveBlock(ed: LineEditor, pVisFirst, pStyledFirst, pVisCont, pSt
       menuIdx = -1
       continue
 
+    # Arrow keys move inside an open completion menu (the menu stays open)
+    if menuMatches.len > 0 and ev.kind in {kkLeft, kkRight, kkUp, kkDown}:
+      menuIdx = menuMove(menuIdx, menuMatches.len, menuNumCols(menuMatches), ev.kind)
+      let curLine = blkLines[curRow]
+      let chosen = menuMatches[menuIdx]
+      blkLines[curRow] = curLine[0 ..< menuReplaceStart] & chosen & curLine[curCol .. ^1]
+      curCol = menuReplaceStart + chosen.len
+      continue
+
     if ev.kind notin {kkTab, kkShiftTab}:
       menuMatches.setLen(0)
       menuIdx = -1

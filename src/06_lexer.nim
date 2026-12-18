@@ -230,6 +230,27 @@ proc nextLineIndent(src: string, start: int): int =
     return col
   0
 
+# Is the first line at or after src[start] that is neither blank nor a comment a `.name` continuation line?
+# pos: index of its '.', or -1; skipped: blank/comment lines before it; col: its indentation.
+proc dotContinuation(src: string, start: int): tuple[pos, skipped, col: int] =
+  var j = start
+  var skipped = 0
+  while j < src.len:
+    var col = 0
+    while j < src.len and src[j] == ' ':
+      inc col
+      inc j
+    if j >= src.len: break
+    if src[j] in {'\n', '\r', '#'}:
+      while j < src.len and src[j] != '\n': inc j
+      inc j
+      inc skipped
+      continue
+    if src[j] == '.' and not (j + 1 < src.len and src[j + 1] == '.'):   # not `..` / `..<`
+      return (j, skipped, col)
+    break
+  (-1, 0, 0)
+
 # Does the `(` at token index `i` (closed at `m`) hold statements? Yes when it starts with a statement keyword, or when a ';' or a line
 # break between the end of one expression and the start of the next stands at its top level (nested brackets are skipped).
 proc parenHoldsStmts(toks: seq[Token], closeOf: seq[int], i, m: int): bool =
@@ -377,11 +398,17 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
     of '#':
       while i < src.len and src[i] != '\n': inc i
     of '\n':
+      let cont = dotContinuation(src, i + 1)
       if parenDepth == 0:
+        # No tokNewline / tokIndent: the parser sees one logical line; token line numbers stay the real ones.
+        if cont.pos >= 0 and cont.col > indentStack[^1] and result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
+          line += 1 + cont.skipped
+          i = cont.pos
+          continue
         if result.len > 0 and result[^1].kind notin {tokNewline, tokIndent}:
           result.add(Token(kind: tokNewline, line: line))
         atLineStart = true
-      elif parenKinds.len > 0 and parenKinds[^1] == '(' and not (result.len > 0 and isSoftNl(result[^1])):
+      elif cont.pos < 0 and parenKinds.len > 0 and parenKinds[^1] == '(' and not (result.len > 0 and isSoftNl(result[^1])):
         result.add(Token(kind: tokNewline, lexeme: "s" & $nextLineIndent(src, i + 1), line: line))
       inc line; inc i
     of '(':

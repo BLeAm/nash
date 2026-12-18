@@ -1,13 +1,17 @@
 
 {
   "prelude":"This is a consolidated file that combines the contents of multiple files into one for easier sharing/sending. ",
-"include":[],
+"include":[
+  "nash.nim",
+  "./src/*.nim"
+],
 "exclude":[
   "./**/*.md",
   "./buildNash",
   "./genInterface",
   "./*.nash",
   "./*.txt",
+  "./*.bak",
   "./genInterface.*",
   "./*.json",
   "./*.py",

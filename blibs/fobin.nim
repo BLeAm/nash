@@ -29,16 +29,11 @@ proc isBinaryFile(path: string, sampleSize = 8192): bool =
 
 when isMainModule:
   var
-    filename = try:commandLineParams()[0] except: ""
+    filename:string
 
-    resultList:seq[string] = @[]
-    files = block:
-      var
-        data = readFile(filename)
-        res = data.splitLines
-      res
-  for f in files:
-    if f.isBinaryFile: continue
-    resultList.add f
-  writeFile(filename, resultList.join("\n"))
-  
+  while true:
+    filename = stdin.readLine
+    if not filename.isBinaryFile:
+      echo filename
+    if filename == "quit(0)":
+      break

@@ -298,6 +298,8 @@ const ManualSource = """
                  line break (`echo 1; echo 2`). Lines continue freely inside
                  (), [] and {}; ';' is an error in [] and {}. A () that
                  holds statements is a statement-list expression (5).
+                 A line that starts with '.' and is indented deeper than
+                 its block continues the line before (method chains).
   echo           `echo a, b` prints the values joined WITHOUT a separator
                  and ends the line.
   Reserved words:
