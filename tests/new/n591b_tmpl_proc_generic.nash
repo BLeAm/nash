@@ -1,0 +1,6 @@
+proc same[T](x: T): T = x
+template same(x: string, n: int): string = x & $n
+
+echo same(4)
+echo same(true)
+echo same("a", 2)

@@ -21,6 +21,7 @@ type
     curIsFunc: bool # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     genericTypes: Table[string, Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     genericProcs: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
+    templates: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     pendingInst: seq[Stmt] # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     stmtDepth: int # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
     explicitName: string # CONTRACT(TcSnapshot->TypeChecker): must mirror TypeChecker field
@@ -38,6 +39,13 @@ type
     activeImports: seq[ImportBinding] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
     moduleAliases: Table[string, seq[ModuleInfo]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
     curReexports: seq[ReExport] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable seq
+    curHasStarExports: bool # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's strict-export flag
+    curModTypes: Table[string, NType] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curOwnTypeNames: Table[string, bool] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curModGenTypes: Table[string, Stmt] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curModGenProcs: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curOwnTemplates: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
+    curModTemplates: Table[string, seq[Stmt]] # CONTRACT(TcSnapshot->ModuleInfo): copy of curModule's mutable table
 
 proc snapshot(tc: TypeChecker): TcSnapshot =
   TcSnapshot(
@@ -59,6 +67,7 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curIsFunc: tc.curIsFunc, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     genericTypes: tc.genericTypes, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     genericProcs: tc.genericProcs, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
+    templates: tc.templates, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     pendingInst: tc.pendingInst, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     stmtDepth: tc.stmtDepth, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     explicitName: tc.explicitName, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
@@ -75,7 +84,14 @@ proc snapshot(tc: TypeChecker): TcSnapshot =
     curModule: tc.curModule, # CONTRACT(TcSnapshot->TypeChecker): capture TypeChecker state
     activeImports: tc.curModule.activeImports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
     moduleAliases: tc.curModule.moduleAliases, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
-    curReexports: tc.curModule.reexports # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    curReexports: tc.curModule.reexports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable seq
+    curHasStarExports: tc.curModule.hasStarExports, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's strict-export flag
+    curModTypes: tc.curModule.types, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curOwnTypeNames: tc.curModule.ownTypeNames, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curModGenTypes: tc.curModule.genericTypes, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curModGenProcs: tc.curModule.genericProcs, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curOwnTemplates: tc.curModule.ownTemplates, # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
+    curModTemplates: tc.curModule.templates # CONTRACT(TcSnapshot->ModuleInfo): copy curModule's mutable table
   )
 
 proc restore(tc: TypeChecker, s: TcSnapshot) =
@@ -88,6 +104,13 @@ proc restore(tc: TypeChecker, s: TcSnapshot) =
     tc.curModule.activeImports = s.activeImports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable seq
     tc.curModule.moduleAliases = s.moduleAliases # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
     tc.curModule.reexports = s.curReexports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable seq
+    tc.curModule.hasStarExports = s.curHasStarExports # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's strict-export flag
+    tc.curModule.types = s.curModTypes # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.ownTypeNames = s.curOwnTypeNames # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.genericTypes = s.curModGenTypes # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.genericProcs = s.curModGenProcs # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.ownTemplates = s.curOwnTemplates # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
+    tc.curModule.templates = s.curModTemplates # CONTRACT(TcSnapshot->ModuleInfo): restore curModule's mutable table
   tc.globalScope.syms = s.globalSyms
   tc.types = s.types
   tc.nextGlobalSlot = s.nextGlobalSlot
@@ -105,6 +128,7 @@ proc restore(tc: TypeChecker, s: TcSnapshot) =
   tc.curIsFunc = s.curIsFunc # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.genericTypes = s.genericTypes # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.genericProcs = s.genericProcs # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
+  tc.templates = s.templates # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.pendingInst = s.pendingInst # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.stmtDepth = s.stmtDepth # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
   tc.explicitName = s.explicitName # CONTRACT(TcSnapshot->TypeChecker): restore TypeChecker state
@@ -412,6 +436,24 @@ proc genericProcSigStr(name: string, s: Stmt): string =
   if not s.procRet.isNil and not (s.procRet.kind == tnNamed and s.procRet.tnName == "void"):
     result.add(": " & typeNodeSrc(s.procRet))
 
+# `template name(a: untyped, n: int = 0): untyped {.dirty.}` of a template declaration (the parsed header; the body is not shown).
+proc templateSigStr(name: string, s: Stmt): string =
+  var ps: seq[string]
+  for p in s.procParams:
+    var x = p.name & ": " & (if p.isVar: "var " else: "") & typeNodeSrc(p.typ)
+    if not p.defaultExpr.isNil:
+      var ds = p.defaultSrc
+      if ds.len == 0: ds = exprToSrc(p.defaultExpr)
+      if ds.len == 0: ds = "..."
+      x.add(" = " & ds)
+    ps.add(x)
+  result = "template " & procDeclName(name) & (if s.procTmplGenerics.len > 0: "[" & s.procTmplGenerics.join(", ") & "]" else: "") &
+           "(" & ps.join(", ") & ")"
+  if not s.procRet.isNil and not (s.procRet.kind == tnNamed and s.procRet.tnName == "void"):
+    result.add(": " & typeNodeSrc(s.procRet))
+  if s.procPragmas.len > 0:
+    result.add(" {." & s.procPragmas.join(", ") & ".}")
+
 proc colorSig(tc: TypeChecker, sig: string): string =
   result = sig
   try: result = highlightNashLine(sig, tc)
@@ -452,6 +494,13 @@ proc printGenericTemplates(tc: TypeChecker, name: string, tmpls: seq[Stmt]) =
     echo CBold & CCyan & "Signature:" & CReset & "  " & colorSig(tc, genericProcSigStr(name, s))
     printDocstring(s.procDoc)
 
+# One `Signature:` (+ `Docstring:`) block per template of the overload set.
+proc printTemplates(tc: TypeChecker, name: string, tmpls: seq[Stmt]) =
+  for s in tmpls:
+    if s.isNil or s.kind != skProc: continue
+    echo CBold & CCyan & "Signature:" & CReset & "  " & colorSig(tc, templateSigStr(name, s))
+    printDocstring(s.procDoc)
+
 # `?alias`: file, import filters and the exported names of a module, grouped.
 proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
   for m in mods:
@@ -464,19 +513,20 @@ proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
     if notes.len > 0:
       echo CBold & CCyan & "Import:" & CReset & "     " & notes
     echo CBold & CCyan & "Exports:" & CReset & "    " & $moduleMemberNames(@[m]).len & " name(s)"
-    var procs, vars, enumVals, types, genTypes, genProcs, reex: seq[string]
+    var procs, vars, enumVals, types, genTypes, genProcs, tmpls, reex: seq[string]
     let ex = exportScope(m)
     if not ex.isNil:
       for name, info in ex.syms:
-        if name.startsWith("_for_t") or (info.isEnumConst and $info.typ in ["Month", "WeekDay"]): continue
+        if isCompilerGenName(name) or (info.isEnumConst and $info.typ in ["Month", "WeekDay"]): continue
         if info.isEnumConst: enumVals.add(name)
         elif info.typ.kind == tkProc: procs.add(name)
         else: vars.add(name & (if info.mutable: " (var)" else: " (let)"))
       for name, _ in ex.overloads:
-        if name notin procs and not name.startsWith("_for_t"): procs.add(name)
+        if name notin procs and not isCompilerGenName(name): procs.add(name)
     for name, t in m.types: types.add(name & typeKindTag(t))
     for name, _ in m.genericTypes: genTypes.add(name)
     for name, _ in m.genericProcs: genProcs.add(name)
+    tmpls = moduleTemplateNames(m)
     for rx in m.reexports:
       if not rx.modInfo.isNil: reex.add(rx.modInfo.shortName)
     if m.isNative:
@@ -493,6 +543,7 @@ proc inspectModule(tc: TypeChecker, alias: string, mods: seq[ModuleInfo]) =
     printMemberLine("types", types)
     printMemberLine("generic types", genTypes)
     printMemberLine("generic procs", genProcs)
+    printMemberLine("templates", tmpls)
     printMemberLine("re-exports", reex)
 
 # `?alias.member`: true when something was printed.
@@ -541,6 +592,13 @@ proc inspectModuleMember(tc: TypeChecker, vm: VM, alias, member: string, mods: s
     result = true
     echo CBold & CCyan & "Generic proc:" & CReset & " " & qn & CDim & "  (" & $gps.len & " template(s))" & CReset
     printGenericTemplates(tc, member, gps)
+  var tms: seq[Stmt]
+  for m in mods:
+    if not m.isNil and not m.isNative and member in m.templates: tms.add(m.templates[member])
+  if tms.len > 0:
+    result = true
+    echo CBold & CCyan & "Template:" & CReset & "   " & CBold & CYellow & qn & CReset
+    printTemplates(tc, member, tms)
 
 # Section 20: `?` still describes a native name that is not imported, and says which import makes it usable.
 proc printNeedsImport(owner: string) =
@@ -605,6 +663,13 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
     echo CBold & CCyan & "Generic proc:" & CReset & " " & CBold & CYellow & name & CReset &
          CDim & "  (" & $tc.genericProcs[name].len & " template(s))" & CReset
     printGenericTemplates(tc, name, tc.genericProcs[name])
+
+  if not tc.curModule.isNil:
+    let tmplsHere = visibleTemplates(tc, name)
+    if tmplsHere.len > 0:
+      foundAny = true
+      echo CBold & CCyan & "Template:" & CReset & "   " & CBold & CYellow & name & CReset
+      printTemplates(tc, name, tmplsHere)
 
   if name in tc.globalScope.syms:
     foundAny = true
@@ -673,7 +738,7 @@ proc inspectSymbol(tc: TypeChecker, vm: VM, rawTarget: string) =
 proc printWhosTable(tc: TypeChecker, vm: VM) =
   var rows: seq[tuple[name, kind, typ, val: string]]
   for name, info in tc.globalScope.syms:
-    if info.isEnumConst: continue
+    if info.isEnumConst or isCompilerGenName(name): continue
     if name in ["_", "__", "___"] or (name.len >= 2 and name[0] == '_' and name[1] in {'0'..'9'}):
       continue
     let kStr = if info.typ.kind == tkProc: "proc" elif info.mutable: "var" else: "let"

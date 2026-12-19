@@ -1,0 +1,13 @@
+# Section 25, T2b: statement templates (a body of one or several statements), no parameters (`bump`, `bump()`),
+# a command call (`report "b", 7`). The expansion is a statement list in the caller's scope.
+var counter = 0
+template bump = counter = counter + 1
+bump
+bump()
+bump
+echo counter
+template report(label: string, v: int) =
+  echo label
+  echo v * 2
+report("a", 5)
+report "b", 7

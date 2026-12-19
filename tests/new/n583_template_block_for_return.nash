@@ -1,0 +1,22 @@
+# Section 25, T4: a block argument sits directly in the enclosing proc (`blkNoScope`), so `return` returns from the proc and `break`
+# inside a `for` of the block leaves that `for`. Hygiene keeps the template's own `steps` invisible to the block.
+template runChecked(limit: int, body: untyped) =
+  var steps = 0
+  while steps < 2:
+    steps += 1
+    body
+    if steps >= limit:
+      break
+
+proc findFirstOver(xs: seq[int], thresh: int): int =
+  var steps = 999
+  runChecked 2:
+    for x in xs:
+      if x == -1:
+        break
+      if x > thresh:
+        return x + steps
+  return -1 + steps
+
+echo findFirstOver(@[1, 2, 10, 3], 5)
+echo findFirstOver(@[1, -1, 10], 5)

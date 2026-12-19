@@ -1,0 +1,7 @@
+# Section 25, T3: `{.inject.}` on one declared name keeps that name, the rest of the body stays hygienic.
+template setup(v: int) =
+  var hidden = v * 2
+  var shown {.inject.} = v + 1
+  echo hidden
+setup(10)
+echo shown

@@ -22,7 +22,7 @@ type
 
 # CONTRACT(06->17,19): single source of truth for highlighting/completion. nashKeywordList must contain EXACTLY the
 # words that `tokenize` (below) turns into a keyword/operator token; `python3 tools/check_sync.py` verifies it.
-const nashKeywordList = ["var", "let", "const", "type", "enum", "tuple", "object", "case", "of", "if", "elif", "else", "while", "for", "in", "notin", "proc", "iterator", "func", "converter", "return", "yield", "break", "continue", "discard", "echo", "block", "nil", "defer", "try", "except", "finally", "raise", "import", "from", "include", "export", "and", "or", "not", "div", "mod", "xor", "shl", "shr", "ashr", "true", "false"]
+const nashKeywordList = ["var", "let", "const", "type", "enum", "tuple", "object", "case", "of", "if", "elif", "else", "while", "for", "in", "notin", "proc", "iterator", "func", "converter", "template", "return", "yield", "break", "continue", "discard", "echo", "block", "nil", "defer", "try", "except", "finally", "raise", "import", "from", "include", "export", "and", "or", "not", "div", "mod", "xor", "shl", "shr", "ashr", "true", "false"]
 const nashWordOperatorList = ["and", "or", "not", "xor", "shl", "shr", "ashr", "div", "mod", "in", "notin", "of"]
 
 # All reserved words (including the word operators and true/false).
@@ -356,7 +356,7 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
     line = firstLine       # `firstLine` > 1 for the {expr} of an interpolated string (07), so its errors name the real line
     indentStack = @[0]
     parenDepth = 0
-    parenKinds: seq[char]     # innermost bracket kind: '(' '[' '{'
+    parenKinds: seq[char]     # innermost bracket kind: '(' '[' '{', 'P' = a pragma list `{. .}` (25)
     atLineStart = true
     spMark = 0          # tokens before this index already carry their spBefore flag
     spCur = false       # whitespace before the character the current iteration starts at
@@ -429,8 +429,14 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
       result.add(Token(kind: tokRBracket, lexeme: "]", line: line)); inc i
     of '{':
       inc parenDepth
-      parenKinds.add('{')
-      result.add(Token(kind: tokLBrace, lexeme: "{", line: line)); inc i
+      # NOTE(design): `{.` (not followed by '.' or a digit) opens a pragma list: tokLBrace with the lexeme "{." (25, D1/D10).
+      # No valid set / table literal starts with `{.`: a float needs a digit on both sides of its '.', so `.5` is a tokDot.
+      if i + 2 < src.len and src[i+1] == '.' and src[i+2] notin {'.', '0'..'9'}:
+        parenKinds.add('P')
+        result.add(Token(kind: tokLBrace, lexeme: "{.", line: line)); i += 2
+      else:
+        parenKinds.add('{')
+        result.add(Token(kind: tokLBrace, lexeme: "{", line: line)); inc i
     of '}':
       dec parenDepth
       if parenKinds.len > 0: discard parenKinds.pop()
@@ -450,7 +456,12 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
     of '^': result.add(Token(kind: tokCaret, lexeme: "^", line: line)); inc i
     of '@': result.add(Token(kind: tokAt, lexeme: "@", line: line)); inc i
     of '.':
-      if i + 2 < src.len and src[i+1] == '.' and src[i+2] == '<':
+      # INVARIANT: `.}` is recognised only while a `{.` is the innermost open bracket, so a table / set literal never sees it.
+      if i + 1 < src.len and src[i+1] == '}' and parenKinds.len > 0 and parenKinds[^1] == 'P':
+        dec parenDepth
+        discard parenKinds.pop()
+        result.add(Token(kind: tokRBrace, lexeme: ".}", line: line)); i += 2
+      elif i + 2 < src.len and src[i+1] == '.' and src[i+2] == '<':
         result.add(Token(kind: tokOp, lexeme: "..<", line: line)); i += 3
       elif i + 1 < src.len and src[i+1] == '.':
         result.add(Token(kind: tokOp, lexeme: "..", line: line)); i += 2
@@ -638,7 +649,7 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         of "for": tokFor
         of "in": tokIn
         of "notin": tokNotin
-        of "proc", "iterator", "func", "converter": tokProc
+        of "proc", "iterator", "func", "converter", "template": tokProc
         of "return", "yield": tokReturn
         of "break": tokBreak
         of "continue": tokContinue

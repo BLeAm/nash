@@ -7,7 +7,11 @@
     "docs/14_COLLABORATION.md",
     "docs/HISTORY.md",
     "docs/STATUS.md",
-    "docs/roadmaps/25-templates.md"
+    "docs/roadmaps/25-templates.md",
+    "docs/8_FEATURE_NOTES.md",
+    "docs/17_DECISIONS.md",
+    "docs/15_LIMITATIONS.md",
+    "docs/12_TESTING.md",
   ],
   "exclude":[],
   "output": "arch.txt"

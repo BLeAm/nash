@@ -1,0 +1,9 @@
+# Section 25, T2b: an `untyped` argument may name something that does not exist yet; the body declares it. `n` is a
+# parameter, so it is replaced by the caller's name and (T3) never renamed: the declared name is visible after the call.
+template declareCounter(n: untyped) =
+  var n = 0
+declareCounter(total)
+total = total + 5
+echo total
+declareCounter(other)
+echo other

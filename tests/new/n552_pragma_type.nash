@@ -1,0 +1,17 @@
+# T1: a pragma list after the name (and the export marker) of a type
+type
+  Pt {.inject.} = object
+    x: int
+    y: int
+  Box* {.inject, gensym.} = object
+    w: int
+
+type Solo {.inject.} = object
+  n: int
+
+let p = Pt(x: 3, y: 4)
+let b = Box(w: 5)
+let s = Solo(n: 6)
+echo p.x + p.y
+echo b.w
+echo s.n

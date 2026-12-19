@@ -1,0 +1,4 @@
+# expect-error: missing argument
+# A call with a missing argument names the template and its signature (D11).
+template pair(a: untyped, b: untyped): untyped = a + b
+echo pair(1)

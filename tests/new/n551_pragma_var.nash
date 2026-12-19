@@ -1,0 +1,18 @@
+# T1: a pragma list after the name (and the export marker) of var / let / const
+let a {.inject.} = 1
+var b {.gensym.}: int = 2
+const c {.inject.} = 3
+var d* {.inject.} = 4
+var e {.inject.}, f {.gensym.} = 5
+var
+  g {.inject.} = 6
+  h {.inject, gensym.}: int = 7
+b = b + 10
+echo a
+echo b
+echo c
+echo d
+echo e
+echo f
+echo g
+echo h

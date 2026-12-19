@@ -1,0 +1,7 @@
+echo "== star"
+template mk(n: untyped) = proc n*(): int = 5
+mk(five)
+echo "five=", five()
+proc plain(): int = 6
+echo "plain=", plain()
+echo "== end"

@@ -3,7 +3,7 @@ import ncolor
 let
   nashPath = "/repos/nsh"
 
-proc runTest(n:string="/home/bleamz/bin/nash_latest") =
+proc runTest(n:string="/repos/nsh/nash_latest") =
   !python3 run_tests.py --nash {n}
 
 proc checkSync() =

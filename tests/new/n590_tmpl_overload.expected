@@ -1,0 +1,7 @@
+[hi] [info:ok]
+int:7 str:abc other:true
+count=5
+begin
+inside
+end
+<hi> [info:ok]

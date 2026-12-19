@@ -1,0 +1,6 @@
+# expect-error: block argument for 'body' cannot be used as an expression
+template badWrap(body: untyped): int =
+  1 + body
+
+badWrap:
+  echo "hi"

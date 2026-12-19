@@ -1,0 +1,3 @@
+# expect-error: Undeclared proc 'hidden' in module 'mx'
+import lib/m588e_mix as mx
+echo mx.hidden()

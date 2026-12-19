@@ -1,0 +1,10 @@
+# Section 25, T3: hygiene inside a generic proc. The instance is parsed again from its tokens and the template is expanded there;
+# the body's `tmp` and the proc's own `tmp` live in one scope.
+template twiceLocal(x: untyped): untyped =
+  let tmp = x
+  tmp + tmp
+proc doubled[T](a: T): T =
+  let tmp = a
+  return twiceLocal(tmp)
+echo doubled(21)
+echo doubled(4)

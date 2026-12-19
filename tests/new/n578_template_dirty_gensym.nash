@@ -1,0 +1,9 @@
+# Section 25, T3: `{.dirty.}` turns the renaming off for every name of the body, `{.gensym.}` turns it on again for one name.
+template declareAll(n: untyped) {.dirty.} =
+  var n = 1
+  var extra = 5
+  var secret {.gensym.} = 7
+  echo secret + extra
+declareAll(total)
+echo total
+echo extra

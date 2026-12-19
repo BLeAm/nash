@@ -1,0 +1,3 @@
+# expect-error: unsupported pragma 'raises'
+proc f(): int {.raises: [].} = 1
+echo f()

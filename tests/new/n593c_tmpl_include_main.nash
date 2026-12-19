@@ -1,0 +1,2 @@
+include "lib/m593_inc"
+echo incPriv(1), " ", incPub(1), " ", incCheck(4)

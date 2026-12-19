@@ -1,0 +1,4 @@
+~== procs
+~proc plusOne(x: int): int
+~template tag(x: string): string
+~== end

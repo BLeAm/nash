@@ -1,0 +1,5 @@
+# expect-error: Expected '=' before proc body
+proc f(): int
+  {.inline.} =
+    1
+echo f()

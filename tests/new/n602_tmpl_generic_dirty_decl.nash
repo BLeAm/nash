@@ -1,0 +1,10 @@
+template declList[T](name: untyped, proto: T) {.dirty.} =
+  var name: seq[T] = @[]
+  name.add(proto)
+
+declList(xs, 5)
+echo xs.len
+echo xs[0]
+declList(ys, "q")
+echo ys.len
+echo ys[0]

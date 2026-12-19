@@ -1,0 +1,5 @@
+~== inspect
+~Template: && wrap
+~Signature: && template wrap(x: untyped, n: int = 1): untyped {.dirty.}
+~== end
+NOT: Docstring:

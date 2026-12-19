@@ -1,0 +1,4 @@
+# expect-error: too deep
+# A recursive template stops at the expansion depth limit (D11).
+template spin(x: untyped): untyped = spin(x)
+echo spin(1)

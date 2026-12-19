@@ -1,0 +1,3 @@
+# expect-error: (in template 'badAdd')
+import lib/m594_bad_helper
+echo badAdd(1)

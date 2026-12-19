@@ -150,3 +150,5 @@ case mode
     rfile.appendFile(wData)
     echo &"Wrote: {files.len} file(s) into -> {rfile}"
 
+if "w" in argv.flags:
+  readLine()

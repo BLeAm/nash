@@ -1,0 +1,35 @@
+# Section 25, T4 (`tmpl-4b-stmt-expand`):
+# 1) A template call as the LAST statement of a non-void proc: both returning from inside a block and yielding an implicit tail value.
+# 2) `continue` and `break` inside a trailing block targeting an OUTER `for` loop around the template call.
+template withSetup(v: int, body: untyped) =
+  let base = v * 10
+  body
+
+proc viaReturn(x: int): int =
+  withSetup x:
+    if x > 0:
+      return x + 100
+    return -1
+
+proc viaTail(x: int): int =
+  withSetup x:
+    var a = x + 1
+    a * 2
+
+echo viaReturn(5)
+echo viaReturn(0)
+echo viaTail(6)
+
+template stepWrap(body: untyped) =
+  var tick = 1
+  body
+
+var kept: seq[string] = @[]
+for n in 1 .. 6:
+  stepWrap:
+    if n == 2:
+      continue
+    if n == 5:
+      break
+    kept.add($n)
+echo kept.join(",")

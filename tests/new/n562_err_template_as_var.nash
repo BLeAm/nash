@@ -1,0 +1,3 @@
+# expect-error: Expected variable name
+var template = 1
+echo template

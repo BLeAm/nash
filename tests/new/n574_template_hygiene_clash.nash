@@ -1,0 +1,12 @@
+# Section 25, T3: a name that the body declares is renamed per expansion (D9). The caller's own `t0` is neither captured nor hidden,
+# and three expansions in one scope do not clash with each other.
+template addTemp(x: untyped) =
+  var t0 = 100
+  t0 = t0 + x
+  echo t0
+var t0 = 1
+addTemp(t0)
+echo t0
+addTemp(5)
+addTemp(t0 + 10)
+echo t0

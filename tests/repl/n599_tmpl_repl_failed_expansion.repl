@@ -1,0 +1,6 @@
+echo "== failed"
+template bad(x: int): int = x + undefinedName
+echo bad(1)
+echo "after"
+?bad
+echo "== end"

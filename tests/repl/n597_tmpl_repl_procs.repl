@@ -1,0 +1,5 @@
+echo "== procs"
+proc plusOne(x: int): int = x + 1
+template tag(x: string): string = "[" & x & "]"
+:procs
+echo "== end"

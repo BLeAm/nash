@@ -1,0 +1,2 @@
+template fmtVal*(x: string): string = "B-str:" & x
+template clash*(x: untyped): string = "B:" & $x

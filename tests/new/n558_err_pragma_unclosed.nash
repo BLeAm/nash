@@ -1,0 +1,3 @@
+# expect-error: Expected ',' or '.}'
+let x {.inject} = 1
+echo x

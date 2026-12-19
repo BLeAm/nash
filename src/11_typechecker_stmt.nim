@@ -12,7 +12,7 @@ proc bindImportItem(tc: TypeChecker, m: ModuleInfo, item: ImportItem, line: int)
       let owner = nativeModuleOf(name)
       let inNative = owner.len > 0 and forwardsNative(m, owner, name)
       if not inNative and name notin es.syms and name notin es.overloads and name notin m.types and
-          name notin m.genericTypes and name notin m.genericProcs:
+          name notin m.genericTypes and name notin m.genericProcs and name notin m.templates:
         cfail("ImportError", "Module '" & m.shortName & "' has no exported symbol '" & name & "'", line, tc.curFile)
   tc.addImportBinding(m, item)
 
@@ -162,7 +162,7 @@ proc gwKnownValue(tc: TypeChecker, w: GenWalk, name: string): bool =
 
 proc gwKnown(tc: TypeChecker, w: GenWalk, name: string): bool =
   if tc.gwKnownValue(w, name): return true
-  if name in tc.types or name in tc.genericTypes or name in tc.genericProcs: return true
+  if name in tc.types or name in tc.genericTypes or name in tc.genericProcs or tc.visibleTemplates(name).len > 0: return true
   tc.lookupModuleAlias(name).len > 0
 
 proc gwExpr(tc: TypeChecker, w: var GenWalk, e: Expr)
@@ -263,7 +263,7 @@ proc gwStmt(tc: TypeChecker, w: var GenWalk, s: Stmt) =
     for br in s.caseBranches: tc.gwScoped(w, br.body)    # the patterns (enum members, ranges) are not looked at
     tc.gwScoped(w, s.caseElse)
   of skProc:
-    if s.procGenericNames.len > 0:
+    if s.procGenericNames.len > 0 or s.procIsTemplate:
       w.stop = true
       return
     w.gwDeclare(s.procName)
@@ -396,6 +396,32 @@ proc moduleHasStarExports(stmts: seq[Stmt]): bool =
       discard
   false
 
+# Section 25, T5: when a top-level template expansion introduces the FIRST `*` declaration of a module whose AST pre-scan saw no `*`,
+# switch the module to strict `*` mode and clear the tentative exports recorded for earlier unmarked declarations of this module.
+proc promoteStarExports(tc: TypeChecker, marked: bool) =
+  if not marked or tc.curModule.isNil or tc.curModule.hasStarExports: return
+  if tc.curProcId != 0 or tc.scope != tc.globalScope: return
+  let m = tc.curModule
+  m.hasStarExports = true
+  for k in toSeq(m.scope.syms.keys):
+    var info = m.scope.syms[k]
+    info.isExported = false
+    m.scope.syms[k] = info
+  for k in toSeq(m.scope.overloads.keys):
+    var ovs = m.scope.overloads[k]
+    for i in 0 ..< ovs.len: ovs[i].isExported = false
+    m.scope.overloads[k] = ovs
+  for k in toSeq(m.types.keys):
+    let t = m.types[k]
+    if not t.isNil and t.kind == tkObject:
+      for i in 0 ..< t.objFields.len:
+        if t.objFields[i].ownerFile == tc.curFile:
+          t.objFields[i].isPrivate = true
+  m.types.clear()
+  m.genericTypes.clear()
+  m.genericProcs.clear()
+  m.templates.clear()
+
 proc shouldExport(tc: TypeChecker, marked: bool): bool {.inline.} =
   not tc.curModule.hasStarExports or marked
 
@@ -452,6 +478,12 @@ proc buildModuleExports(m: ModuleInfo) =
       if name notin rx.excluded and name notin m.genericTypes: m.genericTypes[name] = g
     for name, gp in src.genericProcs:
       if name notin rx.excluded and name notin m.genericProcs: m.genericProcs[name] = gp
+    for name, tm in src.templates:
+      if name in rx.excluded: continue
+      var mergedT = m.templates.getOrDefault(name)
+      for t in tm:
+        if t notin mergedT: mergedT.add(t)
+      if mergedT.len > 0: m.templates[name] = mergedT
   m.exports = ex
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
@@ -614,6 +646,14 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       tc.bindImportItem(m, item, s.line)
 
   of skTypeDecl:
+    var tdAnyStar = s.tdExported
+    if not tdAnyStar and s.tdBody.kind == tnObject:
+      for f in s.tdBody.tnCommonExported:
+        if f: tdAnyStar = true
+      for br in s.tdBody.tnBranches:
+        for f in br.fieldsExported:
+          if f: tdAnyStar = true
+    tc.promoteStarExports(tdAnyStar)
     if tc.curProcId == 0 and tc.scope == tc.globalScope and '[' notin s.tdName:
       tc.curModule.ownTypeNames[s.tdName] = true     # a type of this module shadows imported types of that name
     if s.tdGenericParams.len > 0:
@@ -724,6 +764,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       s.varResolvedType = declT
       let (isG, sl) = tc.allocVarSlot(nm, declT, not s.varIsLet)
       let marked = s.varExported.len > 0 and s.varExported[0]
+      tc.promoteStarExports(marked)
       tc.markSymbolExported(nm, tc.shouldExport(marked))
       s.varIsGlobal.add(isG)
       s.varSlots.add(sl)
@@ -792,7 +833,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       if echoT.kind notin {tkStr, tkInt, tkFloat, tkBool}: tc.tryUserStringify(a)
 
   of skExpr:
-    discard tc.checkExpr(s.exprStmt)
+    if not tc.tryExpandTemplateStmt(s):
+      discard tc.checkExpr(s.exprStmt)
 
   of skIf:
     for br in s.ifBranches:
@@ -1031,6 +1073,34 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
               s.line, tc.curFile)
 
   of skProc:
+    tc.promoteStarExports(s.procExported)
+    if s.procIsTemplate:
+      # NOTE(design): a template is source, not code (section 25, D2 / T5): registered per module (`ownTemplates`, plus `templates` when
+      # exported) and in `tc.templates`; same `tmplSigKey` in the same module replaces the earlier definition (REPL redefinition).
+      if tc.curProcId != 0 or tc.scope != tc.globalScope:
+        cfail("TypeError", "templates must be declared at the top level", s.line, tc.curFile)
+      let tKey = tc.tmplSigKey(s)
+      var replacedOld: seq[Stmt]
+      if not tc.curModule.isNil:
+        var ownList: seq[Stmt]
+        for old in tc.curModule.ownTemplates.getOrDefault(s.procName):
+          if tc.tmplSigKey(old) == tKey: replacedOld.add(old)
+          else: ownList.add(old)
+        ownList.add(s)
+        tc.curModule.ownTemplates[s.procName] = ownList
+        var expList: seq[Stmt]
+        for old in tc.curModule.templates.getOrDefault(s.procName):
+          if old notin replacedOld: expList.add(old)
+        if tc.shouldExport(s.procExported): expList.add(s)
+        if expList.len > 0: tc.curModule.templates[s.procName] = expList
+        else: tc.curModule.templates.del(s.procName)
+      var gList: seq[Stmt]
+      for old in tc.templates.getOrDefault(s.procName):
+        if old notin replacedOld and not (tc.curModule.isNil and tc.tmplSigKey(old) == tKey):
+          gList.add(old)
+      gList.add(s)
+      tc.templates[s.procName] = gList
+      return
     if s.procGenericNames.len > 0:
       if tc.curProcId != 0 or tc.scope != tc.globalScope:
         cfail("TypeError", "generic procs must be declared at the top level", s.line, tc.curFile)
@@ -1115,16 +1185,19 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     for i in 0 ..< s.procBody.len:
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
         hintLambda(s.procBody[i].exprStmt, retT)
-        let exprT = tc.checkExpr(s.procBody[i].exprStmt)
-        if tc.coerceTo(s.procBody[i].exprStmt, exprT, retT):
-          s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
+        if not tc.isTemplateExpr(s.procBody[i].exprStmt):
+          let exprT = tc.checkExpr(s.procBody[i].exprStmt)
+          if tc.coerceTo(s.procBody[i].exprStmt, exprT, retT):
+            s.procBody[i] = Stmt(line: s.procBody[i].line, kind: skReturn, retExpr: s.procBody[i].exprStmt)
+            continue
+          # NOTE(design): a void last expression is fine (`result` was assigned earlier); any other type must fit.
+          if not exprT.isNil and exprT.kind notin {tkVoid, tkNil}:
+            cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $exprT,
+                  s.procBody[i].line, tc.curFile)
           continue
-        # NOTE(design): a void last expression is fine (`result` was assigned earlier); any other type must fit.
-        if not exprT.isNil and exprT.kind notin {tkVoid, tkNil}:
-          cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $exprT,
-                s.procBody[i].line, tc.curFile)
       tc.checkStmt(s.procBody[i])
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter:
+        if s.procBody[i].kind == skGroup: tc.coerceTailGroup(s.procBody[i], retT)
         let badTail = tailMismatch(s.procBody[i], retT)
         if not badTail.isNil:
           cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $badTail,

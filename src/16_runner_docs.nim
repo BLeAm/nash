@@ -24,7 +24,8 @@ const
     "case", "of", "if", "elif", "else", "while", "for", "in", "notin",
     "proc", "return", "break", "continue", "discard", "echo", "block",
     "try", "except", "finally", "raise", "import", "defer", "nil", "ref",
-    "and", "or", "not", "div", "mod", "fromJson", "from", "include", "export"
+    "and", "or", "not", "div", "mod", "fromJson", "from", "include", "export", "template",
+    "func", "iterator", "yield", "converter", "shl", "shr", "ashr", "xor"
   ]
 
   NashBuiltinTypes = [

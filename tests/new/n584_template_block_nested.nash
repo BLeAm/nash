@@ -1,0 +1,15 @@
+# Section 25, T4: a trailing-block template call nested inside another trailing-block template call (each has its own hygiene local
+# `tag` without clashing), plus UFCS `r.withTag:` and `r.withTag("k"):`.
+template withTag(name: string, body: untyped) =
+  let tag = name
+  echo "<" & tag & ">"
+  body
+  echo "</" & tag & ">"
+
+let tag = "root"
+withTag "outer":
+  withTag("inner"):
+    echo "in:" & tag
+  "ufcs".withTag:
+    echo "u"
+echo tag

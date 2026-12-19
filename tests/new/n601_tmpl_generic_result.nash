@@ -1,0 +1,7 @@
+template head[T](xs: seq[T]): T = xs[0]
+template pick[T](a: T, b: T): T = a
+
+echo head(@[7, 8])
+echo head(@["x", "y"])
+echo pick(1, 2)
+echo pick("p", "q")

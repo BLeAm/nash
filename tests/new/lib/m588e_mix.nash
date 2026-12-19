@@ -1,0 +1,7 @@
+proc early*(): int = 1
+proc hidden(): int = 99
+
+template makeLate(n: untyped) =
+  proc n*(): int = 2
+
+makeLate(late)

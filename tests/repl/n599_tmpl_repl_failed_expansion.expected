@@ -1,0 +1,4 @@
+~== failed
+~after
+~Signature: && template bad(x: int): int
+~== end

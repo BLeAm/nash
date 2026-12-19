@@ -1,0 +1,13 @@
+# Section 25, T4: `twice:` with an indented body and a single-line body (`twice: echo ...`), plus paren `twice():`.
+template twice(body: untyped) =
+  body
+  body
+
+var log: seq[string] = @[]
+twice:
+  log.add("a")
+  log.add("b")
+twice: log.add("c")
+twice():
+  log.add("d")
+echo log.join(",")

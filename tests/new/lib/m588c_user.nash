@@ -1,0 +1,5 @@
+import m588c_prov
+
+proc secret(): int = 7
+
+makeGetter(answer, 42)

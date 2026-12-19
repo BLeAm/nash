@@ -1,0 +1,18 @@
+proc wrap(x: int): string = "proc-int:" & $x
+proc wrap(a: int, b: int): string = "proc-2int:" & $(a + b)
+
+template wrap(x: string): string = "tmpl-str:" & x
+template wrap(a: untyped, b: untyped, c: untyped): string =
+  "tmpl-3:" & $a & "," & $b & "," & $c
+template wrap(label: string, body: untyped) =
+  echo "blk:" & label
+  body
+
+echo wrap(10)
+echo wrap(3, 4)
+echo wrap("hello")
+echo wrap(1, "two", true)
+echo 10.wrap()
+echo "ufcs".wrap()
+wrap "sec":
+  echo "body-ran"

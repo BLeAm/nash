@@ -1,0 +1,6 @@
+# expect-error: 'plainProc' is not a template and cannot take a ':' block
+proc plainProc(x: int) =
+  echo x
+
+plainProc 1:
+  echo 2

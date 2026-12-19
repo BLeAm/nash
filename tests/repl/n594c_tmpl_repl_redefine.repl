@@ -1,0 +1,10 @@
+echo "== first"
+template tag(x: string): string = "[" & x & "]"
+echo tag("a")
+echo "== redefine"
+template tag(x: string): string = "<" & x & ">"
+echo tag("a")
+echo "== overload"
+template tag(k: string, x: string): string = k & ":" & x
+echo tag("a"), " ", tag("k", "b")
+echo "== end"

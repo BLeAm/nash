@@ -1,0 +1,5 @@
+~== generic
+~Template: && pick
+~Signature: && template pick[T](a: T, b: T): T
+~1
+~== end

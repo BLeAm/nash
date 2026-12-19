@@ -751,6 +751,8 @@ proc stmtsTailType(tc: TypeChecker, stmts: seq[Stmt]): (NType, bool) =
   if stmts.len == 0: return (tVoid, false)
   let st = stmts[^1]
   case st.kind
+  of skGroup:
+    return tc.stmtsTailType(st.grpStmts)
   of skExpr:
     st.isValue = true
     if st.exprStmt.typ.isNil: return (tVoid, false)
@@ -793,6 +795,8 @@ proc tailValueKindSeq(stmts: seq[Stmt], retT: NType): int =
 
 proc tailValueKind(st: Stmt, retT: NType): int =
   case st.kind
+  of skGroup:
+    return tailValueKindSeq(st.grpStmts, retT)
   of skExpr:
     let t = st.exprStmt.typ
     if t.isNil or t.kind == tkVoid: return 0
@@ -846,6 +850,8 @@ proc applyTailReturn(stmts: var seq[Stmt]) =
   if stmts.len == 0: return
   let st = stmts[^1]
   case st.kind
+  of skGroup:
+    applyTailReturn(st.grpStmts)
   of skExpr:
     stmts[^1] = Stmt(line: st.line, kind: skReturn, retExpr: st.exprStmt)
   of skIf:
@@ -874,6 +880,8 @@ proc tailMismatchSeq(stmts: seq[Stmt], retT: NType): NType =
 
 proc tailMismatch(st: Stmt, retT: NType): NType =
   case st.kind
+  of skGroup:
+    return tailMismatchSeq(st.grpStmts, retT)
   of skExpr:
     let t = st.exprStmt.typ
     if t.isNil or t.kind in {tkVoid, tkNil} or sameType(retT, t): return nil
@@ -1109,6 +1117,1038 @@ proc intLitToFloat(e: Expr): bool =
     return true
   false
 
+# ==============================================================================
+# Section 25, round T2b: template expansion (D2-D7, D11). A template is source, not code: a call of one is replaced IN PLACE by its
+# expansion = the tokens of the template body with the tokens of the arguments pasted in (D3, D5), parsed again (07) and checked like
+# hand-written code. The VM never sees a template. No hygiene yet (T3): the names a body declares leak into the caller's scope.
+# ==============================================================================
+type
+  TmplArg = object
+    name: string            # "" = positional
+    toks: seq[Token]
+    isBlock: bool           # T4: trailing `:` block argument (statements; valid only for an `untyped` parameter at statement start)
+
+const MaxTemplateDepth = 100
+
+# A copy of `t` that carries `line` (D11: every token of an expansion has the line of the CALL, so every error points there).
+proc retoken(t: Token, line: int): Token =
+  when t is ref:
+    result = Token()
+    result[] = t[]
+  else:
+    result = t
+  result.line = line
+
+# The name of a template parameter's type when it is a plain name (`untyped`, `typed`, `int`, ...); "" for a composite type.
+proc tmplTypeName(p: ParamDecl): string =
+  if p.typ.isNil: result = "untyped"
+  elif p.typ.kind == tnNamed: result = p.typ.tnName
+  else: result = ""
+
+# T7: the text of a parameter type that needs no type resolution (the type of a generic template mentions `T`, which means nothing
+# outside a call). The names in `gnames` are written as `$0`, `$1`, ... so that `[T](x: seq[T])` and `[U](x: seq[U])` have one key.
+proc tmplTypeNodeText(tn: TypeNode, gnames: seq[string]): string =
+  if tn.isNil: return "untyped"
+  case tn.kind
+  of tnNamed:
+    var gi = -1
+    if tn.tnModule.len == 0 and tn.tnArgs.len == 0:
+      for k in 0 ..< gnames.len:
+        if gnames[k] == tn.tnName: gi = k
+    if gi >= 0:
+      result = "$" & $gi
+    else:
+      result = (if tn.tnModule.len > 0: tn.tnModule & "." else: "") & tn.tnName
+      if tn.tnArgs.len > 0:
+        var a: seq[string]
+        for x in tn.tnArgs: a.add(tmplTypeNodeText(x, gnames))
+        result.add("[" & a.join(", ") & "]")
+  of tnSeq:
+    result = "seq[" & tmplTypeNodeText(tn.tnSeqElem, gnames) & "]"
+  of tnTable:
+    result = "Table[" & tmplTypeNodeText(tn.tnTabKey, gnames) & ", " & tmplTypeNodeText(tn.tnTabVal, gnames) & "]"
+  of tnTuple:
+    var a: seq[string]
+    for f in tn.tnTupFields: a.add((if f.name.len > 0: f.name & ": " else: "") & tmplTypeNodeText(f.typ, gnames))
+    result = "tuple[" & a.join(", ") & "]"
+  of tnProc:
+    var a: seq[string]
+    for f in tn.tnProcParams: a.add((if f.isVar: "var " else: "") & tmplTypeNodeText(f.typ, gnames))
+    result = "proc(" & a.join(", ") & ")"
+    if not tn.tnProcRet.isNil and not (tn.tnProcRet.kind == tnNamed and tn.tnProcRet.tnName == "void"):
+      result.add(": " & tmplTypeNodeText(tn.tnProcRet, gnames))
+  of tnEnum: result = "enum"
+  of tnObject: result = "object"
+  if tn.isRef: result = "ref " & result
+
+proc tmplSigKey(tc: TypeChecker, s: Stmt): string =
+  for p in s.procParams:
+    let tn = tmplTypeName(p)
+    if tn in ["untyped", "typed"]:
+      result.add("*;")
+    elif s.procTmplGenerics.len > 0:
+      result.add(tmplTypeNodeText(p.typ, s.procTmplGenerics) & ";")
+    else:
+      try: result.add($tc.resolveType(p.typ) & ";")
+      except NashCompileError: result.add(tn & ";")
+
+proc tmplSigStr(tc: TypeChecker, t: Stmt): string =
+  var parts: seq[string]
+  for p in t.procParams:
+    var tn = tmplTypeName(p)
+    if tn.len == 0:
+      if t.procTmplGenerics.len > 0:
+        tn = tmplTypeNodeText(p.typ, @[])
+      else:
+        try: tn = $tc.resolveType(p.typ)
+        except NashCompileError: tn = "?"
+    var s = p.name & ": " & tn
+    if p.defaultSrc.len > 0: s &= " = " & p.defaultSrc
+    parts.add(s)
+  result = t.procName & (if t.procTmplGenerics.len > 0: "[" & t.procTmplGenerics.join(", ") & "]" else: "") &
+           "(" & parts.join(", ") & ")"
+
+# The tokens `srcTokens[stream][lo ..< hi]` (a small copy: the stream itself is never copied).
+proc srcSlice(stream, lo, hi: int): seq[Token] =
+  result = newSeqOfCap[Token](hi - lo)
+  for i in lo ..< hi: result.add(srcTokens[stream][i])
+
+# The arguments in `toks[lo ..< hi]`, cut at the top-level commas (D3). `name = value` is a named argument, and so is `name: value`
+# in a parenthesised call. A trailing comma leaves no empty argument.
+proc splitTemplateArgs(toks: seq[Token], lo, hi: int, colonNamed: bool, line: int, file: string): seq[TmplArg] =
+  var depth = 0
+  var start = lo
+  var segs: seq[(int, int)]
+  for i in lo ..< hi:
+    case toks[i].kind
+    of tokLParen, tokLBracket, tokLBrace: inc depth
+    of tokRParen, tokRBracket, tokRBrace: dec depth
+    of tokComma:
+      if depth == 0:
+        segs.add((start, i))
+        start = i + 1
+    else: discard
+  if start < hi: segs.add((start, hi))
+  for sg in segs:
+    let (a, b) = sg
+    if b <= a: cfail("ParseError", "empty argument in a template call", line, file)
+    var arg = TmplArg(toks: toks[a ..< b])
+    if b - a >= 3 and toks[a].kind == tokIdent and
+       ((colonNamed and toks[a + 1].kind == tokColon) or (toks[a + 1].kind == tokAssign and toks[a + 1].lexeme == "=")):
+      arg = TmplArg(name: toks[a].lexeme, toks: toks[a + 2 ..< b])
+    result.add(arg)
+
+# D5: an argument of more than one token is wrapped in `( ... )` when it is pasted, unless it is a plain postfix chain (names, literals,
+# dots, calls, indexing) that cannot change the meaning of the body around it; a lambda is never wrapped.
+proc tmplNeedsParens(toks: seq[Token]): bool =
+  if toks.len <= 1: return false
+  var depth = 0
+  for t in toks:
+    case t.kind
+    of tokLParen, tokLBracket, tokLBrace: inc depth
+    of tokRParen, tokRBracket, tokRBrace: dec depth
+    of tokArrow:
+      if depth == 0: return false
+    of tokIdent, tokDot, tokInt, tokFloat, tokStr, tokBool, tokNil, tokFmtStr: discard
+    else:
+      if depth == 0: result = true
+
+# The tokens of the body of template `t` (25.9, T2a note 1): a block body loses its leading NEWLINE INDENT and its closing DEDENT.
+proc templateBodyTokens(t: Stmt): seq[Token] =
+  let src = templateSources[t.procTemplateId]
+  var lo = 0
+  var hi = src.len
+  if hi >= 2 and src[0].kind == tokNewline and src[1].kind == tokIndent:
+    lo = 2
+    while hi > lo and src[hi - 1].kind == tokNewline: dec hi
+    if hi > lo and src[hi - 1].kind == tokDedent: dec hi
+  for i in lo ..< hi: result.add(src[i])
+
+# ==============================================================================
+# Section 25, round T3: hygiene (D9). The names a template body DECLARES (var / let / const, `for` variables, `except e`, local proc
+# names, lambda parameters) get a fresh name `_tm<N>_<name>` per expansion, so they can neither capture nor hide a name of the caller.
+# The renaming is done on the tokens of the BODY before the arguments are pasted: an identifier of an argument is never touched.
+# NOTE(design): the declared names come from a scan of the body TOKENS, not from the AST of the declaration-time parse: a token scan
+# also sees the declarations inside expressions (lambda parameters, statement-list expressions, `try` / `case` / `if` used as values).
+# ==============================================================================
+type
+  TmplDecls = object
+    names: seq[string]       # every name the body declares (parameters included; `templateRenames` removes them)
+    declAt: seq[int]         # the token indexes where a name is declared: renamed whatever the position rule says
+    inject: seq[string]      # names with `{.inject.}` on a declaration
+    gensym: seq[string]      # names with `{.gensym.}` on a declaration
+    protect: seq[string]     # parameter names of local named procs: a call may name them, so they are never renamed
+
+var tmplHygieneSeq = 0       # the N of `_tm<N>_x`: counts the expansions that renamed something; never reset (a REPL rollback keeps it)
+
+# `body[i]` is `{.`: the pragma names up to the closing `.}` are added to `names`; returns the index after `.}`. When there is no
+# pragma list at `i`, nothing is added and `i` itself is returned.
+proc tmplPragmaAt(body: seq[Token], i: int, names: var seq[string]): int =
+  if i >= body.len or not (body[i].kind == tokLBrace and body[i].lexeme == "{."): return i
+  var j = i + 1
+  while j < body.len and not (body[j].kind == tokRBrace and body[j].lexeme == ".}"):
+    if body[j].kind == tokIdent: names.add(body[j].lexeme)
+    inc j
+  result = min(j + 1, body.len)
+
+proc tmplAddDecl(d: var TmplDecls, name: string, at: int, prag: seq[string]) =
+  d.declAt.add(at)
+  if name notin d.names: d.names.add(name)
+  if "inject" in prag and name notin d.inject: d.inject.add(name)
+  if "gensym" in prag and name notin d.gensym: d.gensym.add(name)
+
+# The positions of the parameter names of the bracketed list that opens at `body[openIdx]`: the identifier right after the opening
+# bracket and after every comma of the outermost level (`(a, b: int, c: seq[int] = f(1, 2))` gives a, b, c). `closeIdx` receives the
+# index of the matching closing bracket (`body.len` when there is none).
+proc tmplParamPositions(body: seq[Token], openIdx: int, closeIdx: var int): seq[int] =
+  var depth = 0
+  var expectName = false
+  var j = openIdx
+  closeIdx = body.len
+  while j < body.len:
+    let k = body[j].kind
+    if k == tokLParen or k == tokLBracket or k == tokLBrace:
+      inc depth
+      if depth == 1: expectName = true
+    elif k == tokRParen or k == tokRBracket or k == tokRBrace:
+      dec depth
+      if depth <= 0:
+        closeIdx = j
+        break
+    elif depth == 1:
+      if k == tokIdent and expectName:
+        result.add(j)
+        expectName = false
+      elif k == tokComma: expectName = true
+      else: expectName = false
+    inc j
+
+# The index of the opening bracket that matches the closing bracket at `body[closeIdx]` (-1 when there is none).
+proc tmplOpenBefore(body: seq[Token], closeIdx: int): int =
+  var depth = 0
+  var j = closeIdx
+  while j >= 0:
+    let k = body[j].kind
+    if k == tokRParen or k == tokRBracket or k == tokRBrace: inc depth
+    elif k == tokLParen or k == tokLBracket or k == tokLBrace:
+      dec depth
+      if depth == 0: return j
+    dec j
+  result = -1
+
+# Where a name list starts after the `var` / `let` / `const` at `body[kw]`: the next token, or, in the indented block form, the first
+# token of every line of the block (`var` NEWLINE INDENT `a = 1` NEWLINE `b = 2` DEDENT).
+proc tmplDeclStarts(body: seq[Token], kw: int): seq[int] =
+  let n = body.len
+  if kw + 2 < n and body[kw + 1].kind == tokNewline and body[kw + 2].kind == tokIndent:
+    var ind = 0
+    var br = 0
+    var lineStart = false
+    var j = kw + 1
+    while j < n:
+      let kj = body[j].kind
+      if kj == tokIndent:
+        inc ind
+        if ind == 1: lineStart = true
+      elif kj == tokDedent:
+        dec ind
+        if ind <= 0: break
+        if ind == 1: lineStart = true
+      elif kj == tokNewline:
+        if ind == 1 and br == 0: lineStart = true
+      else:
+        if lineStart and ind == 1 and br == 0: result.add(j)
+        lineStart = false
+        if kj == tokLParen or kj == tokLBracket or kj == tokLBrace: inc br
+        elif kj == tokRParen or kj == tokRBracket or kj == tokRBrace: dec br
+      inc j
+  elif kw + 1 < n:
+    result.add(kw + 1)
+
+# The names of one declaration list that starts at `body[s]`: `a`, `a*`, `a {.inject.}`, `a, b`, or the tuple pattern `(a, b)`.
+proc tmplScanVarNames(body: seq[Token], s: int, d: var TmplDecls) =
+  let n = body.len
+  var j = s
+  if j >= n: return
+  if body[j].kind == tokLParen:
+    var m = j + 1
+    while m < n and body[m].kind != tokRParen and body[m].kind != tokNewline:
+      if body[m].kind == tokIdent: d.tmplAddDecl(body[m].lexeme, m, @[])
+      inc m
+    return
+  while j < n and body[j].kind == tokIdent:
+    let nameAt = j
+    inc j
+    var prag: seq[string]
+    if j < n and body[j].kind == tokOp and body[j].lexeme == "*":
+      prag.add("inject")
+      inc j
+    j = tmplPragmaAt(body, j, prag)
+    d.tmplAddDecl(body[nameAt].lexeme, nameAt, prag)
+    if j < n and body[j].kind == tokComma: inc j
+    else: break
+
+# Every declaration in the body tokens. Forms: var / let / const (one name, a list, a tuple pattern, the block form), `for a, b in`,
+# `except e:` and `except T as e:`, `proc name(...)` (the NAME is declared, its parameters are only `protect`ed), an anonymous `proc (a)`
+# and the lambda parameters of `x => ...` and `(a, b) => ...`. Type declarations are not scanned: they keep their names (25.9).
+proc scanTemplateDecls(body: seq[Token]): TmplDecls =
+  let n = body.len
+  var i = 0
+  while i < n:
+    case body[i].kind
+    of tokVar, tokLet, tokConst:
+      if not (i > 0 and body[i - 1].kind == tokColon):       # `x: var int` is a type, not a declaration
+        for s in tmplDeclStarts(body, i): tmplScanVarNames(body, s, result)
+    of tokFor:
+      var j = i + 1
+      while j < n and body[j].kind != tokIn and body[j].kind != tokNewline and body[j].kind != tokColon:
+        if body[j].kind == tokIdent: result.tmplAddDecl(body[j].lexeme, j, @[])
+        inc j
+    of tokExcept:
+      if i + 2 < n and body[i + 1].kind == tokIdent and body[i + 2].kind == tokColon and
+         body[i + 1].lexeme.len > 0 and not body[i + 1].lexeme[0].isUpperAscii():
+        result.tmplAddDecl(body[i + 1].lexeme, i + 1, @[])   # the legacy form `except e:` (e is the message string)
+      else:
+        var j = i + 1
+        while j + 1 < n and body[j].kind != tokColon and body[j].kind != tokNewline:
+          if body[j].kind == tokIdent and body[j].lexeme == "as" and body[j + 1].kind == tokIdent:
+            result.tmplAddDecl(body[j + 1].lexeme, j + 1, @[])
+          inc j
+    of tokProc:
+      if body[i].lexeme != "template" and i + 1 < n and not (i > 0 and body[i - 1].kind == tokColon):   # after `:` it is a proc TYPE
+        if body[i + 1].kind == tokIdent:
+          let nameAt = i + 1
+          var j = nameAt + 1
+          var prag: seq[string]
+          if j < n and body[j].kind == tokOp and body[j].lexeme == "*":
+            prag.add("inject")
+            inc j
+          if j < n and body[j].kind == tokLParen:
+            var closeIdx = n
+            let poss = tmplParamPositions(body, j, closeIdx)
+            for pos in poss:
+              if body[pos].lexeme notin result.protect: result.protect.add(body[pos].lexeme)
+            j = closeIdx + 1
+          while j < n and body[j].kind != tokNewline and not (body[j].kind == tokAssign and body[j].lexeme == "="):
+            if body[j].kind == tokLBrace and body[j].lexeme == "{.": j = tmplPragmaAt(body, j, prag)
+            else: inc j
+          result.tmplAddDecl(body[nameAt].lexeme, nameAt, prag)
+        elif body[i + 1].kind == tokLParen:
+          var closeIdx = n
+          let poss = tmplParamPositions(body, i + 1, closeIdx)
+          for pos in poss: result.tmplAddDecl(body[pos].lexeme, pos, @[])
+    of tokArrow:
+      if body[i].lexeme == "=>" and i > 0:
+        if body[i - 1].kind == tokIdent:
+          result.tmplAddDecl(body[i - 1].lexeme, i - 1, @[])
+        elif body[i - 1].kind == tokRParen:
+          let o = tmplOpenBefore(body, i - 1)
+          if o >= 0:
+            var closeIdx = n
+            let poss = tmplParamPositions(body, o, closeIdx)
+            for pos in poss: result.tmplAddDecl(body[pos].lexeme, pos, @[])
+    else: discard
+    inc i
+
+# D9: the names to rename. A parameter is replaced by its argument, never renamed; the parameter of a local proc is never renamed.
+# A name is renamed when it has `{.gensym.}` on a declaration, or when it has no `{.inject.}` and the template is not `{.dirty.}`.
+proc templateRenames(d: TmplDecls, params: seq[string], dirty: bool): seq[string] =
+  for nm in d.names:
+    if nm in params or nm in d.protect: continue
+    var ren = not dirty
+    if nm in d.inject: ren = false
+    if nm in d.gensym: ren = true
+    if ren: result.add(nm)
+
+# The body with the names of `ren` renamed to `prefix & name`. A declaration position is always renamed. Any other occurrence follows
+# the position rule of D9 (the same one `substituteTemplateBody` uses): not after a `.` (a field or method), not when a `:` or `=`
+# follows it directly inside `(` (a named argument or an object-construction field, `Point(x: x)` renames only the second `x`).
+proc renameTemplateBody(body: seq[Token], d: TmplDecls, ren: seq[string], prefix: string): seq[Token] =
+  var isDecl = newSeq[bool](body.len)
+  for at in d.declAt: isDecl[at] = true
+  var brk: seq[char]
+  result = newSeqOfCap[Token](body.len)
+  for i in 0 ..< body.len:
+    let t = body[i]
+    case t.kind
+    of tokLParen: brk.add('(')
+    of tokLBracket: brk.add('[')
+    of tokLBrace: brk.add('{')
+    of tokRParen, tokRBracket, tokRBrace:
+      if brk.len > 0: brk.setLen(brk.len - 1)
+    else: discard
+    if t.kind == tokIdent and t.lexeme in ren:
+      var doIt = isDecl[i]
+      if not doIt:
+        let afterDot = i > 0 and body[i - 1].kind == tokDot
+        let named = brk.len > 0 and brk[^1] == '(' and i + 1 < body.len and
+                    (body[i + 1].kind == tokColon or (body[i + 1].kind == tokAssign and body[i + 1].lexeme == "="))
+        doIt = not afterDot and not named
+      if doIt:
+        var r = retoken(t, t.line)
+        r.lexeme = prefix & t.lexeme
+        result.add(r)
+        continue
+    result.add(t)
+
+# The tokens of the body of template `t` with hygiene applied (the input of `substituteTemplateBody`). Costs one scan of the body.
+proc hygienicTemplateBody(t: Stmt): seq[Token] =
+  result = templateBodyTokens(t)
+  if result.len == 0: return
+  var params: seq[string]
+  for pd in t.procParams: params.add(pd.name)
+  let d = scanTemplateDecls(result)
+  let ren = templateRenames(d, params, t.procTemplateDirty)
+  if ren.len == 0: return
+  inc tmplHygieneSeq
+  result = renameTemplateBody(result, d, ren, "_tm" & $tmplHygieneSeq & "_")
+
+# Section 25, T4: the inner statement tokens of a trailing block `srcTokens[stream][lo ..< hi]` (strips the outer NEWLINE + INDENT and
+# the matching DEDENT of an indented block, just like `templateBodyTokens`, and drops trailing newlines so the template body's own
+# newline / dedent closes the last pasted statement cleanly).
+proc templateBlockTokens(stream, lo, hi: int): seq[Token] =
+  let src = srcTokens[stream]
+  var a = lo
+  var b = hi
+  if b - a >= 2 and src[a].kind == tokNewline and src[a + 1].kind == tokIndent:
+    a += 2
+    while b > a and src[b - 1].kind == tokNewline: dec b
+    if b > a and src[b - 1].kind == tokDedent: dec b
+  while b > a and src[b - 1].kind == tokNewline: dec b
+  result = newSeqOfCap[Token](max(0, b - a))
+  for i in a ..< b: result.add(src[i])
+
+# Number of open INDENTs minus DEDENTs in `body[0 ..< idx]`.
+proc tmplIndentBefore(body: seq[Token], idx: int): int =
+  for i in 0 ..< idx:
+    if body[i].kind == tokIndent: inc result
+    elif body[i].kind == tokDedent and result > 0: dec result
+
+# True when `body[i]` stands as a whole statement of its own (after start / newline / indent / dedent or inline `:`, outside brackets,
+# and followed by end / newline / dedent). Any other place (`let x = body`, `echo body`, `f(body)`, `body + 1`) is an expression position.
+proc tmplAtStmtStart(body: seq[Token], i: int, inBrk: bool): bool =
+  if inBrk: return false
+  let okBefore = i == 0 or body[i - 1].kind in {tokNewline, tokIndent, tokDedent, tokColon}
+  let okAfter = i + 1 >= body.len or body[i + 1].kind in {tokNewline, tokDedent}
+  okBefore and okAfter
+
+# The body with every parameter replaced by its argument tokens (D5, D9 position rule): a name is NOT replaced after a `.` (a field or
+# method) or when a `:` / `=` follows it directly inside `(` (a named argument or an object-construction field). A block argument (T4)
+# must appear as a standalone statement; in an inline slot (`if c: body`) it is wrapped in NEWLINE INDENT ... DEDENT when multi-statement.
+proc substituteTemplateBody(body: seq[Token], pasted: Table[string, seq[Token]],
+                            blkParams: seq[string], tmplName, file: string, line: int): seq[Token] =
+  var brk: seq[char]
+  for i in 0 ..< body.len:
+    let t = body[i]
+    case t.kind
+    of tokLParen: brk.add('(')
+    of tokLBracket: brk.add('[')
+    of tokLBrace: brk.add('{')
+    of tokRParen, tokRBracket, tokRBrace:
+      if brk.len > 0: brk.setLen(brk.len - 1)
+    else: discard
+    if t.kind == tokIdent and t.lexeme in pasted:
+      let afterDot = i > 0 and body[i - 1].kind == tokDot
+      let named = brk.len > 0 and brk[^1] == '(' and i + 1 < body.len and
+                  (body[i + 1].kind == tokColon or (body[i + 1].kind == tokAssign and body[i + 1].lexeme == "="))
+      if not afterDot and not named:
+        let rep = pasted[t.lexeme]
+        if t.lexeme in blkParams:
+          if not tmplAtStmtStart(body, i, brk.len > 0):
+            cfail("TypeError", "template '" & tmplName & "': block argument for '" & t.lexeme &
+                  "' cannot be used as an expression", line, file)
+          if rep.len == 0:
+            result.add(Token(kind: tokDiscard, lexeme: "discard", line: line, spBefore: t.spBefore))
+            continue
+          let afterColon = i > 0 and body[i - 1].kind == tokColon
+          var multi = false
+          for rt in rep:
+            if rt.kind in {tokNewline, tokIndent, tokDedent}: multi = true; break
+          if afterColon and multi:
+            result.add(Token(kind: tokNewline, line: line))
+            result.add(Token(kind: tokIndent, line: line))
+            for k in 0 ..< rep.len: result.add(retoken(rep[k], line))
+            result.add(Token(kind: tokNewline, line: line))
+            result.add(Token(kind: tokDedent, line: line))
+          else:
+            let needSep = tmplIndentBefore(body, i) == 0 and i + 1 < body.len
+            for k in 0 ..< rep.len:
+              var r = retoken(rep[k], line)
+              if k == 0: r.spBefore = t.spBefore
+              result.add(r)
+              # If the block ends with a DEDENT at the template's outermost level, ensure a newline follows before the next body token.
+              if needSep and k == rep.len - 1 and r.kind == tokDedent:
+                result.add(Token(kind: tokNewline, line: line))
+          continue
+        for k in 0 ..< rep.len:
+          var r = retoken(rep[k], line)
+          if k == 0: r.spBefore = t.spBefore       # `echo x` stays a command call, `f (x)` stays a call, as written by hand
+          result.add(r)
+        continue
+    result.add(retoken(t, line))
+
+# The tokens of the default value of parameter `p` (`defaultSrc` is the text the parser took with `exprToSrc`).
+proc tmplDefaultTokens(tc: TypeChecker, p: ParamDecl, line: int): seq[Token] =
+  var dt = tokenize(p.defaultSrc, tc.curFile, line)
+  while dt.len > 0 and dt[^1].kind in {tokEof, tokNewline}: dt.setLen(dt.len - 1)
+  result = dt
+
+# D5: an argument for a `typed` or ordinary-type parameter is checked on its own (a copy of its tokens, parsed and checked in the
+# caller's scope) against the type; an error names the parameter. The pasted copy is checked again as part of the expansion.
+proc checkTemplateArg(tc: TypeChecker, t: Stmt, p: ParamDecl, toks: seq[Token], line: int) =
+  let ax = parseExprTokens(toks, tc.curFile, line)
+  let at = tc.checkExpr(ax)
+  if tmplTypeName(p) != "typed":
+    let want = tc.resolveType(p.typ)
+    if not tc.coerceTo(ax, at, want):
+      cfail("TypeError", "template '" & t.procName & "': argument '" & p.name & "' expects " & $want & ", got " & $at,
+            line, tc.curFile)
+
+# Builds the expanded `seq[Stmt]` of calling template `t` (`name`) with `args` at `ln` (checks arity, defaults, non-`untyped` args,
+# hygiene and substitution). Caller increments `tc.tmplDepth` around the check so recursive templates stop at `MaxTemplateDepth`.
+proc expandTemplateStmts(tc: TypeChecker, t: Stmt, name: string, args: seq[TmplArg], ln: int): seq[Stmt] =
+  let np = t.procParams.len
+  var got = newSeq[seq[Token]](np)
+  var gotBlk = newSeq[bool](np)
+  var has = newSeq[bool](np)
+  var pos = 0
+  for a in args:
+    var idx = -1
+    if a.isBlock:
+      # T4: as in Nim, a trailing `:` block binds to the LAST parameter when earlier ones have defaults (`timed("x"): ...` or `timed: ...`),
+      # unless every parameter before `np - 1` is already filled, in which case `pos` is `np - 1` anyway.
+      if np == 0 or has[np - 1]:
+        cfail("TypeError", "template " & tc.tmplSigStr(t) & " takes " & $np & " argument(s), the call has more", ln, tc.curFile)
+      idx = (if pos < np - 1: np - 1 else: pos)
+      pos = idx + 1
+    elif a.name.len == 0:
+      if pos >= np:
+        cfail("TypeError", "template " & tc.tmplSigStr(t) & " takes " & $np & " argument(s), the call has more", ln, tc.curFile)
+      idx = pos
+      inc pos
+    else:
+      for i in 0 ..< np:
+        if t.procParams[i].name == a.name: idx = i
+      if idx < 0:
+        cfail("TypeError", "template " & tc.tmplSigStr(t) & " has no parameter named '" & a.name & "'", ln, tc.curFile)
+    if has[idx]:
+      cfail("TypeError", "template '" & name & "': argument '" & t.procParams[idx].name & "' is given twice", ln, tc.curFile)
+    got[idx] = a.toks
+    gotBlk[idx] = a.isBlock
+    has[idx] = true
+  for i in 0 ..< np:
+    if not has[i]:
+      let p = t.procParams[i]
+      if p.defaultSrc.len > 0: got[i] = tc.tmplDefaultTokens(p, ln)
+      else: cfail("TypeError", "template " & tc.tmplSigStr(t) & ": missing argument '" & p.name & "'", ln, tc.curFile)
+  var pasted = initTable[string, seq[Token]]()
+  var blkParams: seq[string]
+  for i in 0 ..< np:
+    let p = t.procParams[i]
+    if gotBlk[i]:
+      if tmplTypeName(p) != "untyped":
+        cfail("TypeError", "template '" & name & "': parameter '" & p.name & "' has type '" & tmplTypeName(p) &
+              "' and cannot receive a ':' block (use 'untyped')", ln, tc.curFile)
+      blkParams.add(p.name)
+      pasted[p.name] = got[i]
+      continue
+    if tmplTypeName(p) != "untyped": tc.checkTemplateArg(t, p, got[i], ln)
+    var tk = got[i]
+    if tmplNeedsParens(tk):
+      var w: seq[Token]
+      w.add(Token(kind: tokLParen, lexeme: "(", line: ln))
+      for x in tk: w.add(x)
+      w.add(Token(kind: tokRParen, lexeme: ")", line: ln))
+      tk = w
+    pasted[p.name] = tk
+  if tc.tmplDepth >= MaxTemplateDepth:
+    cfail("TypeError", "template expansion too deep (recursive template '" & name & "'?)", ln, tc.curFile)
+  result = parseStmtsTokens(substituteTemplateBody(hygienicTemplateBody(t), pasted, blkParams, name, tc.curFile, ln), tc.curFile, ln)
+
+# Section 25, T5: exported templates called `name` in `mods` (used by qualified calls `mod.f(...)` / `mod.f:` / `mod.f`).
+proc collectModuleTemplates(mods: seq[ModuleInfo], name: string): seq[Stmt] =
+  for i in countdown(mods.high, 0):
+    if name in mods[i].templates:
+      for t in mods[i].templates[name]:
+        if t notin result: result.add(t)
+
+# Section 25, T5: templates called `name` visible unqualified from the current module (`ownTemplates` first, then direct `activeImports`
+# filtered by `importAllows`, plus `mixinFrom` while a generic body is instantiated). A local template shadows an imported one with the
+# same `tmplSigKey`; distinct templates with equal signatures from two imported modules both stay and tie in `pickTemplate`.
+proc visibleTemplates(tc: TypeChecker, name: string): seq[Stmt] =
+  var root = tc.scope
+  while not root.isNil and not root.parent.isNil: root = root.parent
+  let home = (if not root.isNil and not root.homeModule.isNil: root.homeModule else: tc.curModule)
+  if home.isNil: return tc.templates.getOrDefault(name)
+  if name in home.ownTemplates:
+    for t in home.ownTemplates[name]: result.add(t)
+  let nLocal = result.len
+  for i in countdown(home.activeImports.high, 0):
+    let b = home.activeImports[i]
+    if not b.importAllows(name): continue
+    if name in b.modInfo.templates:
+      for t in b.modInfo.templates[name]:
+        if t in result: continue
+        var shadowed = false
+        let tk = tc.tmplSigKey(t)
+        for li in 0 ..< nLocal:
+          if tc.tmplSigKey(result[li]) == tk: shadowed = true; break
+        if not shadowed: result.add(t)
+  var src = home.mixinFrom
+  var seen = @[home]
+  while not src.isNil and src notin seen:
+    if name in src.ownTemplates:
+      for t in src.ownTemplates[name]:
+        if t notin result: result.add(t)
+    for i in countdown(src.activeImports.high, 0):
+      let b = src.activeImports[i]
+      if b.importAllows(name) and name in b.modInfo.templates:
+        for t in b.modInfo.templates[name]:
+          if t notin result: result.add(t)
+    seen.add(src)
+    src = src.mixinFrom
+
+# ==============================================================================
+# Section 25, round T7 (D14): generic templates `template f[T](xs: seq[T], body: untyped)`.
+# The type parameters are NOT substituted into the body: while a call is picked, its arguments checked and its expansion checked, the
+# names are bound as ordinary type names (`bindTypeParams`, as the instantiation of a generic proc does), so `T` in a parameter type,
+# in the result type and in the body is the real type. Each name is inferred from the non-`untyped` arguments whose declared type
+# mentions it (`unifyTypeNode`, the unifier of generic procs) or given as `f[int](x)`.
+# ==============================================================================
+type
+  TmplGen = object
+    names: seq[string]
+    saved: seq[NType]
+
+# Does the type node mention one of the generic parameter `names`?
+proc tmplMentions(tn: TypeNode, names: seq[string]): bool =
+  if tn.isNil: return false
+  case tn.kind
+  of tnNamed:
+    if tn.tnModule.len == 0 and tn.tnArgs.len == 0:
+      for n in names:
+        if n == tn.tnName: return true
+    for a in tn.tnArgs:
+      if tmplMentions(a, names): return true
+  of tnSeq:
+    return tmplMentions(tn.tnSeqElem, names)
+  of tnTable:
+    return tmplMentions(tn.tnTabKey, names) or tmplMentions(tn.tnTabVal, names)
+  of tnTuple:
+    for f in tn.tnTupFields:
+      if tmplMentions(f.typ, names): return true
+  of tnProc:
+    for f in tn.tnProcParams:
+      if tmplMentions(f.typ, names): return true
+    return tmplMentions(tn.tnProcRet, names)
+  else: discard
+  false
+
+# Maps the call `args` onto the parameters of `t` the way `matchTemplateCand` does: (fits, token lists, given, block).
+proc tmplMapArgs(t: Stmt, args: seq[TmplArg]): (bool, seq[seq[Token]], seq[bool], seq[bool]) =
+  let np = t.procParams.len
+  var got = newSeq[seq[Token]](np)
+  var has = newSeq[bool](np)
+  var blk = newSeq[bool](np)
+  var pos = 0
+  for a in args:
+    var idx = -1
+    if a.isBlock:
+      if np == 0 or has[np - 1]: return (false, got, has, blk)
+      idx = (if pos < np - 1: np - 1 else: pos)
+      pos = idx + 1
+    elif a.name.len == 0:
+      if pos >= np: return (false, got, has, blk)
+      idx = pos
+      inc pos
+    else:
+      for i in 0 ..< np:
+        if t.procParams[i].name == a.name: idx = i
+      if idx < 0: return (false, got, has, blk)
+    if has[idx]: return (false, got, has, blk)
+    got[idx] = a.toks
+    blk[idx] = a.isBlock
+    has[idx] = true
+  (true, got, has, blk)
+
+# The types of the type parameters of generic template `t` for a call. `explicit` are the `[int]` of `f[int](x)`. Raises a TypeError when a
+# name cannot be inferred or an argument does not fit; returns @[] for a non-generic template and for a call whose arguments do not
+# map onto the parameters (the arity error is reported by `expandTemplateStmts`).
+proc tmplInferGenerics(tc: TypeChecker, t: Stmt, args: seq[TmplArg], explicit: seq[NType], ln: int): seq[NType] =
+  let names = t.procTmplGenerics
+  if names.len == 0: return
+  if explicit.len > names.len:
+    cfail("TypeError", "template '" & t.procName & "' takes " & $names.len & " type argument(s), the call gives " & $explicit.len,
+          ln, tc.curFile)
+  var binds = initTable[string, NType]()
+  for i in 0 ..< explicit.len: binds[names[i]] = explicit[i]
+  let (fits, got, has, blk) = tmplMapArgs(t, args)
+  if not fits: return
+  for i in 0 ..< t.procParams.len:
+    if not has[i] or blk[i]: continue
+    let p = t.procParams[i]
+    if not tmplMentions(p.typ, names): continue
+    var at: NType = nil
+    let snap = tc.snapshotChecker()
+    try:
+      let ax = parseExprTokens(got[i], tc.curFile, ln)
+      at = tc.checkExpr(ax)
+    finally:
+      tc.restoreChecker(snap)
+    if at.isNil or at.kind in {tkNil, tkVoid}: continue
+    if not tc.unifyTypeNode(p.typ, at, names, binds):
+      cfail("TypeError", "template '" & t.procName & "': argument '" & p.name & "' has type " & $at &
+            ", which does not fit " & tmplTypeNodeText(p.typ, @[]), ln, tc.curFile)
+  for n in names:
+    if n notin binds:
+      cfail("TypeError", "template '" & t.procName & "': cannot infer type parameter '" & n &
+            "' from the arguments (a typed argument fixes it; or write " & t.procName & "[...](...))", ln, tc.curFile)
+    result.add(binds[n])
+
+# Binds the type parameters of `t` for this call (nothing for a non-generic template). Every bind needs a matching
+# `unbindTemplateGenerics` in a `finally`.
+proc bindTemplateGenerics(tc: TypeChecker, t: Stmt, args: seq[TmplArg], explicit: seq[NType], ln: int): TmplGen =
+  if t.procTmplGenerics.len == 0: return
+  let types = tc.tmplInferGenerics(t, args, explicit, ln)
+  if types.len != t.procTmplGenerics.len: return
+  result.names = t.procTmplGenerics
+  result.saved = tc.bindTypeParams(result.names, types)
+
+proc unbindTemplateGenerics(tc: TypeChecker, g: TmplGen) =
+  if g.names.len > 0: tc.unbindTypeParams(g.names, g.saved)
+
+# The `[int, string]` of a call written `f[int, string](x)` (the callee is an index expression); @[] for every other call.
+proc tmplExplicitTypes(tc: TypeChecker, e: Expr): seq[NType] =
+  if e.kind == ekCall and not e.callTarget.isNil and e.callTarget.kind == ekIndex:
+    result = tc.typeArgsFromExpr(e.callTarget.idxExpr)
+
+# Scores template candidate `t` against `args` without side effects on the call node: returns (matches, score).
+# Exact ordinary type = +3, coerced ordinary type or `typed` = +2, `untyped` = +1, unused default parameter = -1.
+proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, explicit: seq[NType] = @[]): (bool, int) =
+  var gen: TmplGen
+  if t.procTmplGenerics.len > 0:
+    try: gen = tc.bindTemplateGenerics(t, args, explicit, ln)
+    except NashCompileError: return (false, 0)
+  defer: tc.unbindTemplateGenerics(gen)
+  let np = t.procParams.len
+  var got = newSeq[seq[Token]](np)
+  var gotBlk = newSeq[bool](np)
+  var has = newSeq[bool](np)
+  var pos = 0
+  for a in args:
+    var idx = -1
+    if a.isBlock:
+      if np == 0 or has[np - 1]: return (false, 0)
+      idx = (if pos < np - 1: np - 1 else: pos)
+      pos = idx + 1
+    elif a.name.len == 0:
+      if pos >= np: return (false, 0)
+      idx = pos
+      inc pos
+    else:
+      for i in 0 ..< np:
+        if t.procParams[i].name == a.name: idx = i
+      if idx < 0: return (false, 0)
+    if has[idx]: return (false, 0)
+    got[idx] = a.toks
+    gotBlk[idx] = a.isBlock
+    has[idx] = true
+  var score = 0
+  for i in 0 ..< np:
+    let p = t.procParams[i]
+    if not has[i]:
+      if p.defaultSrc.len == 0: return (false, 0)
+      got[i] = tc.tmplDefaultTokens(p, ln)
+      dec score
+      continue
+    let ptn = tmplTypeName(p)
+    if gotBlk[i]:
+      if ptn != "untyped": return (false, 0)
+      score += 1
+    elif ptn == "untyped":
+      score += 1
+    else:
+      let snap = tc.snapshotChecker()
+      # INVARIANT: a generic instance made while probing is already declared; its statement must stay in `pendingInst`
+      try:
+        let ax = parseExprTokens(got[i], tc.curFile, ln)
+        let at = tc.checkExpr(ax)
+        if ptn == "typed":
+          if at.isNil or at.kind == tkVoid: return (false, 0)
+          score += 2
+        else:
+          let want = tc.resolveType(p.typ)
+          if sameType(want, at): score += 3
+          elif tc.coerceTo(ax, at, want): score += 2
+          else: return (false, 0)
+      except NashCompileError:
+        return (false, 0)
+      finally:
+        tc.restoreChecker(snap)
+  if t.procTmplGenerics.len > 0: dec score       # T7: the plain template wins a tie, as in Nim
+  (true, score)
+
+# Chooses the best template overload from `cands` for `args` (returns `cands[0]` when there is only one so `expandTemplateStmts`
+# produces the exact single-candidate error message).
+proc pickTemplate(tc: TypeChecker, cands: seq[Stmt], name: string, args: seq[TmplArg], ln: int, explicit: seq[NType] = @[]): Stmt =
+  if cands.len == 1: return cands[0]
+  var best: Stmt = nil
+  var bestScore = low(int)
+  var tie = false
+  for c in cands:
+    let (ok, sc) = tc.matchTemplateCand(c, args, ln, explicit)
+    if not ok: continue
+    if best.isNil or sc > bestScore:
+      best = c
+      bestScore = sc
+      tie = false
+    elif sc == bestScore and c != best:
+      tie = true
+  if best.isNil:
+    var sigs: seq[string]
+    for c in cands: sigs.add(tc.tmplSigStr(c))
+    cfail("TypeError", "no overload of template '" & name & "' accepts these arguments; candidates: " & sigs.join(", "),
+          ln, tc.curFile)
+  if tie:
+    cfail("TypeError", "ambiguous call to template '" & name & "': several overloads match equally well", ln, tc.curFile)
+  best
+
+# Shallow-parses the call arguments from tokens so `callWinsAsProc` can probe `userProcAccepts` without mutating `e.callArgs`!
+proc reparsedCallArgs(tc: TypeChecker, e: Expr, ufcs: bool): (bool, seq[Expr], seq[tuple[name: string, val: Expr]]) =
+  if e.callHi <= 0 or e.callSrc <= 0 or e.callSrc >= srcTokens.len or e.callArg <= e.callLo or e.callArg > e.callHi:
+    return (false, @[], @[])
+  let sl = srcSlice(e.callSrc, e.callLo, e.callHi)
+  let argLo = e.callArg - e.callLo
+  let emptyArgs = e.callArg == e.callHi
+  let isParen = not emptyArgs and sl[argLo - 1].kind == tokLParen
+  var argHi = sl.len
+  if isParen:
+    if sl[sl.len - 1].kind != tokRParen: return (false, @[], @[])
+    argHi = sl.len - 1
+  let nameIdx = (if isParen: argLo - 2 else: argLo - 1)
+  if nameIdx < 0 or sl[nameIdx].kind != tokIdent: return (false, @[], @[])
+  var posArgs: seq[Expr]
+  var namedArgs: seq[tuple[name: string, val: Expr]]
+  try:
+    if ufcs:
+      if nameIdx < 2 or sl[nameIdx - 1].kind != tokDot: return (false, @[], @[])
+      posArgs.add(parseExprTokens(sl[0 ..< nameIdx - 1], tc.curFile, e.line))
+    if not emptyArgs and argLo < argHi:
+      for ta in splitTemplateArgs(sl, argLo, argHi, isParen, e.line, tc.curFile):
+        let ex = parseExprTokens(ta.toks, tc.curFile, e.line)
+        if ta.name.len > 0: namedArgs.add((ta.name, ex))
+        else: posArgs.add(ex)
+    return (true, posArgs, namedArgs)
+  except NashCompileError:
+    return (false, @[], @[])
+
+# Section 25, D6 (T5): when a user proc (or generic proc) and a template share `name`, a proc whose signature accepts the call wins
+# (a call with a trailing `:` block can never match a proc). Pure probe: `tc` state and `e` are untouched when no proc matches.
+proc callWinsAsProc(tc: TypeChecker, e: Expr, name: string, ufcs: bool, mods: seq[ModuleInfo]): bool =
+  if e.callBlkHi > 0: return false
+  let hasProc =
+    if mods.len > 0: collectModuleProcCandidates(mods, name).len > 0 or collectModuleGenericProcs(mods, name).len > 0
+    else: tc.collectProcCandidates(name).len > 0 or name in tc.genericProcs
+  if not hasProc: return false
+  let (parsedOk, posArgs, namedArgs) = tc.reparsedCallArgs(e, ufcs)
+  if not parsedOk: return false
+  let snap = tc.snapshotChecker()
+  let savedExpl = tc.explicitName
+  let savedExplArgs = tc.explicitTypeArgs
+  let savedLastInfo = lastCandInfo
+  let savedLastArgs = lastCandArgs
+  try:
+    let (ok, _) = tc.userProcAccepts(name, posArgs, e.line, namedArgs, mods)
+    result = ok
+  except NashCompileError:
+    result = false
+  finally:
+    lastCandInfo = savedLastInfo
+    lastCandArgs = savedLastArgs
+    tc.explicitName = savedExpl
+    tc.explicitTypeArgs = savedExplArgs
+    tc.restoreChecker(snap)
+
+# Expands the call (or bare identifier) `e` of template `name` in EXPRESSION position, then checks the result (D2, D4-D7, D11).
+proc expandTemplate(tc: TypeChecker, e: Expr, cands: seq[Stmt], name: string, args: seq[TmplArg]) =
+  let ln = e.line
+  let explicit = tc.tmplExplicitTypes(e)
+  let t = tc.pickTemplate(cands, name, args, ln, explicit)
+  inc tc.tmplDepth
+  var gen: TmplGen
+  try:
+    gen = tc.bindTemplateGenerics(t, args, explicit, ln)
+    let stmts = tc.expandTemplateStmts(t, name, args, ln)
+    if stmts.len == 1 and stmts[0].kind == skExpr:
+      e[] = stmts[0].exprStmt[]
+    else:
+      e[] = Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: stmts, blkNoScope: true)[]
+    discard tc.checkExpr(e)
+    # D4: a result type other than `untyped` / `typed` / void (or omitted) is checked against the expansion
+    var retName = "void"
+    if not t.procRet.isNil:
+      retName = (if t.procRet.kind == tnNamed: t.procRet.tnName else: "")
+    if retName notin ["void", "untyped", "typed"]:
+      let want = tc.resolveType(t.procRet)
+      let gt = e.typ
+      if gt.isNil or not (sameType(gt, want) or tc.coerceTo(e, gt, want)):
+        cfail("TypeError", "template '" & name & "' must give " & $want & ", but its expansion has type " & $gt, ln, tc.curFile)
+    e.lowered = true
+  except NashCompileError as err:
+    if "(in template '" notin err.msg: err.msg &= " (in template '" & name & "')"
+    raise
+  finally:
+    tc.unbindTemplateGenerics(gen)
+    dec tc.tmplDepth
+
+# D6 + T5: resolves the callee of call `e` to visible template candidates. Returns (template name, has UFCS receiver, candidates).
+# A local variable or parameter of that name wins; when a proc of the same name also exists and accepts the arguments, the proc wins!
+proc templateCallee(tc: TypeChecker, e: Expr): (string, bool, seq[Stmt]) =
+  let ct = e.callTarget
+  if ct.kind == ekIdent:
+    let (ok, info) = tc.scope.lookupSym(ct.identName)
+    if ok and not info.isGlobal: return ("", false, @[])
+    let cands = tc.visibleTemplates(ct.identName)
+    if cands.len > 0 and not tc.callWinsAsProc(e, ct.identName, false, @[]):
+      return (ct.identName, false, cands)
+  elif ct.kind == ekDot:
+    if ct.dotTarget.kind == ekIdent:
+      let mods = tc.lookupModuleAlias(ct.dotTarget.identName)
+      if mods.len > 0:
+        let cands = collectModuleTemplates(mods, ct.dotField)
+        if cands.len > 0 and not tc.callWinsAsProc(e, ct.dotField, false, mods):
+          return (ct.dotField, false, cands)
+        return ("", false, @[])
+    let cands = tc.visibleTemplates(ct.dotField)
+    if cands.len > 0 and not tc.callWinsAsProc(e, ct.dotField, true, @[]):
+      return (ct.dotField, true, cands)
+  elif ct.kind == ekIndex and ct.idxTarget.kind == ekIdent:
+    # T7: `f[int](x)` gives the type arguments of a generic template (an unqualified name only)
+    let gn = ct.idxTarget.identName
+    let (gok, ginfo) = tc.scope.lookupSym(gn)
+    if not (gok and not ginfo.isGlobal):
+      var gcs: seq[Stmt]
+      for c in tc.visibleTemplates(gn):
+        if c.procTmplGenerics.len > 0: gcs.add(c)
+      if gcs.len > 0: return (gn, false, gcs)
+  result = ("", false, @[])
+
+# Extracts the `TmplArg` list of a call node from its recorded tokens (D3): paren call `f(a, b)` / `r.f(a)`, command call `f a, b`, or
+# colon-only `f:` / `r.f:` (`callArg == callHi`), plus an optional trailing block `callBlkLo ..< callBlkHi` (T4).
+proc callTemplateArgs(tc: TypeChecker, e: Expr, name: string, ufcs: bool): seq[TmplArg] =
+  let colonOnly = e.callBlkHi > 0 and e.callArg == e.callHi
+  if e.callHi <= 0 or e.callSrc <= 0 or e.callSrc >= srcTokens.len or e.callArg <= e.callLo or
+     (not colonOnly and e.callArg >= e.callHi):
+    cfail("TypeError", "cannot expand template '" & name & "' here: the tokens of this call were not recorded", e.line, tc.curFile)
+  let sl = srcSlice(e.callSrc, e.callLo, e.callHi)
+  let argLo = e.callArg - e.callLo
+  let isParen = not colonOnly and sl[argLo - 1].kind == tokLParen   # the first argument token follows `(`; a command call follows the name
+  var argHi = sl.len
+  if isParen:
+    if sl[sl.len - 1].kind != tokRParen:
+      cfail("TypeError", "cannot expand template '" & name & "' here: malformed call tokens", e.line, tc.curFile)
+    argHi = sl.len - 1
+  var nameIdx = (if isParen: argLo - 2 else: argLo - 1)
+  if nameIdx > 0 and sl[nameIdx].kind == tokRBracket:
+    # T7: `f[int](x)`: step back over the explicit type arguments to the template name
+    var depth = 0
+    var k = nameIdx
+    while k >= 0:
+      if sl[k].kind == tokRBracket: inc depth
+      elif sl[k].kind == tokLBracket:
+        dec depth
+        if depth == 0: break
+      dec k
+    nameIdx = k - 1
+  if nameIdx < 0 or sl[nameIdx].kind != tokIdent:
+    cfail("TypeError", "cannot expand template '" & name & "' here: malformed call tokens", e.line, tc.curFile)
+  result = (if colonOnly: newSeq[TmplArg]() else: splitTemplateArgs(sl, argLo, argHi, isParen, e.line, tc.curFile))
+  if ufcs:
+    if nameIdx < 2 or sl[nameIdx - 1].kind != tokDot:
+      cfail("TypeError", "cannot expand template '" & name & "' here: malformed call tokens", e.line, tc.curFile)
+    result.insert(TmplArg(toks: sl[0 ..< nameIdx - 1]), 0)
+  if e.callBlkHi > 0:
+    result.add(TmplArg(toks: templateBlockTokens(e.callSrc, e.callBlkLo, e.callBlkHi), isBlock: true))
+
+proc expandTemplateCall(tc: TypeChecker, e: Expr, cands: seq[Stmt], name: string, ufcs: bool) =
+  tc.expandTemplate(e, cands, name, tc.callTemplateArgs(e, name, ufcs))
+
+# True when `e` is a call or bare / module-qualified identifier that resolves to a template (so a proc / lambda tail skips `checkExpr`
+# and lets `checkStmt` expand `skExpr` into `skGroup` without `exprBlockStack`).
+proc isTemplateExpr(tc: TypeChecker, e: Expr): bool =
+  if tc.templates.len == 0 or e.lowered: return false
+  if e.kind == ekCall: return tc.templateCallee(e)[0].len > 0
+  if e.kind == ekIdent:
+    return not tc.scope.lookupSym(e.identName)[0] and tc.visibleTemplates(e.identName).len > 0
+  if e.kind == ekDot and e.dotTarget.kind == ekIdent:
+    let mods = tc.lookupModuleAlias(e.dotTarget.identName)
+    if mods.len > 0 and not tc.lookupQualifiedSym(mods, e.dotField)[0] and
+       not tc.userProcAccepts(e.dotField, @[], e.line, @[], mods)[0]:
+      return collectModuleTemplates(mods, e.dotField).len > 0
+  false
+
+# Coerces the trailing `skExpr` leaf inside an `skGroup` (from a template expanded as the last statement of a proc) to `retT` when
+# needed (converter / sized literal), before `tailMismatch` and `convertTailValue` inspect it.
+proc coerceTailGroup(tc: TypeChecker, st: Stmt, retT: NType) =
+  if st.kind == skGroup and st.grpStmts.len > 0:
+    tc.coerceTailGroup(st.grpStmts[^1], retT)
+  elif st.kind == skExpr and not st.exprStmt.typ.isNil and st.exprStmt.typ.kind notin {tkVoid, tkNil}:
+    discard tc.coerceTo(st.exprStmt, st.exprStmt.typ, retT)
+
+# CONTRACT(10->11): section 25, T4/T5. When `s` is an `skExpr` whose expression is a template call (or bare / qualified template name),
+# expands `s` IN PLACE to an `skGroup` and checks its statements directly — without `ekBlock` / `exprBlockStack` — so `return`, `break`,
+# `continue` and top-level declarations propagate naturally.
+proc tryExpandTemplateStmt(tc: TypeChecker, s: Stmt): bool =
+  if not tc.isTemplateExpr(s.exprStmt): return false
+  let e = s.exprStmt
+  var name = ""
+  var args: seq[TmplArg]
+  var cands: seq[Stmt]
+  if e.kind == ekCall:
+    let (tn, ufcs, cs) = tc.templateCallee(e)
+    name = tn
+    cands = cs
+    args = tc.callTemplateArgs(e, name, ufcs)
+  elif e.kind == ekDot:
+    name = e.dotField
+    cands = collectModuleTemplates(tc.lookupModuleAlias(e.dotTarget.identName), name)
+  else:
+    name = e.identName
+    cands = tc.visibleTemplates(name)
+  let ln = e.line
+  let explicit = tc.tmplExplicitTypes(e)
+  let t = tc.pickTemplate(cands, name, args, ln, explicit)
+  if tc.tmplDepth >= MaxTemplateDepth:
+    cfail("TypeError", "template expansion too deep (recursive template '" & name & "'?)", ln, tc.curFile)
+  inc tc.tmplDepth
+  var gen: TmplGen
+  try:
+    gen = tc.bindTemplateGenerics(t, args, explicit, ln)
+    let stmts = tc.expandTemplateStmts(t, name, args, ln)
+    s[] = Stmt(line: ln, kind: skGroup, grpStmts: stmts)[]
+    for sub in s.grpStmts: tc.checkStmt(sub)
+    var retName = "void"
+    if not t.procRet.isNil:
+      retName = (if t.procRet.kind == tnNamed: t.procRet.tnName else: "")
+    if retName notin ["void", "untyped", "typed"]:
+      let want = tc.resolveType(t.procRet)
+      if s.grpStmts.len > 0 and s.grpStmts[^1].kind == skExpr:
+        let tailE = s.grpStmts[^1].exprStmt
+        let gt = tailE.typ
+        if gt.isNil or not (sameType(gt, want) or tc.coerceTo(tailE, gt, want)):
+          cfail("TypeError", "template '" & name & "' must give " & $want & ", but its expansion has type " & $gt, ln, tc.curFile)
+      else:
+        let gt = tc.stmtsTailType(s.grpStmts)[0]
+        if gt.isNil or not sameType(gt, want):
+          cfail("TypeError", "template '" & name & "' must give " & $want & ", but its expansion has type " & $gt, ln, tc.curFile)
+  except NashCompileError as err:
+    if "(in template '" notin err.msg: err.msg &= " (in template '" & name & "')"
+    raise
+  finally:
+    tc.unbindTemplateGenerics(gen)
+    dec tc.tmplDepth
+  true
+
 proc checkExpr(tc: TypeChecker, e: Expr): NType =
   if e.lowered: return e.typ
   case e.kind
@@ -1119,6 +2159,13 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
   of ekIdent:
     let (ok, info) = tc.scope.lookupSym(e.identName)
     if not ok:
+      if tc.templates.len > 0:
+        let tcands = tc.visibleTemplates(e.identName)
+        if tcands.len > 0:
+          # section 25, D4: `f` (no parentheses) calls a template that has no required parameter
+          let tmplName = e.identName & ""
+          tc.expandTemplate(e, tcands, tmplName, @[])
+          return e.typ
       # NOTE(design): the constants of `math` (PI E TAU Inf NegInf NaN) are not symbols: behind the import gate the node becomes
       # a float literal. A declaration of the same name was found by lookupSym above and wins (finding 4).
       let (isMc, mcv) = mathConstVal(e.identName)
@@ -1521,6 +2568,10 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           let callNode = Expr(line: e.line, kind: ekCall, callTarget: dotCopy, callArgs: @[], callNamed: @[])
           e[] = callNode[]
           return tc.checkExpr(e)
+        let modTmpls = collectModuleTemplates(mods, fname)
+        if modTmpls.len > 0:
+          tc.expandTemplate(e, modTmpls, fname, @[])
+          return e.typ
         if nativeModuleOwns(mods, fname):
           let (isMc, mcv) = mathConstVal(fname)      # `math.PI`: the same literal as the unqualified constant
           if isMc:
@@ -1672,7 +2723,8 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
       for p in pTypes: discard tc.allocVarSlot(p.name, p.typ, p.isVar)
       tc.curRet = retT
       for i in 0 ..< e.lamBody.len:
-        if i == e.lamBody.len - 1 and retT.kind != tkVoid and e.lamBody[i].kind == skExpr:
+        if i == e.lamBody.len - 1 and retT.kind != tkVoid and e.lamBody[i].kind == skExpr and
+           not tc.isTemplateExpr(e.lamBody[i].exprStmt):
           let exprT = tc.checkExpr(e.lamBody[i].exprStmt)
           if sameType(retT, exprT):
             e.lamBody[i] = Stmt(line: e.lamBody[i].line, kind: skReturn, retExpr: e.lamBody[i].exprStmt)
@@ -1694,6 +2746,15 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
     tc.curLocalCount = savedLocalCount
     e.typ = NType(kind: tkProc, procParams: pTypes, procRet: retT)
   of ekCall:
+    if tc.templates.len > 0:
+      # section 25, D6: a template is decided at the head, before any argument is touched (an `untyped` argument may name something
+      # that does not exist yet); the call node becomes its expansion
+      let (tmplName, tmplUfcs, tmplCands) = tc.templateCallee(e)
+      if tmplName.len > 0:
+        tc.expandTemplateCall(e, tmplCands, tmplName, tmplUfcs)
+        return e.typ
+    if e.callBlkHi > 0:
+      cfail("ParseError", "'" & exprToSrc(e.callTarget) & "' is not a template and cannot take a ':' block", e.line, tc.curFile)
     # explicit instantiation on a qualified callee:  mod.Box[int](...)   mod.first[int](xs)
     if e.callTarget.kind == ekIndex and e.callTarget.idxTarget.kind == ekDot and
        e.callTarget.idxTarget.dotTarget.kind == ekIdent:

@@ -1,0 +1,3 @@
+# expect-error: cannot infer type parameter 'T'
+template bad[T](x: untyped): untyped = x
+echo bad(1)

@@ -1,0 +1,8 @@
+# Section 25, T3: an expression template with a local. The argument `s` is the caller's `s`, not the template's.
+template sumPair(a: untyped, b: untyped): untyped =
+  let s = a + b
+  s * s
+let s = 10
+echo sumPair(1, 2)
+echo sumPair(s, 1)
+echo s

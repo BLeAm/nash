@@ -127,6 +127,11 @@ proc replLoop(tcIn: TypeChecker, vmIn: VM) =
           if info.typ.kind == tkProc:
             let pdoc = docFirstLine(info.typ.procDoc)
             echo "  ", procSigColored(tc, name, info.typ), (if pdoc.len > 0: CDim & "   # " & pdoc & CReset else: "")
+        for tn in visibleTemplateNames(tc):
+          for ts in visibleTemplates(tc, tn):
+            if ts.isNil or ts.kind != skProc: continue
+            let tdoc = docFirstLine(ts.procDoc)
+            echo "  ", colorSig(tc, templateSigStr(tn, ts)), (if tdoc.len > 0: CDim & "   # " & tdoc & CReset else: "")
       of ":pwd":
         echo getCurrentDir()
       of ":cd":

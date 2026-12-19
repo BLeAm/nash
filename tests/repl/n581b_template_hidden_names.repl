@@ -1,0 +1,4 @@
+template stamp(v: int): untyped = (var tmpx = v; tmpx + 1)
+echo stamp(3)
+:whos
+:complete _t

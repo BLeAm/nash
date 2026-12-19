@@ -1,0 +1,4 @@
+echo "== keywords"
+:complete "yie"
+:complete "ash"
+echo "== end"

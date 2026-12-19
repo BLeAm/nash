@@ -1,0 +1,30 @@
+# T2a: a template declaration is accepted and runs nothing. Calling a template is round T2b.
+template twice(body: untyped) =
+  echo "never printed: twice"
+  body
+  body
+
+template timed(name: string, body: untyped): untyped =
+  let t0 = 1
+  echo "never printed: ", name
+  body
+
+template declareCounter(n: untyped) {.dirty.} =
+  var n = 0
+
+template makeVar*(n: untyped, v: int): untyped =
+  var n {.inject.} = v
+
+template noParams = echo "never printed: noParams"
+template noParamsTyped: untyped = echo "never printed: noParamsTyped"
+template withDefault(x: int = 5): untyped = x + 1
+template pair(a, b: untyped): untyped = a + b
+
+# the same name again replaces the template (no error); the body is never run
+template twice(body: untyped) =
+  echo "never printed: twice again"
+  body
+
+proc keep(x: int): int = x + 1
+echo keep(41)
+echo "declared"

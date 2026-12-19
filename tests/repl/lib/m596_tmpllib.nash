@@ -1,0 +1,2 @@
+template dbl*(x: untyped): untyped = x * 2
+template hid(x: untyped): untyped = x * 3

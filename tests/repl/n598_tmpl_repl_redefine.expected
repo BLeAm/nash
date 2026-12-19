@@ -1,0 +1,4 @@
+~== redefine
+~Signature: && template tag(y: string): string
+~== end
+NOT: template tag(x: string)

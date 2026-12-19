@@ -1,0 +1,19 @@
+# Section 25, T4: command calls right before a block call, inside the block, and right after the dedent stay separate statements;
+# also checks `if cond: body` (inline colon in template body receiving a multi-line block).
+var outp: seq[string] = @[]
+
+proc push(s: string) =
+  outp.add(s)
+
+template whenTrue(flag: bool, body: untyped) =
+  if flag: body
+
+push "before"
+whenTrue true:
+  push "in1"
+  push "in2"
+push "middle"
+whenTrue false:
+  push "never"
+push "after"
+echo outp.join("|")

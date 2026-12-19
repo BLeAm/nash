@@ -1,0 +1,2 @@
+template makeGetter*(n: untyped, v: int) =
+  proc n*(): int = v

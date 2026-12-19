@@ -1,0 +1,4 @@
+# expect-error: cannot have a constraint
+template f[T: SomeInteger](x: T) =
+  discard x
+f(1)

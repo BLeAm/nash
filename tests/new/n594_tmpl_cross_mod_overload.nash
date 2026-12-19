@@ -1,0 +1,5 @@
+import lib/m594_a as ma
+import lib/m594_b as mb
+
+echo fmtVal(99), " ", fmtVal("hi")
+echo ma.clash(1), " ", mb.clash(1)

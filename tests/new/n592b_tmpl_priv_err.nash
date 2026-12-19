@@ -1,0 +1,3 @@
+# expect-error: Undeclared proc 'privDouble' in module 'mt'
+import lib/m592_tmpls as mt
+echo mt.privDouble(3)

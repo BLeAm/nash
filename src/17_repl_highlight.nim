@@ -78,6 +78,12 @@ proc hlNumSuffixLen(line: string, i: int): int =
       if e >= line.len or line[e] notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return e - i
   0
 
+# CONTRACT(10->17): `visibleTemplates` (10) says whether the current module may call `name` as a template; the highlighter
+# colours such a name like a proc.
+proc isTemplateName(tc: TypeChecker, name: string): bool =
+  if tc.isNil or tc.curModule.isNil: return false
+  visibleTemplates(tc, name).len > 0
+
 proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
   if line.len == 0: return ""
   let trimmed = line.strip(leading = true, trailing = false)
@@ -197,12 +203,20 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
         result.add(CMagenta & word & CReset)
       elif not tc.isNil and not tc.curModule.isNil and word in tc.curModule.moduleAliases:
         result.add(CUnder & CCyan & word & CReset)
-      elif word in NashBuiltinTypes or (not tc.isNil and word in tc.types):
+      elif word in NashBuiltinTypes or word in ["untyped", "typed"] or (not tc.isNil and word in tc.types):
         result.add(CCyan & word & CReset)
-      elif word in NashBuiltinFuncs or (not tc.isNil and word in procRegistry):
+      elif word in NashBuiltinFuncs or (not tc.isNil and word in procRegistry) or isTemplateName(tc, word):
         result.add(CYellow & word & CReset)
       else:
         result.add(word)
+      continue
+    if c == '{' and i + 1 < line.len and line[i+1] == '.' and (i + 2 >= line.len or line[i+2] notin {'.', '0'..'9'}):
+      # CONTRACT(06->17): `{.` starts a pragma list (a `{` followed by `.` and then neither `.` nor a digit), `.}` ends it;
+      # an unfinished list is coloured to the end of the line.
+      let start = i
+      let close = line.find(".}", i + 2)
+      i = if close < 0: line.len else: close + 2
+      result.add(CMagenta & line[start ..< i] & CReset)
       continue
     if c in {'=', '+', '-', '*', '/', '<', '>', '!', '&', '|', '@', '^', ':'}:
       result.add(CCyan & $c & CReset)

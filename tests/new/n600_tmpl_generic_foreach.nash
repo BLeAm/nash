@@ -1,0 +1,11 @@
+template forEach[T](list: seq[T], body: untyped) =
+  for i in 0..<list.len:
+    var it {.inject.} = list[i]
+    body
+
+let nums = @[1, 2, 3]
+forEach(nums):
+  echo it * 10
+let words = @["a", "bc"]
+forEach(words):
+  echo it & "!"

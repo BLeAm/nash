@@ -22,6 +22,8 @@ type
     types: Table[string, NType]          # exported types declared by this module (for `mod.T`); tc.types stays global
     genericTypes: Table[string, Stmt]    # exported generic types; tc.genericTypes stays global
     genericProcs: Table[string, seq[Stmt]]   # exported generic procs
+    ownTemplates: Table[string, seq[Stmt]]   # section 25, T5: every template declared in this module (also `include`d)
+    templates: Table[string, seq[Stmt]]      # section 25, T5: exported templates of this module (plus re-exports)
     mixinFrom: ModuleInfo                # non-nil only while a generic of this module is instantiated for another
     convs: seq[tuple[name: string, info: SymInfo]]   # mod-3; until then tc.convs
     hasStarExports: bool                 # mod-4
@@ -65,6 +67,8 @@ type
     curIsFunc: bool          # inside a `func` body (no side effects allowed)
     genericTypes: Table[string, Stmt]        # `type Box[T] = ...` templates
     genericProcs: Table[string, seq[Stmt]]   # `proc f[T](...)` templates by name
+    templates: Table[string, seq[Stmt]]      # `template f(...)` declarations by name (section 25, D6 / D8); global like genericProcs; T2a keeps one per name
+    tmplDepth: int                           # section 25, D11: template expansions in progress (transient, 0 between statements: NOT in TcSnapshot)
     pendingInst: seq[Stmt]   # instantiated generic procs that must be defined before the current statement runs
     stmtDepth: int
     explicitName: string     # generic proc named in an explicit instantiation  f[int](x)
@@ -98,7 +102,9 @@ proc newModuleInfo(absPath: string, scope: TypeScope = nil): ModuleInfo =
   result = ModuleInfo(absPath: absPath,
                       shortName: (if absPath.len > 0: splitFile(absPath).name else: ""),
                       scope: sc,
-                      genericProcs: initTable[string, seq[Stmt]]())
+                      genericProcs: initTable[string, seq[Stmt]](),
+                      ownTemplates: initTable[string, seq[Stmt]](),
+                      templates: initTable[string, seq[Stmt]]())
   sc.homeModule = result
   if scope.isNil:
     for tt in [tMonth, tWeekDay, tFloatFormatMode]:
@@ -191,7 +197,8 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
     dirStack: @[baseDir],
     loadedModules: initTable[string, bool](),
     genericTypes: initTable[string, Stmt](),
-    genericProcs: initTable[string, seq[Stmt]]()
+    genericProcs: initTable[string, seq[Stmt]](),
+    templates: initTable[string, seq[Stmt]]()
   )
   result.curModule = newModuleInfo("", g)   # g is seeded with the date/time enum constants below
   result.curModule.isMain = true   # CONTRACT(08->11): script, -e, stdin, -i, REPL, :load and :reset all run the main program in this module (22, D7 / D14)
