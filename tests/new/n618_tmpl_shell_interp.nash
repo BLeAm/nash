@@ -1,0 +1,14 @@
+template shCapture(word: untyped): string =
+  let pfx = "SH"
+  $$"SH_ENV=ok; printf '%s:%s:%s' {pfx} {word} ${SH_ENV}"
+
+template shPair(n: int): (string, int) =
+  let v = n + 5
+  $$?"printf 'v=%d' {v}"
+
+let pfx = "OUTER"
+let v = 99
+echo shCapture("hello")
+let (outStr, code) = shPair(7)
+echo fmt"{outStr}:{code}"
+echo fmt"{pfx}:{v}"

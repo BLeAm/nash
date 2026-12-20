@@ -542,7 +542,8 @@ proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, g
   let names = tmpl.procGenericNames
   var binds = initTable[string, NType]()
   if tc.explicitName == tmpl.procName:
-    for i in 0 ..< min(tc.explicitTypeArgs.len, names.len): binds[names[i]] = tc.explicitTypeArgs[i]
+    if tc.explicitTypeArgs.len != names.len: return false
+    for i in 0 ..< names.len: binds[names[i]] = tc.explicitTypeArgs[i]
   if args.len > tmpl.procParams.len: return false
   var lamArgs: seq[int]          # untyped lambdas wait until the other arguments have bound their type parameters
   for i in 0 ..< args.len:
@@ -614,7 +615,15 @@ proc inferGenericCall(tc: TypeChecker, tmpl: Stmt, args: seq[Expr], line: int, g
 
 # Type-checks a fresh copy of the generic proc with the type parameters bound; the copy is defined
 # (as a normal global proc) right before the statement that needed it.
+proc genericInstKey(gc: GenCand): string =
+  result = sigKey(gc.fnT) & "->" & $gc.fnT.procRet
+  for t in gc.types: result.add("|" & $t)
+
 proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
+  let instKey = genericInstKey(gc)
+  for inst in gc.tmpl.procInst:
+    if inst.key == instKey:
+      return SymInfo(typ: gc.fnT, mutable: false, isGlobal: true, slot: inst.slot)
   let snap = tc.snapshotChecker()
   let ctx = tc.enterHome(tc.homeOfGenericProc(gc.tmpl))
   var fresh: Stmt
@@ -631,7 +640,7 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
       tc.unbindTypeParams(gc.names, saved)
       tc.restoreChecker(snap)
     info = tc.globalScope.syms[fresh.procName]
-    gc.tmpl.procInst.add((slot: info.slot, key: sigKey(info.typ)))
+    gc.tmpl.procInst.add((slot: info.slot, key: instKey))
   finally:
     tc.leaveHome(ctx)
   tc.pendingInst.add(fresh)
@@ -661,9 +670,16 @@ proc collectModuleGenericProcs(mods: seq[ModuleInfo], name: string): seq[Stmt] =
 proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
                      named: seq[tuple[name: string, val: Expr]] = @[],
                      mods: seq[ModuleInfo] = @[]): (bool, NType) =
-  let cands = if mods.len > 0: collectModuleProcCandidates(mods, name) else: tc.collectProcCandidates(name)
+  let isExplicit = tc.explicitName == name
+  let cands = if isExplicit: newSeq[SymInfo]()
+              elif mods.len > 0: collectModuleProcCandidates(mods, name)
+              else: tc.collectProcCandidates(name)
   let tmpls = if mods.len > 0: collectModuleGenericProcs(mods, name) else: tc.genericProcs.getOrDefault(name)
-  if cands.len == 0 and tmpls.len == 0: return (false, nil)
+  if cands.len == 0 and tmpls.len == 0:
+    if isExplicit:
+      tc.explicitName = ""
+      tc.explicitTypeArgs = @[]
+    return (false, nil)
   var accepted: seq[SymInfo]
   var acceptedGen: seq[GenCand]
   var acceptedArgs: seq[seq[Expr]]      # parallel to `accepted`: the arguments in that candidate's parameter order
@@ -1139,11 +1155,24 @@ proc retoken(t: Token, line: int): Token =
     result = t
   result.line = line
 
+# T10 (D17): is `p` the `varargs[untyped]` parameter of a template? (07 accepts no other `varargs`.)
+proc tmplIsVariadic(p: ParamDecl): bool =
+  not p.typ.isNil and p.typ.kind == tnNamed and p.typ.tnModule.len == 0 and p.typ.tnName == "varargs"
+
 # The name of a template parameter's type when it is a plain name (`untyped`, `typed`, `int`, ...); "" for a composite type.
 proc tmplTypeName(p: ParamDecl): string =
   if p.typ.isNil: result = "untyped"
+  elif tmplIsVariadic(p): result = "untyped"      # T10: a variadic parameter counts as `untyped` everywhere
   elif p.typ.kind == tnNamed: result = p.typ.tnName
   else: result = ""
+
+# T12 (D19): is `p` a `typedesc` parameter of a template? The argument is a type (`mk(int, a)`); see `tmplTypedescType`.
+proc tmplIsTypedesc(p: ParamDecl): bool =
+  not p.typ.isNil and p.typ.kind == tnNamed and p.typ.tnModule.len == 0 and p.typ.tnArgs.len == 0 and p.typ.tnName == "typedesc"
+
+proc tmplHasTypedesc(t: Stmt): bool =
+  for p in t.procParams:
+    if tmplIsTypedesc(p): return true
 
 # T7: the text of a parameter type that needs no type resolution (the type of a generic template mentions `T`, which means nothing
 # outside a call). The names in `gnames` are written as `$0`, `$1`, ... so that `[T](x: seq[T])` and `[U](x: seq[U])` have one key.
@@ -1181,22 +1210,37 @@ proc tmplTypeNodeText(tn: TypeNode, gnames: seq[string]): string =
   of tnObject: result = "object"
   if tn.isRef: result = "ref " & result
 
+# `[T, U: A | B]` text of the type parameters of a generic template (`?name`, error messages) (T9).
+proc tmplGenericsText(names: seq[string], cons: seq[seq[string]]): string =
+  var parts: seq[string]
+  for i in 0 ..< names.len:
+    parts.add(names[i] & (if i < cons.len and cons[i].len > 0: ": " & cons[i].join(" | ") else: ""))
+  "[" & parts.join(", ") & "]"
+
 proc tmplSigKey(tc: TypeChecker, s: Stmt): string =
   for p in s.procParams:
     let tn = tmplTypeName(p)
-    if tn in ["untyped", "typed"]:
+    if tmplIsVariadic(p):
+      result.add("*...;")
+    elif tmplIsTypedesc(p):
+      result.add("typedesc;")
+    elif tn in ["untyped", "typed"]:
       result.add("*;")
     elif s.procTmplGenerics.len > 0:
       result.add(tmplTypeNodeText(p.typ, s.procTmplGenerics) & ";")
     else:
       try: result.add($tc.resolveType(p.typ) & ";")
       except NashCompileError: result.add(tn & ";")
+  # T9: `[T: SomeInteger]` and `[T: SomeFloat]` are two overloads, not one signature that the second replaces
+  for cs in s.procTmplConstraints:
+    result.add("[" & cs.join("|") & "]")
 
 proc tmplSigStr(tc: TypeChecker, t: Stmt): string =
   var parts: seq[string]
   for p in t.procParams:
     var tn = tmplTypeName(p)
-    if tn.len == 0:
+    if tmplIsVariadic(p): tn = "varargs[untyped]"
+    elif tn.len == 0:
       if t.procTmplGenerics.len > 0:
         tn = tmplTypeNodeText(p.typ, @[])
       else:
@@ -1205,7 +1249,7 @@ proc tmplSigStr(tc: TypeChecker, t: Stmt): string =
     var s = p.name & ": " & tn
     if p.defaultSrc.len > 0: s &= " = " & p.defaultSrc
     parts.add(s)
-  result = t.procName & (if t.procTmplGenerics.len > 0: "[" & t.procTmplGenerics.join(", ") & "]" else: "") &
+  result = t.procName & (if t.procTmplGenerics.len > 0: tmplGenericsText(t.procTmplGenerics, t.procTmplConstraints) else: "") &
            "(" & parts.join(", ") & ")"
 
 # The tokens `srcTokens[stream][lo ..< hi]` (a small copy: the stream itself is never copied).
@@ -1252,6 +1296,51 @@ proc tmplNeedsParens(toks: seq[Token]): bool =
     of tokIdent, tokDot, tokInt, tokFloat, tokStr, tokBool, tokNil, tokFmtStr: discard
     else:
       if depth == 0: result = true
+
+# Section 25, round T10 (D17): the index of the `varargs[untyped]` parameter of `t`, or -1.
+proc tmplVariadicIdx(t: Stmt): int =
+  for i in 0 ..< t.procParams.len:
+    if tmplIsVariadic(t.procParams[i]): return i
+  -1
+
+# CONTRACT(T10): every place that maps call arguments onto the parameters of a template (`expandTemplateStmts`, `tmplMapArgs`,
+# `matchTemplateCand`) first calls this. The positional arguments from the variadic parameter on become ONE positional argument whose
+# tokens are the arguments with the commas kept (an argument of several tokens is put in ( ) on its own), so the mappers below see an
+# ordinary call. No surplus argument leaves the variadic parameter unfilled: the mappers read that as "empty". `why` is set (and the
+# input returned) when the call cannot work: a `:` block for a template whose LAST parameter is the variadic one.
+proc tmplFoldVarargs(t: Stmt, args: seq[TmplArg], why: var string): seq[TmplArg] =
+  let v = tmplVariadicIdx(t)
+  if v < 0: return args
+  let np = t.procParams.len
+  var nPos = 0
+  var mergedAt = -1
+  var merged: seq[Token]
+  for a in args:
+    if a.isBlock:
+      if v == np - 1:
+        why = "a ':' block cannot be given: the last parameter '" & t.procParams[v].name & "' is varargs"
+        return args
+      result.add(a)
+    elif a.name.len > 0:
+      result.add(a)
+    elif nPos < v:
+      result.add(a)
+      inc nPos
+    else:
+      inc nPos
+      let ln = a.toks[0].line
+      if mergedAt < 0:
+        mergedAt = result.len
+        result.add(TmplArg())
+      else:
+        merged.add(Token(kind: tokComma, lexeme: ",", line: ln))
+      if tmplNeedsParens(a.toks):
+        merged.add(Token(kind: tokLParen, lexeme: "(", line: ln))
+        for x in a.toks: merged.add(x)
+        merged.add(Token(kind: tokRParen, lexeme: ")", line: ln))
+      else:
+        for x in a.toks: merged.add(x)
+  if mergedAt >= 0: result[mergedAt].toks = merged
 
 # The tokens of the body of template `t` (25.9, T2a note 1): a block body loses its leading NEWLINE INDENT and its closing DEDENT.
 proc templateBodyTokens(t: Stmt): seq[Token] =
@@ -1388,6 +1477,56 @@ proc tmplScanVarNames(body: seq[Token], s: int, d: var TmplDecls) =
     if j < n and body[j].kind == tokComma: inc j
     else: break
 
+const tmplInterpKinds = {tokFmtStr, tokShellCode, tokShellOut, tokShellBoth, tokBangOut, tokBangBoth}
+
+proc scanTemplateDecls(body: seq[Token]): TmplDecls
+
+# Collects declarations inside `{expr}` parts of an interpolated string / shell token (`fmt"{xs.map(k => k + 1)}"`, `fmt"{(let z = 1; z)}"`).
+# Index offsets in `declAt` stay scoped to that sub-stream; `scanTemplateDecls` only merges `names`, `inject`, `gensym` and `protect`.
+proc tmplMergeInterpDecls(raw: string, keepBashDollar: bool, d: var TmplDecls) =
+  if '{' notin raw: return
+  var i = 0
+  while i < raw.len:
+    if raw[i] == '{':
+      if i + 1 < raw.len and raw[i + 1] == '{':
+        i += 2; continue
+      if keepBashDollar and i > 0 and raw[i - 1] == '$':
+        while i < raw.len and raw[i] != '}': inc i
+        if i < raw.len: inc i
+        continue
+      inc i
+      let start = i
+      var depth = 1
+      while i < raw.len and depth > 0:
+        if raw[i] == '{': inc depth
+        elif raw[i] == '}': dec depth
+        if depth > 0: inc i
+      if depth == 0:
+        let innerCode = raw[start ..< i].strip()
+        inc i
+        var exprSrc = innerCode
+        if not keepBashDollar:
+          try: exprSrc = splitFormatSpec(innerCode, 1, "")[0]
+          except NashCompileError: discard
+        if exprSrc.len > 0:
+          try:
+            let sub = scanTemplateDecls(tokenize(exprSrc, "", 1))
+            for nm in sub.names:
+              if nm notin d.names: d.names.add(nm)
+            for nm in sub.inject:
+              if nm notin d.inject: d.inject.add(nm)
+            for nm in sub.gensym:
+              if nm notin d.gensym: d.gensym.add(nm)
+            for nm in sub.protect:
+              if nm notin d.protect: d.protect.add(nm)
+          except NashCompileError:
+            discard
+      continue
+    elif raw[i] == '}' and i + 1 < raw.len and raw[i + 1] == '}':
+      i += 2
+    else:
+      inc i
+
 # Every declaration in the body tokens. Forms: var / let / const (one name, a list, a tuple pattern, the block form), `for a, b in`,
 # `except e:` and `except T as e:`, `proc name(...)` (the NAME is declared, its parameters are only `protect`ed), an anonymous `proc (a)`
 # and the lambda parameters of `x => ...` and `(a, b) => ...`. Type declarations are not scanned: they keep their names (25.9).
@@ -1447,6 +1586,10 @@ proc scanTemplateDecls(body: seq[Token]): TmplDecls =
             var closeIdx = n
             let poss = tmplParamPositions(body, o, closeIdx)
             for pos in poss: result.tmplAddDecl(body[pos].lexeme, pos, @[])
+    of tokFmtStr:
+      tmplMergeInterpDecls(body[i].lexeme, false, result)
+    of tokShellCode, tokShellOut, tokShellBoth, tokBangOut, tokBangBoth:
+      tmplMergeInterpDecls(body[i].lexeme, true, result)
     else: discard
     inc i
 
@@ -1459,6 +1602,150 @@ proc templateRenames(d: TmplDecls, params: seq[string], dirty: bool): seq[string
     if nm in d.inject: ren = false
     if nm in d.gensym: ren = true
     if ren: result.add(nm)
+
+# Section 25, round T8 (D15): renders a slice of tokens back to Nash source so `renameTemplateBody` and `substituteTemplateBody` can
+# rewrite `{expr}` inside `tokFmtStr` and shell tokens (`parseInterpolatedParts` in 07 re-tokenizes the updated `Token.lexeme`).
+proc tmplEscStrLit(s: string): string =
+  result = newStringOfCap(s.len + 2)
+  result.add('"')
+  for c in s:
+    case c
+    of '\\': result.add("\\\\")
+    of '"': result.add("\\\"")
+    of '\n': result.add("\\n")
+    of '\r': result.add("\\r")
+    of '\t': result.add("\\t")
+    of '\x1b': result.add("\\e")
+    else:
+      if ord(c) < 32: result.add("\\x" & toHex(ord(c), 2).toLowerAscii())
+      else: result.add(c)
+  result.add('"')
+
+proc tmplNeedsBackticks(lex: string): bool =
+  if lex.len == 0: return false
+  if lex[0] notin {'a'..'z', 'A'..'Z', '_'}: return true
+  for c in lex:
+    if c notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return true
+  lex in nashKeywordList
+
+proc tmplIsWordChars(s: string): bool =
+  s.len > 0 and s[0] in {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+
+proc tmplIsOpChars(s: string): bool =
+  s.len > 0 and s[0] in {'+', '-', '*', '/', '=', '<', '>', '%', '|', '~', '?', '&', '^', '@', '$', '!', '.'}
+
+proc tmplTokText(t: Token): string =
+  case t.kind
+  of tokStr: tmplEscStrLit(t.lexeme)
+  of tokFmtStr: "fmt" & tmplEscStrLit(t.lexeme)
+  of tokShellCode: "$" & tmplEscStrLit(t.lexeme)
+  of tokShellOut: "$$" & tmplEscStrLit(t.lexeme)
+  of tokShellBoth: "$$?" & tmplEscStrLit(t.lexeme)
+  of tokBangOut: "!" & t.lexeme
+  of tokBangBoth: "!?" & t.lexeme
+  of tokLParen: "("
+  of tokIdent: (if tmplNeedsBackticks(t.lexeme): "`" & t.lexeme & "`" else: t.lexeme)
+  else: t.lexeme
+
+proc tmplTokensToSrc(toks: seq[Token]): string =
+  var ind = 0
+  var prevKind = tokEof
+  var prevTxt = ""
+  var atNl = false
+  for i in 0 ..< toks.len:
+    let t = toks[i]
+    case t.kind
+    of tokEof: continue
+    of tokIndent:
+      inc ind
+      continue
+    of tokDedent:
+      if ind > 0: dec ind
+      atNl = true
+      continue
+    of tokNewline:
+      if i + 1 < toks.len and toks[i + 1].kind != tokEof:
+        atNl = true
+      continue
+    else: discard
+    let txt = tmplTokText(t)
+    if result.len > 0:
+      if atNl:
+        if ind > 0:
+          result.add('\n')
+          for _ in 0 ..< ind * 2: result.add(' ')
+        else:
+          result.add("; ")
+        atNl = false
+      elif t.spBefore:
+        result.add(' ')
+      elif prevKind == tokStr or (tmplIsWordChars(prevTxt) and tmplIsWordChars(txt)) or
+           (tmplIsWordChars(prevTxt) and txt.len > 0 and txt[0] in {'"', '\''}) or
+           (tmplIsOpChars(prevTxt) and tmplIsOpChars(txt)) or
+           (prevTxt == "{" and txt.startsWith(".")) or
+           (prevTxt.endsWith(".") and txt == "}"):
+        result.add(' ')
+    result.add(txt)
+    prevKind = t.kind
+    prevTxt = txt
+
+proc renameTemplateBody(body: seq[Token], d: TmplDecls, ren: seq[string], prefix: string): seq[Token]
+
+proc tmplFormatSuffix(mode, prec: int): string =
+  if mode < 0: return ""
+  let ch = (if mode == 0: 'g' elif mode == 1: 'f' else: 'e')
+  ":." & $prec & ch
+
+# Rewrites every `{expr}` inside an interpolated string `raw` by tokenizing `expr`, renaming `ren` with `renameTemplateBody`, and
+# rendering back to source while preserving `{{`, `}}`, `${bash}` (when `keepBashDollar`) and `:spec` (`.Nf` / `.Ne` / `.Ng`).
+proc tmplRenameInterpStr(raw: string, keepBashDollar: bool, ren: seq[string], prefix: string, line: int): string =
+  var i = 0
+  while i < raw.len:
+    if raw[i] == '{':
+      if i + 1 < raw.len and raw[i + 1] == '{':
+        result.add("{{"); i += 2; continue
+      if keepBashDollar and i > 0 and raw[i - 1] == '$':
+        while i < raw.len and raw[i] != '}':
+          result.add(raw[i]); inc i
+        if i < raw.len: result.add('}'); inc i
+        continue
+      inc i
+      let start = i
+      var depth = 1
+      while i < raw.len and depth > 0:
+        if raw[i] == '{': inc depth
+        elif raw[i] == '}': dec depth
+        if depth > 0: inc i
+      if depth != 0:
+        result.add('{')
+        result.add(raw[start ..< i])
+        break
+      let innerCode = raw[start ..< i].strip()
+      inc i
+      var exprSrc = innerCode
+      var fmtMode = -1
+      var fmtPrec = 0
+      if not keepBashDollar:
+        try: (exprSrc, fmtMode, fmtPrec) = splitFormatSpec(innerCode, line, "")
+        except NashCompileError: exprSrc = innerCode
+      var newInner = innerCode
+      if exprSrc.len > 0:
+        try:
+          var subToks = tokenize(exprSrc, "", line)
+          while subToks.len > 0 and subToks[^1].kind in {tokEof, tokNewline}:
+            subToks.setLen(subToks.len - 1)
+          let subD = scanTemplateDecls(subToks)
+          let renToks = renameTemplateBody(subToks, subD, ren, prefix)
+          newInner = tmplTokensToSrc(renToks) & tmplFormatSuffix(fmtMode, fmtPrec)
+        except NashCompileError:
+          discard
+      result.add('{')
+      result.add(newInner)
+      result.add('}')
+    elif raw[i] == '}' and i + 1 < raw.len and raw[i + 1] == '}':
+      result.add("}}"); i += 2
+    else:
+      result.add(raw[i]); inc i
 
 # The body with the names of `ren` renamed to `prefix & name`. A declaration position is always renamed. Any other occurrence follows
 # the position rule of D9 (the same one `substituteTemplateBody` uses): not after a `.` (a field or method), not when a `:` or `=`
@@ -1489,6 +1776,11 @@ proc renameTemplateBody(body: seq[Token], d: TmplDecls, ren: seq[string], prefix
         r.lexeme = prefix & t.lexeme
         result.add(r)
         continue
+    elif t.kind in tmplInterpKinds and '{' in t.lexeme:
+      var r = retoken(t, t.line)
+      r.lexeme = tmplRenameInterpStr(t.lexeme, t.kind != tokFmtStr, ren, prefix, t.line)
+      result.add(r)
+      continue
     result.add(t)
 
 # The tokens of the body of template `t` with hygiene applied (the input of `substituteTemplateBody`). Costs one scan of the body.
@@ -1531,6 +1823,54 @@ proc tmplAtStmtStart(body: seq[Token], i: int, inBrk: bool): bool =
   let okBefore = i == 0 or body[i - 1].kind in {tokNewline, tokIndent, tokDedent, tokColon}
   let okAfter = i + 1 >= body.len or body[i + 1].kind in {tokNewline, tokDedent}
   okBefore and okAfter
+
+proc substituteTemplateBody(body: seq[Token], pasted: Table[string, seq[Token]],
+                            blkParams: seq[string], tmplName, file: string, line: int): seq[Token]
+
+# Section 25, round T8 (D15): substitutes `pasted` parameters inside `{expr}` parts of an interpolated string / shell token. A block
+# parameter inside `{...}` raises the same TypeError as any other expression position (`cannot be used as an expression`).
+proc tmplSubstInterpStr(raw: string, keepBashDollar: bool, pasted: Table[string, seq[Token]],
+                        blkParams: seq[string], tmplName, file: string, line: int): string =
+  var i = 0
+  while i < raw.len:
+    if raw[i] == '{':
+      if i + 1 < raw.len and raw[i + 1] == '{':
+        result.add("{{"); i += 2; continue
+      if keepBashDollar and i > 0 and raw[i - 1] == '$':
+        while i < raw.len and raw[i] != '}':
+          result.add(raw[i]); inc i
+        if i < raw.len: result.add('}'); inc i
+        continue
+      inc i
+      let start = i
+      var depth = 1
+      while i < raw.len and depth > 0:
+        if raw[i] == '{': inc depth
+        elif raw[i] == '}': dec depth
+        if depth > 0: inc i
+      if depth != 0:
+        cfail("ParseError", "Unclosed '{' in string interpolation", line, file)
+      let innerCode = raw[start ..< i].strip()
+      inc i
+      let innerLine = line + raw[0 ..< start].count('\n')
+      let (exprSrc, fmtMode, fmtPrec) = if keepBashDollar: (innerCode, -1, 0)
+                                        else: splitFormatSpec(innerCode, innerLine, file)
+      var subToks = tokenize(exprSrc, file, line)
+      while subToks.len > 0 and subToks[^1].kind in {tokEof, tokNewline}:
+        subToks.setLen(subToks.len - 1)
+      for st in subToks:
+        if st.kind == tokIdent and st.lexeme in blkParams:
+          cfail("TypeError", "template '" & tmplName & "': block argument for '" & st.lexeme &
+                "' cannot be used as an expression", line, file)
+      let substToks = substituteTemplateBody(subToks, pasted, blkParams, tmplName, file, line)
+      result.add('{')
+      result.add(tmplTokensToSrc(substToks))
+      result.add(tmplFormatSuffix(fmtMode, fmtPrec))
+      result.add('}')
+    elif raw[i] == '}' and i + 1 < raw.len and raw[i + 1] == '}':
+      result.add("}}"); i += 2
+    else:
+      result.add(raw[i]); inc i
 
 # The body with every parameter replaced by its argument tokens (D5, D9 position rule): a name is NOT replaced after a `.` (a field or
 # method) or when a `:` / `=` follows it directly inside `(` (a named argument or an object-construction field). A block argument (T4)
@@ -1585,6 +1925,11 @@ proc substituteTemplateBody(body: seq[Token], pasted: Table[string, seq[Token]],
           if k == 0: r.spBefore = t.spBefore       # `echo x` stays a command call, `f (x)` stays a call, as written by hand
           result.add(r)
         continue
+    if t.kind in tmplInterpKinds and pasted.len > 0 and '{' in t.lexeme:
+      var r = retoken(t, line)
+      r.lexeme = tmplSubstInterpStr(t.lexeme, t.kind != tokFmtStr, pasted, blkParams, tmplName, file, line)
+      result.add(r)
+      continue
     result.add(retoken(t, line))
 
 # The tokens of the default value of parameter `p` (`defaultSrc` is the text the parser took with `exprToSrc`).
@@ -1604,6 +1949,17 @@ proc checkTemplateArg(tc: TypeChecker, t: Stmt, p: ParamDecl, toks: seq[Token], 
       cfail("TypeError", "template '" & t.procName & "': argument '" & p.name & "' expects " & $want & ", got " & $at,
             line, tc.curFile)
 
+# T12 (D19): the type that the argument tokens `toks` of `typedesc` parameter `p` name. The argument is read as a TYPE expression, the
+# way the `[int]` of `f[int](x)` is (`exprToType`: a type name, `seq[T]`, `Table[K, V]`, a generic type with arguments, `m.Type`); a
+# value is an error that names the parameter. No scope is touched, so there is nothing to snapshot.
+proc tmplTypedescType(tc: TypeChecker, t: Stmt, p: ParamDecl, toks: seq[Token], ln: int): NType =
+  try:
+    let ax = parseExprTokens(toks, tc.curFile, ln)
+    result = tc.exprToType(ax)
+  except NashCompileError as err:
+    err.msg &= " (argument '" & p.name & "' of template '" & t.procName & "' must be a type)"
+    raise
+
 # Builds the expanded `seq[Stmt]` of calling template `t` (`name`) with `args` at `ln` (checks arity, defaults, non-`untyped` args,
 # hygiene and substitution). Caller increments `tc.tmplDepth` around the check so recursive templates stop at `MaxTemplateDepth`.
 proc expandTemplateStmts(tc: TypeChecker, t: Stmt, name: string, args: seq[TmplArg], ln: int): seq[Stmt] =
@@ -1611,8 +1967,11 @@ proc expandTemplateStmts(tc: TypeChecker, t: Stmt, name: string, args: seq[TmplA
   var got = newSeq[seq[Token]](np)
   var gotBlk = newSeq[bool](np)
   var has = newSeq[bool](np)
+  var fwhy = ""
+  let fargs = tmplFoldVarargs(t, args, fwhy)       # T10 (D17)
+  if fwhy.len > 0: cfail("TypeError", "template '" & name & "': " & fwhy, ln, tc.curFile)
   var pos = 0
-  for a in args:
+  for a in fargs:
     var idx = -1
     if a.isBlock:
       # T4: as in Nim, a trailing `:` block binds to the LAST parameter when earlier ones have defaults (`timed("x"): ...` or `timed: ...`),
@@ -1640,6 +1999,7 @@ proc expandTemplateStmts(tc: TypeChecker, t: Stmt, name: string, args: seq[TmplA
     if not has[i]:
       let p = t.procParams[i]
       if p.defaultSrc.len > 0: got[i] = tc.tmplDefaultTokens(p, ln)
+      elif tmplIsVariadic(p): got[i] = @[]       # T10: no argument for varargs pastes nothing
       else: cfail("TypeError", "template " & tc.tmplSigStr(t) & ": missing argument '" & p.name & "'", ln, tc.curFile)
   var pasted = initTable[string, seq[Token]]()
   var blkParams: seq[string]
@@ -1652,9 +2012,10 @@ proc expandTemplateStmts(tc: TypeChecker, t: Stmt, name: string, args: seq[TmplA
       blkParams.add(p.name)
       pasted[p.name] = got[i]
       continue
-    if tmplTypeName(p) != "untyped": tc.checkTemplateArg(t, p, got[i], ln)
+    if tmplIsTypedesc(p): discard tc.tmplTypedescType(t, p, got[i], ln)      # T12 (D19): must name a type; pasted like `untyped`
+    elif tmplTypeName(p) != "untyped": tc.checkTemplateArg(t, p, got[i], ln)
     var tk = got[i]
-    if tmplNeedsParens(tk):
+    if not tmplIsVariadic(p) and tmplNeedsParens(tk):
       var w: seq[Token]
       w.add(Token(kind: tokLParen, lexeme: "(", line: ln))
       for x in tk: w.add(x)
@@ -1744,14 +2105,29 @@ proc tmplMentions(tn: TypeNode, names: seq[string]): bool =
   else: discard
   false
 
+# T9 (D16, F17): does type `ty` satisfy the constraint of type parameter `name`? The predicate is `satisfiesConstraint`, the one of
+# generic procs (it reads only the NType, so the names need not be bound yet). A violation is a TypeError that names the type and the
+# constraint; in `matchTemplateCand` it is caught, so the overload does not match and another one can win. An unknown name is an error.
+proc tmplCheckConstraint(tc: TypeChecker, t: Stmt, name: string, cons: seq[string], ty: NType, ln: int) =
+  for c in cons:
+    if c notin ["SomeInteger", "SomeFloat", "SomeNumber", "Ordinal"] and c notin tc.types:
+      cfail("TypeError", "template '" & t.procName & "': unknown constraint '" & c & "' for type parameter '" & name & "'",
+            ln, tc.curFile)
+  if not tc.satisfiesConstraint(cons, ty):
+    cfail("TypeError", "template '" & t.procName & "': type parameter '" & name & "' is " & $ty &
+          ", which does not satisfy " & cons.join(" | "), ln, tc.curFile)
+
 # Maps the call `args` onto the parameters of `t` the way `matchTemplateCand` does: (fits, token lists, given, block).
 proc tmplMapArgs(t: Stmt, args: seq[TmplArg]): (bool, seq[seq[Token]], seq[bool], seq[bool]) =
   let np = t.procParams.len
   var got = newSeq[seq[Token]](np)
   var has = newSeq[bool](np)
   var blk = newSeq[bool](np)
+  var fwhy = ""
+  let fargs = tmplFoldVarargs(t, args, fwhy)       # T10 (D17)
+  if fwhy.len > 0: return (false, got, has, blk)
   var pos = 0
-  for a in args:
+  for a in fargs:
     var idx = -1
     if a.isBlock:
       if np == 0 or has[np - 1]: return (false, got, has, blk)
@@ -1804,15 +2180,42 @@ proc tmplInferGenerics(tc: TypeChecker, t: Stmt, args: seq[TmplArg], explicit: s
       cfail("TypeError", "template '" & t.procName & "': cannot infer type parameter '" & n &
             "' from the arguments (a typed argument fixes it; or write " & t.procName & "[...](...))", ln, tc.curFile)
     result.add(binds[n])
+  for i in 0 ..< names.len:          # T9 (D16): inferred and explicit types alike
+    if i < t.procTmplConstraints.len and t.procTmplConstraints[i].len > 0:
+      tc.tmplCheckConstraint(t, names[i], t.procTmplConstraints[i], result[i], ln)
 
 # Binds the type parameters of `t` for this call (nothing for a non-generic template). Every bind needs a matching
 # `unbindTemplateGenerics` in a `finally`.
 proc bindTemplateGenerics(tc: TypeChecker, t: Stmt, args: seq[TmplArg], explicit: seq[NType], ln: int): TmplGen =
-  if t.procTmplGenerics.len == 0: return
-  let types = tc.tmplInferGenerics(t, args, explicit, ln)
-  if types.len != t.procTmplGenerics.len: return
-  result.names = t.procTmplGenerics
-  result.saved = tc.bindTypeParams(result.names, types)
+  var names: seq[string]
+  var types: seq[NType]
+  if t.procTmplGenerics.len > 0:
+    let gtypes = tc.tmplInferGenerics(t, args, explicit, ln)
+    if gtypes.len == t.procTmplGenerics.len:
+      names = t.procTmplGenerics
+      types = gtypes
+  # T12 (D19): the name of a `typedesc` parameter is bound to the type its argument (or its default) names, so it is a type name in
+  # the other parameter types, in the result type and in the body. A call that does not map onto the parameters, a `:` block for it
+  # and a missing argument are reported by `expandTemplateStmts`; a value is an error here (no match among overloads).
+  if tmplHasTypedesc(t):
+    let (fits, got, has, blk) = tmplMapArgs(t, args)
+    if fits:
+      for i in 0 ..< t.procParams.len:
+        let pd = t.procParams[i]
+        if not tmplIsTypedesc(pd): continue
+        var toks: seq[Token]
+        if has[i]:
+          if blk[i]: continue
+          toks = got[i]
+        elif pd.defaultSrc.len > 0:
+          toks = tc.tmplDefaultTokens(pd, ln)
+        else:
+          continue
+        names.add(pd.name)
+        types.add(tc.tmplTypedescType(t, pd, toks, ln))
+  if names.len == 0: return
+  result.names = names
+  result.saved = tc.bindTypeParams(names, types)
 
 proc unbindTemplateGenerics(tc: TypeChecker, g: TmplGen) =
   if g.names.len > 0: tc.unbindTypeParams(g.names, g.saved)
@@ -1826,7 +2229,7 @@ proc tmplExplicitTypes(tc: TypeChecker, e: Expr): seq[NType] =
 # Exact ordinary type = +3, coerced ordinary type or `typed` = +2, `untyped` = +1, unused default parameter = -1.
 proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, explicit: seq[NType] = @[]): (bool, int) =
   var gen: TmplGen
-  if t.procTmplGenerics.len > 0:
+  if t.procTmplGenerics.len > 0 or tmplHasTypedesc(t):
     try: gen = tc.bindTemplateGenerics(t, args, explicit, ln)
     except NashCompileError: return (false, 0)
   defer: tc.unbindTemplateGenerics(gen)
@@ -1834,8 +2237,11 @@ proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, ex
   var got = newSeq[seq[Token]](np)
   var gotBlk = newSeq[bool](np)
   var has = newSeq[bool](np)
+  var fwhy = ""
+  let fargs = tmplFoldVarargs(t, args, fwhy)       # T10 (D17)
+  if fwhy.len > 0: return (false, 0)
   var pos = 0
-  for a in args:
+  for a in fargs:
     var idx = -1
     if a.isBlock:
       if np == 0 or has[np - 1]: return (false, 0)
@@ -1857,6 +2263,9 @@ proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, ex
   for i in 0 ..< np:
     let p = t.procParams[i]
     if not has[i]:
+      if tmplIsVariadic(p):
+        got[i] = @[]
+        continue
       if p.defaultSrc.len == 0: return (false, 0)
       got[i] = tc.tmplDefaultTokens(p, ln)
       dec score
@@ -1867,6 +2276,8 @@ proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, ex
       score += 1
     elif ptn == "untyped":
       score += 1
+    elif tmplIsTypedesc(p):
+      score += 2        # T12: a type argument beats `untyped`; a value never got here (the bind above failed: no match)
     else:
       let snap = tc.snapshotChecker()
       # INVARIANT: a generic instance made while probing is already declared; its statement must stay in `pendingInst`
@@ -1885,6 +2296,7 @@ proc matchTemplateCand(tc: TypeChecker, t: Stmt, args: seq[TmplArg], ln: int, ex
         return (false, 0)
       finally:
         tc.restoreChecker(snap)
+  if tmplVariadicIdx(t) >= 0: dec score       # T10: a fixed overload beats a variadic one
   if t.procTmplGenerics.len > 0: dec score       # T7: the plain template wins a tie, as in Nim
   (true, score)
 
@@ -2832,6 +3244,20 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
           if not found:
             cfail("TypeError", "Object '" & ot.objName & "' has no field '" & na.name & "'", e.line, tc.curFile)
         e.typ = ot; return e.typ
+
+    # D20 (section 25, follow-up of T12): a type name that is not an object is called like the conversion of its builtin type: `F(3)` after
+    # `type F = float`, `T(x)` for a name that `bindTypeParams` bound (generic proc, template). A name that is also a symbol (a variable, a
+    # proc) keeps its meaning, a name that already is a conversion (`float`, `byte`) is not touched, and a type with no conversion builtin
+    # (string, seq, enum, ...) takes the path it took before.
+    if e.callTarget.kind == ekIdent and e.callTarget.identName in tc.types and not tc.scope.lookupSym(e.callTarget.identName)[0]:
+      const convNames = ["int", "float", "bool", "byte", "uint8", "int8", "int16", "uint16", "int32", "uint32", "int64", "uint64",
+                         "uint", "float32", "float64"]
+      if e.callTarget.identName notin convNames:
+        let convT = tc.types[e.callTarget.identName]
+        for cn in convNames:
+          if cn in tc.types and sameType(tc.types[cn], convT):
+            e.callTarget = Expr(line: e.callTarget.line, kind: ekIdent, identName: cn)
+            break
 
     let hasNamed = e.callNamed.len > 0     # proc call with named arguments: lowered to a positional call below
 

@@ -1,0 +1,7 @@
+template fmtMetric(label: string, val: float): string =
+  let scaled = val * 2.0
+  fmt"{{ {label}: raw={val:.2f}, scaled={scaled:.3f}, sci={scaled:.1e}, gen={val:.3g} }}"
+
+let scaled = 999.0
+echo fmtMetric("pi_half", 1.57)
+echo fmt"{scaled:.1f}"

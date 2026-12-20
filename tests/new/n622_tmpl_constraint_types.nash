@@ -1,0 +1,8 @@
+# T9: the names of types
+type Cat = object
+  name: string
+type Dog = object
+  name: string
+template nameOf[T: Cat | Dog](x: T): string = x.name
+echo nameOf(Cat(name: "tom"))
+echo nameOf(Dog(name: "rex"))

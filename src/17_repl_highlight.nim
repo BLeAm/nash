@@ -197,7 +197,14 @@ proc highlightNashLine(line: string, tc: TypeChecker = nil): string =
           if i < line.len: inc i
         result.add(CFgOrange & line[start ..< i] & CReset)
         continue
-      if word in NashKeywords:
+      var doMarker = false
+      if word == "do":
+        # Section 25, T11 (D18): `do` is a contextual word, so it gets the keyword colour only right before `:` (the block marker of
+        # `f(x) do:`); anywhere else it is an ordinary name.
+        var j = i
+        while j < line.len and line[j] == ' ': inc j
+        doMarker = j < line.len and line[j] == ':'
+      if word in NashKeywords or doMarker:
         result.add(CBold & CBlue & word & CReset)
       elif word in ["true", "false", "result"]:
         result.add(CMagenta & word & CReset)

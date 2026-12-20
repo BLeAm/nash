@@ -1,0 +1,11 @@
+import m610_genexp
+import m610_genexp as gx
+
+let nums = @[10, 20, 30]
+let words = @["aa", "bbb"]
+echo collectMapped(nums, v, v * 2).join(",")
+echo gx.collectMapped(words, w, w.len).join(",")
+echo firstOr(nums, 99)
+let empty: seq[int] = @[]
+echo firstOr[int](empty, 77)
+echo gx.firstOr(words, "none")

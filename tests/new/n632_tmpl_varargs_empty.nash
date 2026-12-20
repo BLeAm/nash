@@ -1,0 +1,14 @@
+proc hello(): string = "hello"
+proc add2(a: int, b: int): int = a + b
+
+template callHello(args: varargs[untyped]): untyped = hello(args)
+template callAdd(args: varargs[untyped]): untyped = add2(args)
+template blank(args: varargs[untyped]) =
+  echo args
+  echo "end"
+
+echo callHello()
+echo callAdd(2, 3)
+echo "start"
+blank()
+blank 7

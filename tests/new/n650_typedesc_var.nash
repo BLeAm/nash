@@ -1,0 +1,12 @@
+template mkVar(T: typedesc, name: untyped, v: T) =
+  var name: T = v
+
+mkVar(int, a, 5)
+mkVar(string, s, "hi")
+mkVar(seq[int], xs, @[1, 2, 3])
+mkVar(float, f, 2.5)
+a = a + 1
+echo a
+echo s & "!"
+echo xs.len
+echo f

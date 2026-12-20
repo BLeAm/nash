@@ -1,0 +1,6 @@
+template say(args: varargs[untyped]) =
+  echo args
+
+say "a", 1, 2 + 3
+say "only"
+say 1.5, true

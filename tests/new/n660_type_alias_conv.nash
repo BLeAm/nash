@@ -1,0 +1,7 @@
+type F = float
+type Id = int
+
+let x = 2
+echo F(3)
+echo Id(7)
+echo F(x) / 4.0

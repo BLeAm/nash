@@ -556,6 +556,12 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
         for name in moduleMemberNames(@[b.modInfo]):
           if importAllows(b, name): pool.add(name)
 
+  # Section 25, T11 (D18): `do` is a contextual word (not in NashKeywords), so it is offered only where it can start a trailing block:
+  # after something that can end a call (`f(x) d<Tab>`, `f x d<Tab>`, `twice d<Tab>`), never at the start of a line.
+  let beforeWord = line[0 ..< tokStart].strip(leading = false, trailing = true)
+  if beforeWord.len > 0 and beforeWord[^1] in {'a'..'z', 'A'..'Z', '0'..'9', '_', ')', ']', '"'}:
+    pool.add("do")
+
   var matches: seq[string]
   for item in pool:
     if item.startsWith(wordPrefix) and item notin matches:

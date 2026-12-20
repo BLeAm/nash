@@ -1,0 +1,5 @@
+# expect-error: must follow a call
+# `do:` after an expression that is not a call is a ParseError.
+let a = 1
+a + 2 do:
+  echo "x"

@@ -1,0 +1,5 @@
+# expect-error: must be a type
+template mkVar(T: typedesc, name: untyped, v: T) =
+  var name: T = v
+
+mkVar(5, a, 1)

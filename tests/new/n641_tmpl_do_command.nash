@@ -1,0 +1,7 @@
+# A command call (no parentheses) followed by `do:`; the `do` token is not an argument.
+template timesDo(n: int, body: untyped) =
+  for i in 1 .. n:
+    body
+
+timesDo 2 do:
+  echo "go"

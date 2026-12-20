@@ -1,0 +1,4 @@
+template castTo(x: untyped, T: typedesc = float): T = T(x)
+
+echo castTo(4)
+echo castTo(4, int)

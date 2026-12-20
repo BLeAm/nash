@@ -1,0 +1,5 @@
+template joinAll(sep: string, args: varargs[untyped]): untyped =
+  @[args].join(sep)
+
+echo joinAll("-", "a", "b", "c")
+echo joinAll("+", "x")

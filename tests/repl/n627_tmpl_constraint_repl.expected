@@ -1,0 +1,2 @@
+~Signature: && template twice[T: SomeInteger](x: T): T
+8

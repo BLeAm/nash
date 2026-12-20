@@ -447,7 +447,7 @@ proc templateSigStr(name: string, s: Stmt): string =
       if ds.len == 0: ds = "..."
       x.add(" = " & ds)
     ps.add(x)
-  result = "template " & procDeclName(name) & (if s.procTmplGenerics.len > 0: "[" & s.procTmplGenerics.join(", ") & "]" else: "") &
+  result = "template " & procDeclName(name) & (if s.procTmplGenerics.len > 0: tmplGenericsText(s.procTmplGenerics, s.procTmplConstraints) else: "") &
            "(" & ps.join(", ") & ")"
   if not s.procRet.isNil and not (s.procRet.kind == tnNamed and s.procRet.tnName == "void"):
     result.add(": " & typeNodeSrc(s.procRet))

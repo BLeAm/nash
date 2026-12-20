@@ -1,0 +1,5 @@
+# expect-error: must be the last parameter
+template f(xs: varargs[untyped], n: int) =
+  echo n
+
+f 1

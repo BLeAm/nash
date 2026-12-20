@@ -1,0 +1,4 @@
+proc conv[T](x: int): T = T(x)
+
+echo conv[float](3)
+echo conv[int](4)

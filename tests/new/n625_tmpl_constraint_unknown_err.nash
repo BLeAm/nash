@@ -1,0 +1,3 @@
+# expect-error: unknown constraint 'Nope'
+template f[T: Nope](x: T): T = x
+echo f(1)

@@ -504,6 +504,7 @@ template mkVar(n: untyped, v: int) =
 template counter(n: untyped) {.dirty.} =      # dirty: no name is renamed
   var n = 0
 twice: echo "hi"                              # block argument (`:` form)
+twice do: echo "hi"                           # the same with `do:`
 show 1 + 2
 ```
   Parameters: `untyped` (any source), `typed` or an ordinary type (the
@@ -514,20 +515,43 @@ show 1 + 2
   put in ( ) when it lands inside an expression.
   Calls: t(a, b)   t a, b   x.t(a) (x is the first argument)   t   and a
   trailing block `t a:` + indented statements, which the last `untyped`
-  parameter receives (statement position only, no `do:`).
+  parameter receives (statement position only). `do:` is the same block
+  spelled the Nim way: `t(a) do:`, `t a do:`, `x.t do:`, `t do:`. No
+  parameters follow `do` (`do (a, b):` is an error); `do` is an ordinary
+  name everywhere else.
   Generic: `template each[T](xs: seq[T], body: untyped)` binds T from a
   typed argument (each(nums): with nums: seq[int] gives T = int) or from
   each[int](nums): . T can be used in the other parameter types, in the
-  result type and in the body. No constraint ([T: SomeInteger]).
+  result type and in the body. A constraint limits T: [T: SomeInteger] or
+  [T: SomeInteger | SomeFloat] (SomeInteger, SomeFloat, SomeNumber,
+  Ordinal, or the name of a type). A type that does not satisfy it is a
+  TypeError; among several overloads it only makes that one not match.
+  Variadic: the last ordinary parameter may be `varargs[untyped]`. It
+  takes every remaining argument, in order, with the commas kept, and is
+  pasted as that list: `template log(a: varargs[untyped]) = echo a` makes
+  log 1, 2 into echo 1, 2. No argument pastes nothing (g(a) becomes g()).
+  An argument of several tokens is put in ( ). A typed element such as
+  varargs[int] is an error, and only an `untyped` block parameter may
+  follow it (`t a, b:`). A fixed overload beats a variadic one.
+  Type parameter: `template mk(T: typedesc, name: untyped, v: T)` takes
+  a TYPE as its argument: mk(int, a, 5), mk(seq[string], xs, @["a"]). T is
+  bound to it while the call is checked, so T can be used in the other
+  parameter types, in the result type and in the body (`var name: T = v`).
+  The type is also pasted where T is written, so T(x) in the body is
+  float(x) for the argument float. A default is allowed (`T: typedesc =
+  int`). An argument that is not a type is an error, and among overloads
+  a typedesc parameter beats an `untyped` one for a type. There is no
+  default(T) or sizeof(T) in Nash.
   Hygiene: a name the body declares (var let const, for variables, except
-  e, local procs, lambda parameters) is renamed per expansion, so it can
-  neither clash with nor capture a name of the caller. `{.inject.}` after
-  a declared name keeps it, `{.gensym.}` renames it inside a dirty
-  template, `{.dirty.}` on the template renames nothing, and a declaration
-  marked with `*` is injected. Free names of the body (a proc or variable
-  it only uses) resolve at the CALL site, not where the template is
-  written. The pragmas inline, noinline and noSideEffect are accepted and
-  ignored; any other pragma name is an error.
+  e, local procs, lambda parameters) is renamed per expansion, also inside
+  fmt"..." / &"..." / shell `{...}` interpolations, so it can neither clash
+  with nor capture a name of the caller (parameters are substituted there
+  too). `{.inject.}` after a declared name keeps it, `{.gensym.}` renames
+  it inside a dirty template, `{.dirty.}` on the template renames nothing,
+  and a declaration marked with `*` is injected. Free names of the body (a
+  proc or variable it only uses) resolve at the CALL site, not where the
+  template is written. The pragmas inline, noinline and noSideEffect are
+  accepted and ignored; any other pragma name is an error.
   Declarations: a template may declare procs, vars and types at the top
   level (`proc n*(): int = 5`); they belong to the caller's scope.
   Overloading: templates of one name may differ in parameter count and
@@ -974,6 +998,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   keywords, builtins, types, your variables, procs, templates and types
                     (times, json, html names once imported)
   template <Tab>    the template names (to redefine or overload one)
+  f(x) d<Tab>       `do` after a call (the block marker of `f(x) do:`)
   {.<Tab>           pragma names: inject gensym dirty inline noinline
                     noSideEffect
   obj.<Tab>         fields, enum members, methods of the value's type, and
@@ -1092,23 +1117,30 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   the parameters there. Command-call syntax is not allowed inside a larger
   expression and not as `foo x:` blocks; `foo -x` is a subtraction.
   Templates: substitution only. There is no macro, quote do, bind, mixin,
-  static, `when` in a body, varargs[untyped], typedesc parameter or
-  template operator: each is an error. A generic template takes no
-  constraint, and T is fixed by a typed argument or f[int](x) only (not by
-  an untyped one or the result type); f[int](x) works for a plain name,
+  static, `when` in a body, a typed varargs (varargs[int]) or a
+  template operator: each is an error. An unknown constraint name is an
+  error. A typedesc parameter is a type name and a pasted copy. A type
+  name is called like its builtin conversion: T(x) and F(x) work for int,
+  float, bool and the sized numbers, also for an alias (type F = float)
+  and a generic parameter; no other type is callable like that (an
+  object takes named fields). T is fixed by a typed argument or
+  f[int](x) only (not by an untyped one or the result type); f[int](x)
+  works for a plain name,
   not m.f[int](x). A
   template is declared at the top level only, and a trailing block is
-  parsed in statement position only (not in `let x = t:`). Free names of a
+  parsed in statement position only (not in `let x = t:` or `let x = t do:`),
+  once per call (no `do (a, b):`, no `t x, do:`). Free names of a
   body resolve at the call site (Nim: where the template is written), so a
   template of a module that calls a private helper of that module fails
   where the helper is not visible. Renaming goes by NAME, not by scope: a
-  name the body declares is renamed everywhere in it, and a name inside an
-  fmt"..." or &"..." string is neither renamed nor replaced (use `$`, `&`
-  or {.inject.}). A local type of a body and the parameters of its local
-  named procs keep their names (they leak). An argument that is not
-  `untyped` is checked on a separate parse, so an int literal is not
-  converted for a float parameter. An error may show a generated name such
-  as _tm3_t0. ?name never shows the body of a template.
+  name the body declares is renamed everywhere in it. A local type of a
+  body and the parameters of its local named procs keep their names (they
+  leak). An argument that is not `untyped` is checked on a separate parse,
+  so an int literal is not converted for a float parameter. An error may
+  show a generated name such as _tm3_t0. ?name never shows the body of a
+  template. A varargs[untyped] list is pasted, it is not a seq (no a.len,
+  no `for x in a`; write @[a] for that), and an argument written
+  name = value is a named argument, not a list element.
 """
 
 # Splits `text` into lines that fit `width` columns when printed after `indent` spaces.

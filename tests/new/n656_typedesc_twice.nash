@@ -1,0 +1,8 @@
+template pair(A: typedesc, B: typedesc, a: untyped, b: untyped, x: A, y: B) =
+  var a: A = x
+  var b: B = y
+
+pair(int, string, n1, s1, 4, "four")
+pair(string, int, s2, n2, "two", 2)
+echo n1, " ", s1
+echo s2, " ", n2

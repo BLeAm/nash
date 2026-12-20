@@ -1,0 +1,5 @@
+template mk(T: typedesc, name: untyped) = var name: T
+?mk
+mk(int, a)
+a = 3
+echo a

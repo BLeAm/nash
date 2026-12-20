@@ -1,0 +1,4 @@
+# T9: an alternative `A | B`
+template dbl[T: SomeInteger | SomeFloat](x: T): T = x + x
+echo dbl(4)
+echo dbl(1.25)

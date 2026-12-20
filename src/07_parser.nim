@@ -633,6 +633,8 @@ proc startsCommandArg(p: Parser, j: int, line: int, inOperand = false): bool =
   if j >= p.toks.len: return false
   let t = p.toks[j]
   if not t.spBefore or t.line != line: return false
+  # Section 25, T11: `f do:` / `r.f do:` / `f x do:`: an identifier `do` directly followed by `:` is the block marker (not an argument).
+  if t.kind == tokIdent and t.lexeme == "do" and j + 1 < p.toks.len and p.toks[j + 1].kind == tokColon: return false
   # INVARIANT: in operand position `xs [1]` stays an index (`5 + xs [1]`), as before rev 73.
   if inOperand and t.kind == tokLBracket: return false
   if t.kind == tokLParen:
@@ -1253,17 +1255,21 @@ proc parseStmt(p: var Parser): Stmt =
         if not p.match(tokComma): break
       discard p.expect(tokRBracket, "Expected ']' after the generic parameters")
     # T7 (D14): the names of a generic template go to `procTmplGenerics`; `procGenericNames` stays empty (11, 15, 21 read it as "a generic
-    # proc, not code") and no `genericSources` entry is made. A constraint (`[T: SomeInteger]`) is not supported.
+    # proc, not code") and no `genericSources` entry is made. T9 (D16): a constraint (`[T: SomeInteger]`, `[T: A | B]`) goes to
+    # `procTmplConstraints` (checked by 10 once T is known); it is stored only when at least one name has one.
     var tmplGen: seq[string]
+    var tmplCons: seq[seq[string]]
     if isTmplDecl and gNames.len > 0:
+      var anyCons = false
       for i in 0 ..< gNames.len:
-        if i < gCons.len and gCons[i].len > 0:
-          cfail("ParseError", "generic template parameter '" & gNames[i] & "' cannot have a constraint (not supported yet)", ln, p.file)
+        if i < gCons.len and gCons[i].len > 0: anyCons = true
         for j in 0 ..< i:
           if gNames[j] == gNames[i]:
             cfail("ParseError", "Duplicate generic parameter '" & gNames[i] & "' in template '" & name & "'", ln, p.file)
       tmplGen = gNames
+      if anyCons: tmplCons = gCons
       gNames = @[]
+      gCons = @[]
     # `template f = ...` and `template f: untyped = ...` have no parameter list (D4)
     let params = (if isTmplDecl and p.cur.kind != tokLParen: newSeq[ParamDecl]() else: p.parseParamList())
     if isTmplDecl:
@@ -1271,6 +1277,26 @@ proc parseStmt(p: var Parser): Stmt =
         for j in 0 ..< i:
           if params[i].name == params[j].name:
             cfail("ParseError", "Duplicate parameter '" & params[i].name & "' in template '" & name & "'", ln, p.file)
+    # T10 (D17, section 25): `varargs[untyped]` takes every remaining argument of a call as one comma list. It must be the last
+    # parameter (an `untyped` block parameter may follow it); any other element type is "not supported yet".
+    if isTmplDecl:
+      for i in 0 ..< params.len:
+        let pt = params[i].typ
+        if not pt.isNil and pt.kind == tnNamed and pt.tnModule.len == 0 and pt.tnName == "varargs":
+          if pt.tnArgs.len != 1:
+            cfail("ParseError", "template '" & name & "': 'varargs' needs an element type: varargs[untyped]", ln, p.file)
+          let el = pt.tnArgs[0]
+          let elName = (if el.kind == tnNamed and el.tnModule.len == 0 and el.tnArgs.len == 0: el.tnName else: "...")
+          if elName != "untyped":
+            cfail("ParseError", "template '" & name & "': varargs[" & elName & "] is not supported yet (only varargs[untyped])", ln, p.file)
+          if params[i].defaultSrc.len > 0 or params[i].isVar:
+            cfail("ParseError", "template '" & name & "': the varargs parameter '" & params[i].name & "' cannot have a default value or be 'var'", ln, p.file)
+          var lastOk = i == params.len - 1
+          if i == params.len - 2:
+            let lt = params[i + 1].typ
+            lastOk = lt.isNil or (lt.kind == tnNamed and lt.tnModule.len == 0 and lt.tnArgs.len == 0 and lt.tnName == "untyped")
+          if not lastOk:
+            cfail("ParseError", "template '" & name & "': the varargs parameter '" & params[i].name & "' must be the last parameter (only an untyped block parameter may follow it)", ln, p.file)
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
     if p.match(tokColon): ret = p.parseTypeNode()
     let procPragmas = p.parsePragmaList()
@@ -1305,7 +1331,7 @@ proc parseStmt(p: var Parser): Stmt =
                 procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId,
                 procDoc: procDoc, procPragmas: procPragmas,
                 procIsTemplate: isTmplDecl, procTemplateDirty: (isTmplDecl and "dirty" in procPragmas),
-                procTemplateId: tmplId, procTmplGenerics: tmplGen)
+                procTemplateId: tmplId, procTmplGenerics: tmplGen, procTmplConstraints: tmplCons)
 
   of tokReturn:
     let isYield = p.cur.lexeme == "yield"
@@ -1346,6 +1372,10 @@ proc parseStmt(p: var Parser): Stmt =
     return Stmt(line: ln, kind: skDiscard, discardExpr: discardArg)
 
   else:
+    # Section 25, T11: `do` is a contextual word (still an ordinary identifier everywhere else), so a statement that STARTS with `do:`
+    # (a stray marker on its own line, or the rest of `let x = f(1) do:`) is a clear error instead of a call of a name `do`.
+    if p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon:
+      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", ln, p.file)
     let stmtLo = p.pos
     var lhs = p.parseExprOrCommand()
     if p.cur.kind == tokAssign:
@@ -1356,11 +1386,18 @@ proc parseStmt(p: var Parser): Stmt =
     # Section 25, T4 (F9): a trailing `:` + block after a call (`foo x:`, `foo(x):`, `r.foo(x):`, `r.foo x:`) or a bare / dotted name
     # (`foo:`, `r.foo:`) at statement level. Because imports are checked after parsing (F12), the parser records the block span on `ekCall`
     # and the checker (10) rejects a non-template callee with `'...' is not a template and cannot take a ':' block`.
-    if p.cur.kind == tokColon and lhs.kind in {ekCall, ekIdent, ekDot}:
+    # Section 25, T11 (D18): `f(x) do:`, `f x do:`, `r.f do:` and `f do:` are the same block as `f(x):` / `f x:` with another spelling
+    # (the span `callBlkLo ..< callBlkHi` starts after the `:`, the `do` token is not part of the call or of the block). No parameters,
+    # statement level only, one block per call.
+    let isDoBlock = p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon
+    if isDoBlock and lhs.kind notin {ekCall, ekIdent, ekDot}:
+      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", ln, p.file)
+    if (p.cur.kind == tokColon or isDoBlock) and lhs.kind in {ekCall, ekIdent, ekDot}:
       if lhs.kind in {ekIdent, ekDot}:
         let endHead = p.pos
         lhs = Expr(line: ln, kind: ekCall, callTarget: lhs, callSrc: p.srcId,
                    callLo: stmtLo, callHi: endHead, callArg: endHead)
+      if isDoBlock: discard p.advance()  # 'do'
       discard p.advance()              # ':'
       let blkLo = p.pos
       discard p.parseBlock()           # validates syntax and advances past the closing DEDENT (or the single statement's newline)

@@ -1,0 +1,5 @@
+# expect-error: is not supported yet
+template f(xs: varargs[int]) =
+  echo xs
+
+f 1

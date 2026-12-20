@@ -1,0 +1,6 @@
+# expect-error: is not a template
+# A proc cannot take a block, with `do:` as with `:` (T4).
+proc g(x: int) = echo x
+
+g(1) do:
+  echo "block"

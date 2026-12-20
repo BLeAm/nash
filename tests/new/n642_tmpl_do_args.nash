@@ -1,0 +1,11 @@
+# The block binds to the last parameter; the parameters before it take their arguments or their defaults.
+template logged(prefix: string, suffix: string = "!", body: untyped) =
+  echo prefix & " begin"
+  body
+  echo prefix & " end" & suffix
+
+logged("job") do:
+  echo "working"
+
+logged "other", "?" do:
+  echo "w2"

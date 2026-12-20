@@ -1,0 +1,3 @@
+template f(sep: string, args: varargs[untyped]) = echo sep
+?f
+f "x", 1, 2

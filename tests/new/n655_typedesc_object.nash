@@ -1,0 +1,8 @@
+type Point = object
+  x, y: int
+
+template mkPoint(T: typedesc, name: untyped) =
+  var name = T(x: 1, y: 2)
+
+mkPoint(Point, p)
+echo p.x + p.y

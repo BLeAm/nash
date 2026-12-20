@@ -1,0 +1,6 @@
+# expect-error: block argument for 'body' cannot be used as an expression
+template badFmt(body: untyped): string =
+  fmt"res={body}"
+
+badFmt:
+  echo 1

@@ -327,6 +327,7 @@ type
       procTemplateDirty: bool     # `{.dirty.}` was given (read by T3)
       procTemplateId: int         # index into the parser's `templateSources`: the tokens of the body (after the `=`)
       procTmplGenerics: seq[string]   # `template f[T, U](...)` (07, T7): the type parameter names; NOT `procGenericNames` (that one means "generic proc, not code")
+      procTmplConstraints: seq[seq[string]]   # `template f[T: A | B](...)` (07, T9): one list per name of `procTmplGenerics`, empty when no name has a constraint; NOT `procGenericConstraints`
       procInst: seq[tuple[slot: int, key: string]]   # generic template: its instances (global slot, sigKey); see dropGenericInstances (11)
     of skTry:
       tryBody: seq[Stmt]

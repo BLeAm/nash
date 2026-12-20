@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 156** (2026-12-20). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 169** (2026-12-21). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -218,7 +218,8 @@ Many features are implemented by **rewriting the node being checked** so the VM 
 | `if/case/try` at the end of a proc | leaf expressions become `return` statements (`convertTailValue`) |
 | `for (a, b) in xs` | parser adds hidden `let (a, b) = _for_tN` at the top of the body |
 | generic instantiation | statement wrapped in `skGroup [instances…, original]` |
-| template call `t(a)`, `t a`, `x.t(a)`, `t a:` + block (section 25) | replaced by its expansion: the tokens of the body with the call-site tokens pasted in are re-parsed; an `ekBlock{blkNoScope}` in an expression, an `skGroup` at statement level (`expandTemplate`, `tryExpandTemplateStmt`, 10); the VM never sees a template |
+| type-name conversion `F(x)` / `T(x)` (D20) | callee rewritten to the builtin conversion name (`int`, `float`, `bool`, sized numbers) when the type name is not an object or symbol |
+| template call `t(a)`, `t a`, `x.t(a)`, `t a:` / `t a do:` + block (section 25) | replaced by its expansion: the tokens of the body with the call-site tokens pasted in are re-parsed; an `ekBlock{blkNoScope}` in an expression, an `skGroup` at statement level (`expandTemplate`, `tryExpandTemplateStmt`, 10); the VM never sees a template |
 
 The in-place technique is `e[] = other[]` (whole-object assignment on a `ref` variant). When the new node must
 contain the old one, copy it first (`let orig = Expr(); orig[] = e[]`) — otherwise you create a cycle.
@@ -380,8 +381,9 @@ unchanged. `runeAt` takes a BYTE index, `runeAtPos` a code point position (`rune
 6. Legacy behaviours kept for compatibility: `except e:` binds a string; `raise "msg"`; for-loops over a Table
    with one variable yield keys; `+=` etc. only builtin for int/float/string/seq/JSON unless a user type is involved.
 7. Builtin case labels, `BuiltinDocs` rows and `nashKeywordList` must stay consistent (`tools/check_sync.py`, section 9).
-8. Instances of generic procs are defined as global procs with the **same name** as the template; overload
-   resolution relies on `sigKey` to avoid duplicates.
+8. Instances of generic procs are defined as global procs with the **same name** as the template; implicit overload
+   resolution relies on `sigKey` to avoid duplicates, while explicit `f[T](x)` skips non-generic / prior-instance
+   candidates and `instantiateGenericProc` caches instances in `tmpl.procInst` by `genericInstKey` (parameter `sigKey` + return type + type arguments).
 9. Loop-destructuring creates hidden variables named `_for_tN`; instantiated generic types appear in
    `tc.types` as `Name[args]`; exception types (`Exception`, `ValueError`, …) are registered in `tc.types`
    on the first `checkStmt`. Tools that list symbols/types (completion, `:whos`, `:types`) should hide or

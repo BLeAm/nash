@@ -1,0 +1,9 @@
+template items3(args: varargs[untyped]): untyped = @[args]
+
+let xs = items3(1, 2, 3)
+echo xs.len
+var total = 0
+for x in xs: total += x
+echo total
+let one = items3(7)
+echo one.len, " ", one[0]

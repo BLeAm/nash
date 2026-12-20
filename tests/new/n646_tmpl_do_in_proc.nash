@@ -1,0 +1,11 @@
+# A template call with a do-block inside a proc (statement position), and the template defined before the proc.
+template twice(body: untyped) =
+  body
+  body
+
+proc run(tag: string) =
+  twice do:
+    echo "in proc " & tag
+
+run("a")
+run("b")

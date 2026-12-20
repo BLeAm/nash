@@ -1,0 +1,6 @@
+# `do` is a contextual word: only `do` directly followed by `:` after a call is the block marker. Everywhere else it is a name.
+let do = 5
+echo do + 1
+
+proc do2(a: int): int = a * 2
+echo do2(4)
