@@ -1,0 +1,6 @@
+echo "== rollback"
+template t1(x: int): int = x; echo nope
+echo t1(1)
+template t2(x: int): int = x + 1
+echo "t2=", t2(1)
+echo "== end"

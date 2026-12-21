@@ -1,0 +1,20 @@
+# Section 25, T2b: a template calling a template, an argument with a side effect is repeated at every use (D5, as in Nim),
+# and templates used inside a proc, a lambda and a func.
+template sq(x: untyped): untyped = x * x
+template quad(x: untyped): untyped = sq(sq(x))
+echo quad(2)
+var calls = 0
+proc tick(): int =
+  calls = calls + 1
+  return calls
+template useTwice(x: untyped): untyped = x + x
+echo useTwice(tick())
+echo calls
+proc area(w: int, h: int): int =
+  return sq(w) + h
+echo area(3, 4)
+let f = (x: int) => sq(x) + 1
+echo f(4)
+func cube(x: int): int =
+  return sq(x) * x
+echo cube(3)

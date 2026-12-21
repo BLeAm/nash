@@ -1,0 +1,6 @@
+# Section 25, T2b: default values and named arguments (D4)
+template scale(x: untyped, factor: int = 10): untyped = x * factor
+echo scale(4)
+echo scale(4, 3)
+echo scale(4, factor = 5)
+echo scale(factor = 2, x = 7)

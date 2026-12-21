@@ -1,0 +1,4 @@
+# expect-error: ambiguous call to template 'pick'
+template pick(a: int, b: untyped): int = a
+template pick(a: untyped, b: int): int = b
+echo pick(1, 2)

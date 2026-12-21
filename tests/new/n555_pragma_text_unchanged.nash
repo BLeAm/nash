@@ -1,0 +1,9 @@
+# `{.inject.}` in a comment is text
+echo "a {.b.} c"   # and here .} too
+echo """x {.y.} z"""
+let t = {"k": 1.5, "m": 2.5}
+let s = {1, 2, 3}
+let u = {t.len: "x"}
+echo t["k"]
+echo 2 in s
+echo u[2]

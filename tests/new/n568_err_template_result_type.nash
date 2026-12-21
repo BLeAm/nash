@@ -1,0 +1,4 @@
+# expect-error: must give int
+# A result type other than untyped / typed / void is checked against the expansion (D4).
+template answer(): int = "abc"
+echo answer()

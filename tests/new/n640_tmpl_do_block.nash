@@ -1,0 +1,15 @@
+# Section 25, round T11: `do:` is the trailing block of `f(x):` spelled the Nim way (statement level, the last argument).
+template twice(body: untyped) =
+  body
+  body
+
+template repeat(n: int, body: untyped) =
+  for i in 1 .. n:
+    body
+
+repeat(3) do:
+  echo "x"
+
+twice do:
+  echo "a"
+  echo "b"

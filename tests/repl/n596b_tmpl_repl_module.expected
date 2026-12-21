@@ -1,0 +1,8 @@
+~== module
+~templates && dbl
+~Template: && tl.dbl
+~Signature: && template dbl(x: untyped): untyped
+~dbl
+~r=8
+~== end
+NOT: hid

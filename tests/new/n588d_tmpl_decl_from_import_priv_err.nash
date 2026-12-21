@@ -1,0 +1,3 @@
+# expect-error: Undeclared proc 'secret' in module 'u'
+import lib/m588c_user as u
+echo u.secret()

@@ -1,0 +1,8 @@
+# UFCS: the receiver is the first argument, the block the last.
+template withTimes(n: int, body: untyped) =
+  for i in 1 .. n:
+    body
+
+let n = 2
+n.withTimes do:
+  echo "ufcs"

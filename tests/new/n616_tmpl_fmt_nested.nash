@@ -1,0 +1,12 @@
+template innerTag(a: untyped): string =
+  let tag = a + 10
+  fmt"[{tag}]"
+
+template outerTag(x: untyped): string =
+  let tag = x * 2
+  let tab = {"k": tag}
+  fmt"outer={tag}, inner={innerTag(tag + 1)}, look={tab[\"k\"]}"
+
+let tag = -5
+echo outerTag(3)
+echo tag

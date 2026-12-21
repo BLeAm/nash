@@ -1,0 +1,21 @@
+# Section 25, T3: `var`, a `for` variable, `except e`, a lambda parameter and a local proc declared by a body are all renamed; the
+# caller's `i`, `sum` and `k` live in the same proc scope and are untouched. The parameter `a` of the local proc is not renamed.
+template tally(n: untyped): untyped =
+  var sum = 0
+  for i in 1 .. n:
+    sum = sum + i
+  try:
+    sum = sum + 0
+  except e:
+    echo e
+  let double = (k: int) => k * 2
+  proc bump(a: int): int =
+    return a + 1
+  bump(double(sum))
+
+proc compute(n: int): int =
+  var i = 100
+  var sum = 7
+  var k = 3
+  return tally(n) + i + sum + k
+echo compute(4)

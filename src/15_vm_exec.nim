@@ -529,7 +529,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     rfail(valToStr(msgVal), s.line)
 
   of skProc:
-    if s.procGenericNames.len > 0: return ExecSig(kind: sigNone)
+    if s.procGenericNames.len > 0 or s.procIsTemplate: return ExecSig(kind: sigNone)
     let pr = ProcRef(
       procId: s.procId,
       localCount: s.procLocalCount,

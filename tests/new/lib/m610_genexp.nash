@@ -1,0 +1,12 @@
+template collectMapped*[T](xs: seq[T], it: untyped, expr: untyped): untyped =
+  var outSeq: seq[string] = @[]
+  for elem in xs:
+    let it {.inject.} = elem
+    outSeq.add(fmt"{expr}")
+  outSeq
+
+template firstOr*[T](xs: seq[T], fallback: T): T =
+  if xs.len > 0: xs[0] else: fallback
+
+template secretTag[T](xs: seq[T]): int =
+  xs.len

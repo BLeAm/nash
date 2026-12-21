@@ -7,6 +7,16 @@ type
     pos: int
     prevLine: int
     file: string
+    srcId: int          # index of `toks` in srcTokens; 0 = not registered (see reserveSrc)
+
+# CONTRACT(07->10): section 25, D3 / F12. The tokens of every parse are handed over to `srcTokens[p.srcId]` when the parse is
+# finished (a move, no copy), so the span `callSrc` / `callLo` / `callHi` of a call node can be cut out later by the template expansion.
+# Index 0 is a placeholder meaning "no stream": a Parser made without reserveSrc records spans that the consumers ignore.
+var srcTokens: seq[seq[Token]] = @[newSeq[Token]()]
+
+proc reserveSrc(): int =
+  result = srcTokens.len
+  srcTokens.add(newSeq[Token]())
 
 proc cur(p: Parser): Token = p.toks[p.pos]
 proc peek(p: Parser, offset = 1): Token = p.toks[min(p.pos + offset, p.toks.len - 1)]
@@ -88,11 +98,12 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
       # shell interpolation (keepBashDollar) has no format specs
       let (exprSrc, fmtMode, fmtPrec) = if keepBashDollar: (innerCode, -1, 0)
                                         else: splitFormatSpec(innerCode, innerLine, file)
-      var subParser = Parser(toks: tokenize(exprSrc, file, innerLine), pos: 0, file: file)
+      var subParser = Parser(toks: tokenize(exprSrc, file, innerLine), pos: 0, file: file, srcId: reserveSrc())
       let subExpr = subParser.parseExpr()
       if not keepBashDollar and subParser.cur.kind == tokColon:
         cfail("ParseError", "Unsupported format spec in string interpolation (only {x:.Nf}, {x:.Ne}, {x:.Ng})",
               innerLine, file)
+      srcTokens[subParser.srcId] = move(subParser.toks)
       if fmtMode < 0:
         result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
       else:
@@ -264,6 +275,7 @@ proc skipToElifElse(p: var Parser): int =
 
 proc parsePrimary(p: var Parser): Expr =
   let ln = p.cur.line
+  let primStart = p.pos          # first token of the postfix chain: the start of a call `r.f(a)` (callLo)
   case p.cur.kind
   of tokInt:
     result = Expr(line: ln, kind: ekInt, intVal: parseInt(p.advance().lexeme))
@@ -369,6 +381,8 @@ proc parsePrimary(p: var Parser): Expr =
     else:
       result = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
   of tokProc:
+    if p.cur.lexeme == "template":
+      cfail("ParseError", "'template' can only start a declaration at the beginning of a statement", ln, p.file)
     discard p.advance()
     let params = p.parseParamList()
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
@@ -439,6 +453,8 @@ proc parsePrimary(p: var Parser): Expr =
       discard p.expect(tokRBracket)
     result = Expr(line: ln, kind: ekSeqLit, seqItems: items)
   of tokLBrace:
+    if p.cur.lexeme == "{.":
+      cfail("ParseError", "A pragma list '{. .}' is only allowed after the name of a proc, var, let, const or type declaration, or after a proc's return type", ln, p.file)
     discard p.advance()
     var pairs: seq[tuple[k: Expr, v: Expr]]
     if p.match(tokRBrace):
@@ -520,6 +536,7 @@ proc parsePrimary(p: var Parser): Expr =
         result = Expr(line: bln, kind: ekIndex, idxTarget: result, idxExpr: first, idxFromBack: startBack)
     elif p.cur.kind == tokLParen and p.cur.line == p.prevLine and not p.parenIsLambdaHead(p.pos):
       let cln = p.advance().line
+      let argLo = p.pos                  # first token after `(` (callArg)
       var args: seq[Expr]
       var named: seq[tuple[name: string, val: Expr]]
       if not p.match(tokRParen):
@@ -538,7 +555,8 @@ proc parsePrimary(p: var Parser): Expr =
           if not p.match(tokComma): break
           if p.cur.kind == tokRParen: break
         discard p.expect(tokRParen)
-      result = Expr(line: cln, kind: ekCall, callTarget: result, callArgs: args, callNamed: named)
+      result = Expr(line: cln, kind: ekCall, callTarget: result, callArgs: args, callNamed: named,
+                    callSrc: p.srcId, callLo: primStart, callHi: p.pos, callArg: argLo)
     else:
       break
 
@@ -615,6 +633,8 @@ proc startsCommandArg(p: Parser, j: int, line: int, inOperand = false): bool =
   if j >= p.toks.len: return false
   let t = p.toks[j]
   if not t.spBefore or t.line != line: return false
+  # Section 25, T11: `f do:` / `r.f do:` / `f x do:`: an identifier `do` directly followed by `:` is the block marker (not an argument).
+  if t.kind == tokIdent and t.lexeme == "do" and j + 1 < p.toks.len and p.toks[j + 1].kind == tokColon: return false
   # INVARIANT: in operand position `xs [1]` stays an index (`5 + xs [1]`), as before rev 73.
   if inOperand and t.kind == tokLBracket: return false
   if t.kind == tokLParen:
@@ -635,7 +655,8 @@ proc isCommandCallStart(p: Parser, inOperand = false): bool =
   result = p.startsCommandArg(j, p.cur.line, inOperand)
 
 # The arguments of a command call (`a, b, name = v` up to the end of the line); `target` is the callee expression.
-proc parseCommandArgs(p: var Parser, target: Expr, ln: int): Expr =
+proc parseCommandArgs(p: var Parser, target: Expr, ln: int, lo: int): Expr =      # `lo`: the first token of the whole call
+  let argLo = p.pos                    # the first argument token (callArg)
   var args: seq[Expr]
   var named: seq[tuple[name: string, val: Expr]]
   while true:
@@ -647,33 +668,37 @@ proc parseCommandArgs(p: var Parser, target: Expr, ln: int): Expr =
     else:
       args.add(p.parseExpr())
     if not p.match(tokComma): break
-  result = Expr(line: ln, kind: ekCall, callTarget: target, callArgs: args, callNamed: named)
+  result = Expr(line: ln, kind: ekCall, callTarget: target, callArgs: args, callNamed: named,
+                callSrc: p.srcId, callLo: lo, callHi: p.pos, callArg: argLo)
 
 proc parseCommandCall(p: var Parser): Expr =
   let ln = p.cur.line
+  let lo = p.pos
   var target = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
   while p.cur.kind == tokDot:
     discard p.advance()
     let f = p.expect(tokIdent, "Expected a method name after '.'")
     target = Expr(line: f.line, kind: ekDot, dotTarget: target, dotField: f.lexeme)
-  result = p.parseCommandArgs(target, ln)
+  result = p.parseCommandArgs(target, ln, lo)
 
 proc parseExprOrCommand(p: var Parser): Expr =
   if p.isCommandCallStart(): return p.parseCommandCall()
+  let exprLo = p.pos
   result = p.parseExpr()
   # A method chain on any expression followed by arguments without parentheses: `"a.bak".endsWith ".bak"`,
   # `walkDirRec(d).filter (e) => e.len > 3`, `xs[0].add 5`. Only a plain `.name` result qualifies (not `a.b + c`).
   if result.kind == ekDot and p.startsCommandArg(p.pos, p.prevLine):
-    result = p.parseCommandArgs(result, result.line)
+    result = p.parseCommandArgs(result, result.line, exprLo)
 
 # An argument of `echo`: a command call is allowed (`echo plusOne 1`, `echo w.startsWith "a"`), but `[` never starts its first
 # argument, so `echo xs [1] + 1` is still an index. The arguments of a command call run to the end of the line, as in Nim
 # (`echo add3 1, 2, 3` passes all three numbers to add3).
 proc parseEchoArg(p: var Parser): Expr =
   if p.isCommandCallStart(inOperand = true): return p.parseCommandCall()
+  let exprLo = p.pos
   result = p.parseExpr()
   if result.kind == ekDot and p.startsCommandArg(p.pos, p.prevLine, inOperand = true):
-    result = p.parseCommandArgs(result, result.line)
+    result = p.parseCommandArgs(result, result.line, exprLo)
 
 # `defer: X` followed by statements S  ==>  `try: S finally: X`  (runs X when the block is left)
 proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
@@ -702,6 +727,24 @@ proc parseExportMarker(p: var Parser): bool =
     return true
   false
 
+# NOTE(design): pragma syntax of roadmap 25 (D10). `inject`, `gensym`, `dirty` get their meaning in round T3; the other names are
+# accepted and ignored. `name: value` pragmas are not parsed (a ParseError, as is every unknown name).
+const supportedPragmas = ["inject", "gensym", "dirty", "inline", "noinline", "noSideEffect"]
+
+# `{. name, name .}` at the cursor: the names; an empty seq when the cursor is not at `{.`.
+proc parsePragmaList(p: var Parser): seq[string] =
+  if not (p.cur.kind == tokLBrace and p.cur.lexeme == "{."): return
+  discard p.advance()
+  while true:
+    let nameTok = p.expect(tokIdent, "Expected a pragma name after '{.'")
+    if nameTok.lexeme notin supportedPragmas:
+      cfail("ParseError", "unsupported pragma '" & nameTok.lexeme & "'", nameTok.line, p.file)
+    result.add(nameTok.lexeme)
+    if not p.match(tokComma): break
+  if not (p.cur.kind == tokRBrace and p.cur.lexeme == ".}"):
+    cfail("ParseError", "Expected ',' or '.}' in a pragma list", p.cur.line, p.file)
+  discard p.advance()
+
 proc parseObjFieldList(p: var Parser, exported: var seq[bool]): seq[tuple[name: string, typ: TypeNode]] =
   discard p.expect(tokNewline)
   discard p.expect(tokIndent)
@@ -723,6 +766,7 @@ proc parseObjFieldList(p: var Parser, exported: var seq[bool]): seq[tuple[name: 
   discard p.expect(tokDedent)
 
 var lastTypeGenerics: seq[string]      # generic parameter names of the type declaration being parsed
+var lastTypePragmas: seq[string]       # pragma names of the type declaration being parsed (same hand-over as lastTypeGenerics)
 
 # NOTE(design): `vEnumOrd` stays the member index everywhere; explicit values only change what `ord` / `int` /
 # JSON integers report (enumOrdinal in 05). Values are computed here as in Nim: previous + 1, ascending.
@@ -749,6 +793,7 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   let name = p.expect(tokIdent, "Expected type name").lexeme
   let exported = p.parseExportMarker()
   lastTypeGenerics = @[]
+  lastTypePragmas = p.parsePragmaList()
   if p.cur.kind == tokLBracket:
     discard p.advance()
     var gnames = @[p.expect(tokIdent, "Expected generic parameter name").lexeme]
@@ -859,6 +904,34 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   discard p.match(tokNewline)
   Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported, tdBody: tn)
 
+# Section 25, T4 / T11 (+ rev 170): a trailing `:` / `do:` + block after a call or a bare / dotted name. `lo` is the first token
+# of `lhs`. Returns `lhs` unchanged when no block follows.
+proc attachTrailingBlock(p: var Parser, lhs: Expr, lo: int): Expr =
+  result = lhs
+  let isDoBlock = p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon
+  if not isDoBlock and p.cur.kind != tokColon: return
+  if lhs.kind notin {ekCall, ekIdent, ekDot}:
+    if isDoBlock:
+      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", lhs.line, p.file)
+    return
+  if lhs.kind in {ekIdent, ekDot}:
+    let endHead = p.pos
+    result = Expr(line: lhs.line, kind: ekCall, callTarget: lhs, callSrc: p.srcId,
+                  callLo: lo, callHi: endHead, callArg: endHead)
+  if isDoBlock: discard p.advance()  # 'do'
+  discard p.advance()              # ':'
+  let blkLo = p.pos
+  discard p.parseBlock()           # validates syntax and advances past the closing DEDENT (or the single statement's newline)
+  result.callBlkLo = blkLo
+  result.callBlkHi = p.pos
+
+# The value after `=`, `return`, `yield` or `discard`: an expression or command call, optionally with a trailing block (as in Nim).
+# NOT used for `if` / `while` / `for` headers, where the `:` belongs to the statement.
+proc parseValue(p: var Parser): Expr =
+  let lo = p.pos
+  let e = p.parseExprOrCommand()
+  result = p.attachTrailingBlock(e, lo)
+
 proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   let ln = p.cur.line
   var names: seq[string]
@@ -867,12 +940,13 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
     discard p.expect(tokRParen)
     discard p.expect(tokAssign, "Expected '=' after tuple unpacking")
-    let init = p.parseExprOrCommand()
+    let init = p.parseValue()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
   names.add(p.expect(tokIdent, "Expected variable name").lexeme)
   var marks = @[p.parseExportMarker()]
+  var prags = @[p.parsePragmaList()]
   # CONTRACT(multi-var): `var a, b, c: int [= v]` / `var a, b = v` (Nim). The `: type` / `= value` tail is parsed
   # again for every name (parser position reset to `tailPos`), so each name gets its OWN TypeNode / Expr tree:
   # the checker rewrites Expr nodes in place (6.2), sharing one tree between two statements would be unsafe, and
@@ -881,6 +955,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   while p.match(tokComma):
     names.add(p.expect(tokIdent, "Expected variable name after ','").lexeme)
     marks.add(p.parseExportMarker())
+    prags.add(p.parsePragmaList())
   let tailPos = p.pos
   var decls: seq[Stmt]
   for i, nm in names:
@@ -888,11 +963,11 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     var tn: TypeNode = nil
     var init: Expr = nil
     if p.match(tokColon): tn = p.parseTypeNode()
-    if p.match(tokAssign): init = p.parseExprOrCommand()
+    if p.match(tokAssign): init = p.parseValue()
     if tn.isNil and init.isNil:
       cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
     decls.add(Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: @[nm], varExported: @[marks[i]],
-                   varType: tn, varInit: init))
+                   varType: tn, varInit: init, varPragmas: prags[i]))
   discard p.match(tokNewline)
   if decls.len == 1: return decls[0]
   Stmt(line: ln, kind: skGroup, grpStmts: decls)
@@ -927,8 +1002,13 @@ proc parseSingleTypeDecl(p: var Parser): Stmt =
   result = p.parseSingleTypeDeclBody()
   result.tdGenericParams = lastTypeGenerics
   lastTypeGenerics = @[]
+  result.tdPragmas = lastTypePragmas
+  lastTypePragmas = @[]
 
 var genericSources: seq[seq[Token]]    # token slices of generic proc declarations (re-parsed per instantiation)
+# Section 25 (D3, F3): the tokens of a template body, from the first token after `=` up to the end of the body (the newline / dedent that
+# ends it). `Stmt.procTemplateId` indexes it. T2b parses and substitutes these tokens at each call site.
+var templateSources: seq[seq[Token]]
 
 var forTmpCounter = 0
 
@@ -937,7 +1017,9 @@ var forTmpCounter = 0
 # added to `unpack` (they are placed at the top of the loop body).
 proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
   if p.cur.kind != tokLParen:
-    return p.expect(tokIdent, "Expected loop variable").lexeme
+    let name = p.expect(tokIdent, "Expected loop variable").lexeme
+    discard p.parsePragmaList()      # `for it {.inject.} in xs`: read by the template hygiene scan (10) from the tokens
+    return name
   let ln = p.cur.line
   discard p.advance()
   var names: seq[string]
@@ -1180,9 +1262,12 @@ proc parseStmt(p: var Parser): Stmt =
     let isIterDecl = p.cur.lexeme == "iterator"
     let isFuncDecl = p.cur.lexeme == "func"
     let isConvDecl = p.cur.lexeme == "converter"
+    let isTmplDecl = p.cur.lexeme == "template"
     discard p.advance()
+    if isTmplDecl and p.cur.kind in {tokOp, tokDollar, tokCaret}:
+      cfail("ParseError", "template operators are not supported yet", ln, p.file)
     let name = (if p.cur.kind in {tokOp, tokDollar, tokCaret}: p.advance().lexeme
-                else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" else: "Expected proc name")).lexeme)
+                else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" elif isTmplDecl: "Expected template name" else: "Expected proc name")).lexeme)
     let exported = p.parseExportMarker()
     var gNames: seq[string]
     var gCons: seq[seq[string]]
@@ -1199,10 +1284,54 @@ proc parseStmt(p: var Parser): Stmt =
         gCons.add(cons)
         if not p.match(tokComma): break
       discard p.expect(tokRBracket, "Expected ']' after the generic parameters")
-    let params = p.parseParamList()
+    # T7 (D14): the names of a generic template go to `procTmplGenerics`; `procGenericNames` stays empty (11, 15, 21 read it as "a generic
+    # proc, not code") and no `genericSources` entry is made. T9 (D16): a constraint (`[T: SomeInteger]`, `[T: A | B]`) goes to
+    # `procTmplConstraints` (checked by 10 once T is known); it is stored only when at least one name has one.
+    var tmplGen: seq[string]
+    var tmplCons: seq[seq[string]]
+    if isTmplDecl and gNames.len > 0:
+      var anyCons = false
+      for i in 0 ..< gNames.len:
+        if i < gCons.len and gCons[i].len > 0: anyCons = true
+        for j in 0 ..< i:
+          if gNames[j] == gNames[i]:
+            cfail("ParseError", "Duplicate generic parameter '" & gNames[i] & "' in template '" & name & "'", ln, p.file)
+      tmplGen = gNames
+      if anyCons: tmplCons = gCons
+      gNames = @[]
+      gCons = @[]
+    # `template f = ...` and `template f: untyped = ...` have no parameter list (D4)
+    let params = (if isTmplDecl and p.cur.kind != tokLParen: newSeq[ParamDecl]() else: p.parseParamList())
+    if isTmplDecl:
+      for i in 1 ..< params.len:
+        for j in 0 ..< i:
+          if params[i].name == params[j].name:
+            cfail("ParseError", "Duplicate parameter '" & params[i].name & "' in template '" & name & "'", ln, p.file)
+    # T10 (D17, section 25): `varargs[untyped]` takes every remaining argument of a call as one comma list. It must be the last
+    # parameter (an `untyped` block parameter may follow it); any other element type is "not supported yet".
+    if isTmplDecl:
+      for i in 0 ..< params.len:
+        let pt = params[i].typ
+        if not pt.isNil and pt.kind == tnNamed and pt.tnModule.len == 0 and pt.tnName == "varargs":
+          if pt.tnArgs.len != 1:
+            cfail("ParseError", "template '" & name & "': 'varargs' needs an element type: varargs[untyped]", ln, p.file)
+          let el = pt.tnArgs[0]
+          let elName = (if el.kind == tnNamed and el.tnModule.len == 0 and el.tnArgs.len == 0: el.tnName else: "...")
+          if elName != "untyped":
+            cfail("ParseError", "template '" & name & "': varargs[" & elName & "] is not supported yet (only varargs[untyped])", ln, p.file)
+          if params[i].defaultSrc.len > 0 or params[i].isVar:
+            cfail("ParseError", "template '" & name & "': the varargs parameter '" & params[i].name & "' cannot have a default value or be 'var'", ln, p.file)
+          var lastOk = i == params.len - 1
+          if i == params.len - 2:
+            let lt = params[i + 1].typ
+            lastOk = lt.isNil or (lt.kind == tnNamed and lt.tnModule.len == 0 and lt.tnArgs.len == 0 and lt.tnName == "untyped")
+          if not lastOk:
+            cfail("ParseError", "template '" & name & "': the varargs parameter '" & params[i].name & "' must be the last parameter (only an untyped block parameter may follow it)", ln, p.file)
     var ret = TypeNode(line: ln, kind: tnNamed, tnName: "void")
     if p.match(tokColon): ret = p.parseTypeNode()
+    let procPragmas = p.parsePragmaList()
     discard p.expect(tokAssign, "Expected '=' before proc body")
+    let bodyStartPos = p.pos
     var body: seq[Stmt]
     var procDoc = ""
     if p.cur.kind == tokNewline:
@@ -1222,18 +1351,24 @@ proc parseStmt(p: var Parser): Stmt =
     if gNames.len > 0:
       genId = genericSources.len
       genericSources.add(p.toks[procStartPos ..< p.pos])
+    var tmplId = 0
+    if isTmplDecl:
+      tmplId = templateSources.len
+      templateSources.add(p.toks[bodyStartPos ..< p.pos])
     return Stmt(line: ln, kind: skProc, procName: name, procExported: exported,
                 procParams: params, procRet: ret, procBody: body,
                 procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl,
                 procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId,
-                procDoc: procDoc)
+                procDoc: procDoc, procPragmas: procPragmas,
+                procIsTemplate: isTmplDecl, procTemplateDirty: (isTmplDecl and "dirty" in procPragmas),
+                procTemplateId: tmplId, procTmplGenerics: tmplGen, procTmplConstraints: tmplCons)
 
   of tokReturn:
     let isYield = p.cur.lexeme == "yield"
     discard p.advance()
     var e: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      e = p.parseExprOrCommand()
+      e = p.parseValue()
     elif isYield:
       cfail("ParseError", "'yield' requires a value", ln, p.file)
     discard p.match(tokNewline)
@@ -1262,17 +1397,25 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var discardArg: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      discardArg = p.parseExprOrCommand()
+      discardArg = p.parseValue()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skDiscard, discardExpr: discardArg)
 
   else:
-    let lhs = p.parseExprOrCommand()
+    # Section 25, T11: `do` is a contextual word (still an ordinary identifier everywhere else), so a statement that STARTS with `do:`
+    # (a stray marker on its own line, or the rest of `let x = f(1) do:`) is a clear error instead of a call of a name `do`.
+    if p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon:
+      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", ln, p.file)
+    let stmtLo = p.pos
+    var lhs = p.parseExprOrCommand()
     if p.cur.kind == tokAssign:
       let op = p.advance().lexeme
-      let rhs = p.parseExprOrCommand()
+      let rhs = p.parseValue()
       discard p.match(tokNewline)
       return Stmt(line: ln, kind: skAssign, asgnTarget: lhs, asgnOp: op, asgnVal: rhs)
+    # Section 25, T4 (F9) / T11 (D18): `foo x:`, `foo(x):`, `r.foo:`, `f(x) do:` ... Because imports are checked after parsing (F12),
+    # the parser records the block span on `ekCall` and the checker (10) rejects a non-template callee.
+    lhs = p.attachTrailingBlock(lhs, stmtLo)
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
 
@@ -1280,13 +1423,38 @@ proc parseStmt(p: var Parser): Stmt =
 proc reparseGeneric(id: int, file: string): Stmt =
   var toks = genericSources[id]
   toks.add(Token(kind: tokEof, line: toks[^1].line))
-  var p2 = Parser(toks: toks, pos: 0, file: file)
-  p2.parseStmt()
+  var p2 = Parser(toks: toks, pos: 0, file: file, srcId: reserveSrc())
+  result = p2.parseStmt()
+  srcTokens[p2.srcId] = move(p2.toks)
 
 proc parseProgram(src: string, file = ""): seq[Stmt] =
-  var p = Parser(toks: tokenize(src, file), pos: 0, file: file)
+  var p = Parser(toks: tokenize(src, file), pos: 0, file: file, srcId: reserveSrc())
   while p.cur.kind != tokEof:
     if p.match(tokNewline): continue
     result.add(p.parseStmt())
+  srcTokens[p.srcId] = move(p.toks)
+  result = applyDefers(result)
+
+# CONTRACT(07->10): section 25, T2b (template expansion, 10). Both procs parse a token list that the checker built (the argument of a
+# template call, or the body of a template with the arguments pasted in). The tokens become a stream of `srcTokens` of their own, so
+# a call inside keeps a valid span and a nested template call can be expanded. Every error points at `line`, the line of the call.
+proc parseExprTokens(toks: seq[Token], file: string, line: int): Expr =
+  var ts = toks
+  ts.add(Token(kind: tokEof, line: line))
+  var p = Parser(toks: ts, pos: 0, file: file, srcId: reserveSrc())
+  result = p.parseExpr()
+  let stray = p.cur.kind != tokEof
+  let strayLex = p.cur.lexeme
+  srcTokens[p.srcId] = move(p.toks)
+  if stray: cfail("ParseError", "Unexpected token '" & strayLex & "' in a template argument", line, file)
+
+proc parseStmtsTokens(toks: seq[Token], file: string, line: int): seq[Stmt] =
+  var ts = toks
+  ts.add(Token(kind: tokEof, line: line))
+  var p = Parser(toks: ts, pos: 0, file: file, srcId: reserveSrc())
+  while p.cur.kind != tokEof:
+    if p.match(tokNewline): continue
+    result.add(p.parseStmt())
+  srcTokens[p.srcId] = move(p.toks)
   result = applyDefers(result)
 

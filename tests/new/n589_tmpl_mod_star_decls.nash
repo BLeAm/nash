@@ -1,0 +1,5 @@
+import lib/m589_decl_mod as dm
+
+echo dm.pubOne(), " ", dm.pubTwo()
+let w = dm.Widget(x: 77)
+echo w.x, " ", sharedCount

@@ -1,0 +1,8 @@
+template badge(x: untyped): string = (let tag = x * 10; fmt"[{x}=>{tag:.1f}]")
+let tag = 42.0
+echo badge(1.25 + 0.25)
+tag
+:whos
+template badBlk(body: untyped): string = fmt"{body}"
+badBlk: echo 1
+echo badge(2.0)

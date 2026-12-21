@@ -1,0 +1,8 @@
+template show[T](x: T) =
+  echo "generic ", x
+
+template show(x: int) =
+  echo "int ", x
+
+show(1)
+show("s")

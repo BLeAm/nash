@@ -1,0 +1,13 @@
+# A nested block: the inner call is re-parsed after the outer block is pasted.
+template twice(body: untyped) =
+  body
+  body
+
+template repeat(n: int, body: untyped) =
+  for i in 1 .. n:
+    body
+
+repeat(2) do:
+  echo "outer"
+  twice do:
+    echo "inner"

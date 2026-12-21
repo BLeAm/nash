@@ -17,6 +17,10 @@ Consistency checks that the compiler cannot do. Run from the repository root:  p
                         src/08b_std_modules.nim, and those tables list only documented builtins of that category
   8. FileStream wiring: every BuiltinDocs row whose first parameter is a FileStream is in FileStreamMethods (src/19), and
                         FileStreamMethods lists only documented builtins
+  9. REPL lists       : the hand-written REPL lists follow the lexer and the parser: every word of REPL_KEYWORDS_REQUIRED that the lexer
+                        knows is in NashKeywords (src/16_runner_docs.nim); NashPragmaNames (src/19_completion.nim) equals the pragma
+                        names that src/07_parser.nim accepts (a note, not an error, when `supportedPragmas` is not found there).
+                        The other lexer words that NashKeywords lacks are printed as a note.
 Exit code 0 = everything in sync.
 """
 import re
@@ -73,6 +77,41 @@ def manual_problems(text, path="src/22_pager_manual.nim"):
         if c != 1:
             out.append("%s: %s must appear on a line of its own exactly once (found %d)" % (path, k, c))
     return out
+
+
+# Words that must be in NashKeywords (16) so that the highlighter and Tab know them: every lexer word except `true` / `false`,
+# which the highlighter (17) colours as literals on its own. Any other lexer word that the list lacks is a problem.
+REPL_KEYWORDS_REQUIRED = {"template", "func", "iterator", "yield", "converter", "shl", "shr", "ashr", "xor"}
+
+
+def repl_list_problems(lex_words, docs_text, comp_text, parser_text):
+    """Check 9. Returns (problems, notes)."""
+    problems, notes = [], []
+    mk = re.search(r"NashKeywords = \[(.*?)\]", docs_text, re.S)
+    if not mk:
+        problems.append("NashKeywords not found in src/16_runner_docs.nim")
+    else:
+        listed = set(re.findall(r'"([^"]+)"', mk.group(1)))
+        for w in sorted((REPL_KEYWORDS_REQUIRED & lex_words) - listed):
+            problems.append("keyword '%s' is lexed but missing from NashKeywords (16)" % w)
+        gap = sorted(lex_words - listed)
+        if gap:
+            notes.append("%d lexer words are not in NashKeywords (16, not enforced): %s" % (len(gap), ", ".join(gap)))
+    mp = re.search(r"NashPragmaNames = \[(.*?)\]", comp_text, re.S)
+    if not mp:
+        problems.append("NashPragmaNames not found in src/19_completion.nim")
+    else:
+        ms = re.search(r"supportedPragmas\s*(?::[^=\n]*)?=\s*\[(.*?)\]", parser_text, re.S)
+        if not ms:
+            notes.append("supportedPragmas not found in src/07_parser.nim: NashPragmaNames (19) was not compared")
+        else:
+            offered = set(re.findall(r'"([^"]+)"', mp.group(1)))
+            accepted = set(re.findall(r'"([^"]+)"', ms.group(1)))
+            for w in sorted(accepted - offered):
+                problems.append("pragma '%s' is accepted by 07 but missing from NashPragmaNames (19)" % w)
+            for w in sorted(offered - accepted):
+                problems.append("NashPragmaNames (19) offers '%s' which 07 does not accept" % w)
+    return problems, notes
 
 
 def main():
@@ -182,6 +221,11 @@ def main():
                 problems.append("'%s' takes a FileStream but is missing from FileStreamMethods (19)" % n)
         for n in sorted(fs_methods - doc_names):
             problems.append("FileStreamMethods (19) lists '%s' which has no row in BuiltinDocs" % n)
+
+    repl_problems, repl_notes = repl_list_problems(lex_words, docs, comp, read("src/07_parser.nim"))
+    problems += repl_problems
+    for note in repl_notes:
+        print("note:", note)
 
     if problems:
         print("OUT OF SYNC:")

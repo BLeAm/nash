@@ -1,0 +1,9 @@
+# Section 25, T3: the renaming is done on the body before the arguments are pasted, so an argument that mentions the same name
+# as a body-local variable means the CALLER's variable.
+template withLocal(delta: untyped) =
+  var acc = 100
+  acc = acc + delta
+  echo acc
+var acc = 1
+withLocal(acc * 2)
+echo acc

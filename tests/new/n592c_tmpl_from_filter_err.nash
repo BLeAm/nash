@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'skipped'
+from lib/m592_extra import onlyHere
+echo skipped("no")

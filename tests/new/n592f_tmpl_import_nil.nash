@@ -1,0 +1,2 @@
+from lib/m592_extra as me import nil
+echo me.onlyHere("q"), " ", me.skipped("r")

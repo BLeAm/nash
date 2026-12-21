@@ -1,0 +1,16 @@
+# T1: a pragma list after a proc header is accepted and changes nothing
+proc inc1(x: int): int {.inline.} =
+  x + 1
+
+proc greet(name: string) {.noinline.} =
+  echo name
+
+func sq(x: int): int {.noSideEffect.} =
+  x * x
+
+proc both(a, b: int): int {.inline, noinline.} = a * 10 + b
+
+echo inc1(4)
+greet("bob")
+echo sq(7)
+echo both(3, 4)

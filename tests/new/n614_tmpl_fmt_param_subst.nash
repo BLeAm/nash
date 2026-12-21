@@ -1,0 +1,22 @@
+type Box = object
+  x: int
+
+proc step(c: var int): int =
+  c += 1
+  c
+
+template showTwice(x: untyped): string =
+  let tmp = 100
+  fmt"first={x * 2}, second={x}, loc={tmp}"
+
+template posRule(x: int): string =
+  let b = Box(x: x)
+  fmt"field={b.x}, ctor={Box(x: x + 1).x}"
+
+var calls = 0
+let tmp = 5
+echo showTwice(1 + 2)
+echo showTwice(tmp)
+echo showTwice(step(calls))
+echo calls
+echo posRule(20)

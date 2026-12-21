@@ -1,0 +1,5 @@
+echo "== redefine"
+template tag(x: string): string = "[" & x & "]"
+template tag(y: string): string = "<" & y & ">"
+?tag
+echo "== end"

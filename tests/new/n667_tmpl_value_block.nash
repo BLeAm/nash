@@ -1,0 +1,39 @@
+template g(body: untyped): int =
+  var result {.inject.} = 0
+  body
+  result
+
+var r = g:
+  result = 1 + 2
+echo r
+
+template val(body: untyped): int =
+  body
+
+let a = val:
+  10
+echo a
+
+var b = 0
+b = val do:
+  a + 1
+echo b
+
+let c = val: 7
+echo c
+
+template startAt(n: int, body: untyped): int =
+  var acc {.inject.} = n
+  body
+  acc
+
+let s = startAt 10:
+  acc += 5
+echo s
+
+proc f(): int =
+  return val:
+    let y = 20
+    y + 1
+
+echo f()

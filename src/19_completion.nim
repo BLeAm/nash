@@ -180,10 +180,42 @@ proc completeShellEscape(head: string, bangEnd: int): tuple[replaceStart: int, m
 # ---- module completion ----
 # NOTE(design): the names a module offers after `alias.` (completion, `?alias`, `:modules`). Compiler-made `_for_tN` names and the
 # built-in Month/WeekDay constants that every module scope is seeded with are hidden.
-proc addMemberName(res: var seq[string], name: string) =
-  if name.len > 0 and not name.startsWith("_for_t") and name notin res: res.add(name)
+# NOTE(design): section 25, T3. The names the compiler makes are never shown to the person: `_for_tN` (loop temporaries, 07) and
+# `_tm<N>_x` (a name declared by a template body, renamed per expansion, 10). Every list of names (here, `?alias`, `:modules`,
+# `:whos`) asks this proc.
+proc isCompilerGenName(name: string): bool =
+  if name.startsWith("_for_t"): return true
+  if not name.startsWith("_tm"): return false
+  var i = 3
+  while i < name.len and name[i] in {'0'..'9'}: inc i
+  result = i > 3 and i < name.len and name[i] == '_'
 
-# CONTRACT(19->21): `?alias` and `:modules` (21) count and group the same tables: exportScope(m), m.types, m.genericTypes, m.genericProcs.
+proc addMemberName(res: var seq[string], name: string) =
+  if name.len > 0 and not isCompilerGenName(name) and name notin res: res.add(name)
+
+# CONTRACT(19->07): the pragma names that `{.` offers; 07 (`supportedPragmas`) accepts exactly these (tools/check_sync.py, check 9).
+const NashPragmaNames = ["inject", "gensym", "dirty", "inline", "noinline", "noSideEffect"]
+
+# The templates a module EXPORTS (`ModuleInfo.templates`, D8 of section 25); a native module has none.
+proc moduleTemplateNames(m: ModuleInfo): seq[string] =
+  if m.isNil or m.isNative: return @[]
+  for name, _ in m.templates:
+    addMemberName(result, name)
+
+# The template names the current module can call: its own, its exported ones and the registry, kept only when `visibleTemplates` (10)
+# agrees (an import filter or a private template of another module hides a name). Sorted.
+proc visibleTemplateNames(tc: TypeChecker): seq[string] =
+  if tc.isNil or tc.curModule.isNil: return @[]
+  var seen: seq[string]
+  for name, _ in tc.templates: seen.add(name)
+  for name, _ in tc.curModule.ownTemplates: seen.add(name)
+  for name, _ in tc.curModule.templates: seen.add(name)
+  for name in seen:
+    if name notin result and not isCompilerGenName(name) and visibleTemplates(tc, name).len > 0: result.add(name)
+  result.sort()
+
+# CONTRACT(19->21): `?alias` and `:modules` (21) count and group the same tables: exportScope(m), m.types, m.genericTypes, m.genericProcs,
+# m.templates.
 proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
   for m in mods:
     if m.isNil: continue
@@ -206,6 +238,7 @@ proc moduleMemberNames(mods: seq[ModuleInfo]): seq[string] =
     for name, _ in m.types: addMemberName(result, name)
     for name, _ in m.genericTypes: addMemberName(result, name)
     for name, _ in m.genericProcs: addMemberName(result, name)
+    for name in moduleTemplateNames(m): addMemberName(result, name)
   result.sort()
 
 # NOTE(design): the identifier completion offers a native stdlib name (08b) only when the current module may use it
@@ -423,6 +456,33 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
       let actualStart = cursor - pathPrefix.len
       return (actualStart, completeFilePath(pathPrefix))
 
+  # 2a. `template <prefix>`: the template names, to redefine or overload one (a new name has nothing to complete)
+  if trimmedHead.startsWith("template "):
+    let rest = trimmedHead["template ".len .. ^1].strip(leading = true, trailing = false)
+    var plain = true
+    for ch in rest:
+      if ch notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: plain = false
+    if plain:
+      var m: seq[string]
+      for name in visibleTemplateNames(tc):
+        if name.startsWith(rest): m.add(name)
+      return (cursor - rest.len, m)
+
+  # 2b. `{.` opens a pragma list (06: a `{` followed by `.` and then neither `.` nor a digit): offer the pragma names
+  let pragOpen = head.rfind("{.")
+  if pragOpen >= 0 and head.find(".}", pragOpen + 2) < 0:
+    let inList = head[pragOpen + 2 .. ^1]
+    let seg = inList[inList.rfind(',') + 1 .. ^1].strip(leading = true, trailing = false)
+    var plain = true
+    for ch in seg:
+      if ch notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: plain = false
+    if plain and (inList.len == 0 or inList[0] notin {'.', '0'..'9'}):
+      var m: seq[string]
+      for pn in NashPragmaNames:
+        if pn.startsWith(seg): m.add(pn)
+      m.sort()
+      return (cursor - seg.len, m)
+
   # Inside quotes -> file path completion if it looks like a path
   var quoteCount = 0
   var lastQuotePos = -1
@@ -484,9 +544,10 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
   pool.add("false")
   if not tc.isNil:
     for name, info in tc.globalScope.syms:
-      if nativeConstShown(tc, name, info): pool.add(name)
+      if nativeConstShown(tc, name, info) and not isCompilerGenName(name): pool.add(name)
     for name, t in tc.types:
       if nativeTypeShown(tc, name, t): pool.add(name)
+    for name in visibleTemplateNames(tc): pool.add(name)
     if not tc.curModule.isNil:
       for alias, _ in tc.curModule.moduleAliases: pool.add(alias)
       for b in tc.curModule.activeImports:
@@ -494,6 +555,12 @@ proc getCompletions(line: string, cursor: int, tc: TypeChecker): tuple[replaceSt
         if b.modInfo.isNative: continue   # its builtins, types and constants are offered (and gated) above
         for name in moduleMemberNames(@[b.modInfo]):
           if importAllows(b, name): pool.add(name)
+
+  # Section 25, T11 (D18): `do` is a contextual word (not in NashKeywords), so it is offered only where it can start a trailing block:
+  # after something that can end a call (`f(x) d<Tab>`, `f x d<Tab>`, `twice d<Tab>`), never at the start of a line.
+  let beforeWord = line[0 ..< tokStart].strip(leading = false, trailing = true)
+  if beforeWord.len > 0 and beforeWord[^1] in {'a'..'z', 'A'..'Z', '0'..'9', '_', ')', ']', '"'}:
+    pool.add("do")
 
   var matches: seq[string]
   for item in pool:

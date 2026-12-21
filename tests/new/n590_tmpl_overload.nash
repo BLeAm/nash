@@ -1,0 +1,29 @@
+# Overloading by arity
+template tag(x: string): string = "[" & x & "]"
+template tag(k: string, x: string): string = "[" & k & ":" & x & "]"
+
+echo tag("hi"), " ", tag("info", "ok")
+
+# Overloading by parameter type (`int` vs `string` vs `untyped` fallback)
+template describe(x: int): string = "int:" & $x
+template describe(x: string): string = "str:" & x
+template describe(x: untyped): string = "other:" & $x
+
+echo describe(7), " ", describe("abc"), " ", describe(true)
+
+# Trailing `:` block selects the `untyped` block overload over a typed 1-arg overload
+template runIt(n: int) =
+  echo "count=", n
+
+template runIt(body: untyped) =
+  echo "begin"
+  body
+  echo "end"
+
+runIt(5)
+runIt:
+  echo "inside"
+
+# Same-signature template redefinition replaces the earlier definition while keeping other overloads
+template tag(x: string): string = "<" & x & ">"
+echo tag("hi"), " ", tag("info", "ok")

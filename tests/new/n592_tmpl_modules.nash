@@ -1,0 +1,13 @@
+import lib/m592_tmpls as mt
+from lib/m592_extra as me import onlyHere
+
+echo pubTriple(4), " ", mt.pubTriple(5)
+echo pubBanner, " ", mt.pubBanner
+echo mt.checkInternal()
+echo onlyHere("ok"), " ", me.skipped("qual")
+
+mt.withTag "box":
+  echo "in-qual-block"
+
+withTag "plain":
+  echo "in-plain-block"

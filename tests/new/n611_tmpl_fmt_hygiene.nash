@@ -1,0 +1,17 @@
+template fmtLocal(v: int): string =
+  let tag = v * 3
+  let msg = fmt"tag={tag}, next={tag + 1}"
+  msg
+
+template fmtInnerDecl(xs: seq[int]): string =
+  let base = 10
+  fmt"mapped={xs.map(k => $(k + base)).join(\"-\")}, blk={(let z = base + 5; z)}"
+
+let tag = 999
+let base = -1
+let k = 500
+let z = 600
+echo fmtLocal(4)
+echo tag
+echo fmtInnerDecl(@[1, 2, 3])
+echo fmt"{base},{k},{z}"

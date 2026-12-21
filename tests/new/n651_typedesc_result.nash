@@ -1,0 +1,4 @@
+template zero(T: typedesc): T = T(0)
+
+echo zero(int)
+echo zero(float)

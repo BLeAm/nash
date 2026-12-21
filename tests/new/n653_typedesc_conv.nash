@@ -1,0 +1,4 @@
+template conv(T: typedesc, x: untyped): T = T(x)
+
+echo conv(float, 3)
+echo conv(int, 7)

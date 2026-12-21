@@ -1,0 +1,36 @@
+# Top-level templates expanding to proc, func, iterator, generic proc, type, var, let, const
+template defGetter(name: untyped, val: int) {.dirty.} =
+  proc name(): int = val
+
+defGetter(alpha, 42)
+echo alpha()
+
+# {.inject.} on a proc and var inside an otherwise hygienic template (internal helper stays hygienic)
+template defCounter( getterName: untyped, stepVal: int ) =
+  var count = 0
+  proc bump(): int =
+    count += stepVal
+    count
+  proc getterName(): int {.inject.} =
+    bump()
+
+defCounter(nextTen, 10)
+defCounter(nextThree, 3)
+echo nextTen(), " ", nextTen(), " ", nextThree()
+
+# Type, enum, iterator and generic proc declared via a dirty template
+template defBoxAndIter(TName: untyped, itName: untyped) {.dirty.} =
+  type TName = object
+    a: int
+    b: int
+  iterator itName(x: TName): int =
+    yield x.a
+    yield x.b
+  proc sumPair[U](p: U, q: U): U = p + q
+
+defBoxAndIter(Pair2, elems)
+let p = Pair2(a: 7, b: 8)
+var acc = 0
+for v in elems(p):
+  acc += v
+echo acc, " ", sumPair(100, 23)

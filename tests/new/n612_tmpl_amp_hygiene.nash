@@ -1,0 +1,10 @@
+template ampForms(n: int): string =
+  let loc = n + 10
+  let a = &"dbl={loc}"
+  let b = &'sgl={loc * 2}'
+  let c = fmt"""tri={loc + 1}"""
+  a & "|" & b & "|" & c
+
+let loc = 42
+echo ampForms(5)
+echo loc

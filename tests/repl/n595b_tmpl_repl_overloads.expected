@@ -1,0 +1,5 @@
+~== overloads
+~Template: && tag
+~Signature: && template tag(x: string): string
+~Signature: && template tag(k: string, x: string): string
+~== end

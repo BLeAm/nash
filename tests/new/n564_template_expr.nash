@@ -1,0 +1,9 @@
+# Section 25, T2b: expression templates. Every parameter is replaced by the tokens of its argument (D5);
+# an argument of more than one token that is not a plain postfix chain is wrapped in parentheses.
+template sq(x: untyped): untyped = x * x
+template inc2(x: untyped): untyped = x + 2
+echo sq(3)
+echo sq(1 + 2)
+echo sq(2) + sq(3)
+echo inc2(sq(2))
+echo sq(-3)

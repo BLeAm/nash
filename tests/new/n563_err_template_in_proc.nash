@@ -1,0 +1,5 @@
+# expect-error: templates must be declared at the top level
+proc outer() =
+  template inner() = echo 1
+  echo 2
+outer()

@@ -1,0 +1,9 @@
+template mkVar[T](name: untyped) {.dirty.} =
+  var name: T
+
+mkVar[int](a)
+mkVar[string](b)
+a = 3
+b = "hi"
+echo a
+echo b

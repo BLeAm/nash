@@ -1,0 +1,18 @@
+# No explicit `*` outside template expansions! `makePub` introduces `*` at check time,
+# which promotes this module to strict `*` export mode and hides `secretHelper`.
+proc secretHelper(): int = 999
+
+template makePub(fnName: untyped, v: int) =
+  let hiddenStep = 1
+  proc fnName*(): int = v + hiddenStep
+
+makePub(pubOne, 10)
+makePub(pubTwo, 20)
+
+template makeExportedType(TName: untyped) {.dirty.} =
+  type TName* = object
+    x*: int
+    priv: int
+  var sharedCount* = 5
+
+makeExportedType(Widget)

@@ -1,0 +1,7 @@
+import lib/m596_tmpllib as tl
+echo "== module"
+?tl
+?tl.dbl
+:complete tl.d
+echo "r=", tl.dbl(4)
+echo "== end"

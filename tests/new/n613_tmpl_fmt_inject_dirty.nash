@@ -1,0 +1,18 @@
+template makeExposed(v: int): string =
+  let exposed {.inject.} = v + 1
+  let hidden = v + 100
+  fmt"exposed={exposed}, hidden={hidden}"
+
+template dirtyFmt(v: int): string {.dirty.} =
+  let dval = v * 2
+  let priv {.gensym.} = v * 10
+  &"dval={dval}, priv={priv}"
+
+let hidden = 7
+let priv = 8
+echo makeExposed(10)
+echo exposed
+echo hidden
+echo dirtyFmt(6)
+echo dval
+echo priv

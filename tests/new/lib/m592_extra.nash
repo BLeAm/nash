@@ -1,0 +1,2 @@
+template onlyHere*(s: string): string = "{" & s & "}"
+template skipped*(s: string): string = "SKIP:" & s

@@ -1,0 +1,6 @@
+# T9: two overloads that differ only in the constraint
+template kind[T: SomeInteger](x: T): string = "int"
+template kind[T: SomeFloat](x: T): string = "float"
+echo kind(1)
+echo kind(2.5)
+echo kind(-3)

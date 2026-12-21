@@ -1,0 +1,5 @@
+from lib/m593_mid as mid import incPub, onlyHere
+
+echo incPub(4), " ", mid.incPub(2)
+echo onlyHere("reex"), " ", mid.onlyHere("q")
+echo mid.incCheck(4)

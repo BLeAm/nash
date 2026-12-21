@@ -1,0 +1,6 @@
+# expect-error: cannot receive a ':' block
+template t(T: typedesc) =
+  echo 1
+
+t:
+  echo 2

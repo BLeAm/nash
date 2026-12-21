@@ -1,0 +1,4 @@
+# expect-error: Duplicate parameter 'x' in template 'bad'
+template bad(x: untyped, y: int, x: string) =
+  echo y
+echo 1

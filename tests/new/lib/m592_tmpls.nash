@@ -1,0 +1,17 @@
+proc helperMul*(a: int, b: int): int = a * b
+
+template privDouble(x: int): int = x * 2
+
+template pubTriple*(x: int): int =
+  let tmp = helperMul(x, 3)
+  tmp
+
+template pubBanner*: string = "BANNER"
+
+template withTag*(tag: string, body: untyped) =
+  echo "<" & tag & ">"
+  body
+  echo "</" & tag & ">"
+
+proc checkInternal*(): int =
+  privDouble(6)

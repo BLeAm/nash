@@ -1,0 +1,13 @@
+# T9: one constraint on the type parameter
+template twice[T: SomeInteger](x: T): T = x + x
+template half[T: SomeFloat](x: T): T = x / 2.0
+template keep[T: SomeNumber](x: T): T = x
+template same[T: Ordinal](x: T): T = x
+let a = 21
+echo twice(a)
+echo twice(a + 1)
+echo half(5.0)
+echo keep(3)
+echo keep(2.5)
+echo same(7)
+echo same(true)

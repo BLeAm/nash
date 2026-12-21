@@ -1,0 +1,11 @@
+template section(title: string, args: varargs[untyped], body: untyped) =
+  echo "[", title, "]"
+  echo args
+  body
+  echo "[/]"
+
+section "S", 1, 2:
+  echo "inside"
+
+section "T":
+  echo "in2"

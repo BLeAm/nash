@@ -1,0 +1,3 @@
+# expect-error: Undeclared identifier 'onlyHere'
+from lib/m592_extra as me import nil
+echo onlyHere("q")

@@ -1,0 +1,12 @@
+# Section 25, T3: the position rule of D9. A field name (`p.x`), an object-construction field (`Point(x: ...)`) and a named argument
+# (`scaled(x = ...)`) are not renamed, even though the body declares a local `x`; the value `x` and the declaration are.
+type Point = object
+  x: int
+  y: int
+proc scaled(x: int, factor: int = 1): int =
+  return x * factor
+template mk(v: untyped): untyped =
+  let x = v
+  let p = Point(x: x, y: 2)
+  scaled(x = p.x, factor = 3)
+echo mk(5)

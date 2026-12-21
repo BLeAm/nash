@@ -1,0 +1,5 @@
+# expect-error: Unknown type 'Foo'
+template mkVar(T: typedesc, name: untyped, v: T) =
+  var name: T = v
+
+mkVar(Foo, a, 1)

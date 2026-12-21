@@ -1,0 +1,4 @@
+# T9: f[int](x) is checked like an inferred type
+template inc2[T: SomeInteger](x: T): T = x + 2
+echo inc2[int](5)
+echo inc2(6)

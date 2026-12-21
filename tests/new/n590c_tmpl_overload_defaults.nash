@@ -1,0 +1,7 @@
+template greet(name: string, punct: string = "!"): string = name & punct
+template greet(name: string, n: int): string = name & $n
+template area(x: float): string = "float"
+template area(x: int): string = "int"
+
+echo greet("a"), " ", greet("b", "?"), " ", greet("c", 3)
+echo area(3), " ", area(3.5)

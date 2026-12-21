@@ -1,0 +1,8 @@
+# Section 25, T2b: `x.f(a)` is a call of template f with the receiver as the first argument (D4, D6)
+template double(x: untyped): untyped = x * 2
+template addTo(x: untyped, y: untyped): untyped = x + y
+var n = 21
+echo n.double()
+let m = (n + 1).double()
+echo m
+echo n.addTo(5)

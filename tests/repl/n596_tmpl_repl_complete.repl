@@ -1,0 +1,7 @@
+echo "== complete"
+template greet(x: untyped): untyped = x
+template grumble(x: untyped): untyped = x
+:complete gr
+:complete template gre
+:complete "template tag(x: untyped) {.di"
+echo "== end"

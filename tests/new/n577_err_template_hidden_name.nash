@@ -1,0 +1,7 @@
+# expect-error: Undeclared identifier 'hidden'
+# A name the body declares without `{.inject.}` is not visible to the caller after the call (D9).
+template setup(v: int) =
+  var hidden = v * 2
+  echo hidden
+setup(3)
+echo hidden

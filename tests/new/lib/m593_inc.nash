@@ -1,0 +1,3 @@
+template incPriv(x: int): int = x + 1
+template incPub*(x: int): int = (x + 1) * 10
+proc incCheck*(x: int): int = incPriv(x)

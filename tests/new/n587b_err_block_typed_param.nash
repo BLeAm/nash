@@ -1,0 +1,6 @@
+# expect-error: parameter 'body' has type 'int' and cannot receive a ':' block (use 'untyped')
+template wrongParam(body: int) =
+  echo body
+
+wrongParam:
+  echo 1

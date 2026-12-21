@@ -1,0 +1,29 @@
+# Section 25, T4: `withRes` wraps `body` in `try` / `finally` so cleanup runs on normal exit and when an exception is raised.
+# Also checks a default parameter before the trailing block (`logged:` uses the default `prefix = "run"`).
+var events: seq[string] = @[]
+
+template withRes(label: string, body: untyped) =
+  let r = label
+  events.add("open:" & r)
+  try:
+    body
+  finally:
+    events.add("close:" & r)
+
+template logged(prefix: string = "run", body: untyped) =
+  events.add("begin:" & prefix)
+  body
+  events.add("end:" & prefix)
+
+withRes "db":
+  logged:
+    events.add("work1")
+
+try:
+  withRes("net"):
+    events.add("work2")
+    raise newException(ValueError, "boom")
+except ValueError as e:
+  events.add("caught:" & e.msg)
+
+echo events.join(" ")

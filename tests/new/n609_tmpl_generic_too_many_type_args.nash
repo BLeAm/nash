@@ -1,0 +1,3 @@
+# expect-error: takes 1 type argument(s), the call gives 2
+template pick[T](a: T, b: T): T = a
+echo pick[int, string](1, 2)

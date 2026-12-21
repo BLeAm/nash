@@ -1,0 +1,17 @@
+template pairStr(a, b: int): string =
+  var acc = a
+  acc += b
+  fmt"({a}+{b}={acc})"
+
+template summarize[T](name: string, xs: seq[T], body: untyped) =
+  let n = xs.len
+  body
+  echo fmt"{name}<{n}>"
+
+let acc = 0
+let n = 77
+var log: seq[string] = @[]
+summarize("ints", @[10, 20, 30]):
+  log.add(pairStr(1, 2) & " " & pairStr(3, 4))
+echo log[0]
+echo fmt"{acc},{n}"

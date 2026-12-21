@@ -1,0 +1,3 @@
+# expect-error: Undeclared proc 'secretHelper' in module 'dm'
+import lib/m589_decl_mod as dm
+echo dm.secretHelper()

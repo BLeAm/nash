@@ -1,0 +1,6 @@
+template which(x: untyped): string = "untyped"
+template which(T: typedesc): string = "typedesc"
+
+echo which(int)
+echo which(5)
+echo which(seq[string])

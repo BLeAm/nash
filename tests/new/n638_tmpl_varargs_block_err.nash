@@ -1,0 +1,6 @@
+# expect-error: last parameter
+template f(xs: varargs[untyped]) =
+  echo xs
+
+f 1:
+  echo 2

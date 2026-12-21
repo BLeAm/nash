@@ -1,0 +1,4 @@
+# expect-error: no overload of template 'one' accepts these arguments
+template one(x: int): int = x
+template one(x: string): string = x
+echo one(true)

@@ -1,0 +1,6 @@
+template pick(a: untyped): untyped = "one"
+template pick(args: varargs[untyped]): untyped = "many"
+
+echo pick(1)
+echo pick(1, 2)
+echo pick()

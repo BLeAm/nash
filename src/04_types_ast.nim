@@ -185,6 +185,19 @@ type
       callUser: bool
       callUfcsArgs: seq[Expr]     # runtime cache of @[receiver] & callArgs for `x.f(...)` (filled by the VM on first run)
       callStd: bool               # section 20: rewritten from a qualified native call (`html.f(x)`, `times.now`); a re-check skips the import gate
+      # CONTRACT(07->10): section 25, D3. The WHOLE call as tokens: `srcTokens[callSrc][callLo ..< callHi]` (07). Recorded only when
+      # callHi > 0 and callSrc > 0; a call built by the parser itself (`fmt:float`, `fromJson`) and any node made by the checker has none.
+      callSrc: int
+      callLo: int
+      callHi: int
+      # CONTRACT(07->10): section 25, T2b. The first token of the ARGUMENTS inside that span: the token after `(` of a paren call
+      # (the token before it is `(`), the first argument token of a command call (the token before it is the callee name);
+      # `callArg == callHi` when a colon-only call `f:` / `r.f:` had no header arguments.
+      callArg: int
+      # CONTRACT(07->10): section 25, T4. Trailing block argument (`foo x:` / `foo(x):` / `foo:` + block): `srcTokens[callSrc][callBlkLo ..< callBlkHi]`
+      # (starts after `:`; indented or one-line form). `callBlkHi == 0` when the call has no trailing block.
+      callBlkLo: int
+      callBlkHi: int
     of ekShell:
       shMode: ShellMode
       shParts: seq[Expr]
@@ -252,11 +265,13 @@ type
       varType: TypeNode
       varResolvedType: NType
       varInit: Expr
+      varPragmas: seq[string]     # pragma names of the (single) declared name, `let x {.inject.} = 1`; empty when none; tuple unpacking has none (07, 25)
     of skTypeDecl:
       tdName: string
       tdExported: bool
       tdBody: TypeNode
       tdGenericParams: seq[string]
+      tdPragmas: seq[string]      # pragma names after the type name, `type T {.inject.} = object`; empty when none (07, 25)
     of skAssign:
       asgnTarget: Expr
       asgnOp: string
@@ -307,6 +322,12 @@ type
       procGenericConstraints: seq[seq[string]]
       procGenericId: int          # index into the parser's table of generic declaration tokens
       procDoc: string             # doc string (cleaned), empty when the proc has none; see the rule at the `tokProc` branch of parseStmt (07)
+      procPragmas: seq[string]    # pragma names after the header, `proc f() {.inline.} =`; empty when none (07, 25)
+      procIsTemplate: bool        # `template` declaration (07, section 25): source for the checker, never code (VM guard in 15)
+      procTemplateDirty: bool     # `{.dirty.}` was given (read by T3)
+      procTemplateId: int         # index into the parser's `templateSources`: the tokens of the body (after the `=`)
+      procTmplGenerics: seq[string]   # `template f[T, U](...)` (07, T7): the type parameter names; NOT `procGenericNames` (that one means "generic proc, not code")
+      procTmplConstraints: seq[seq[string]]   # `template f[T: A | B](...)` (07, T9): one list per name of `procTmplGenerics`, empty when no name has a constraint; NOT `procGenericConstraints`
       procInst: seq[tuple[slot: int, key: string]]   # generic template: its instances (global slot, sigKey); see dropGenericInstances (11)
     of skTry:
       tryBody: seq[Stmt]

@@ -1,0 +1,5 @@
+type F = float
+
+template conv(T: typedesc, x: untyped): T = T(x)
+
+echo conv(F, 3)

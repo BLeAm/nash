@@ -1,0 +1,4 @@
+# expect-error: expects int
+# An argument of an ordinary parameter type is checked against it (D5); the error names the parameter.
+template twice(n: int): untyped = n + n
+echo twice("a")

@@ -1,0 +1,3 @@
+template twice[T: SomeInteger](x: T): T = x + x
+?twice
+echo twice(4)

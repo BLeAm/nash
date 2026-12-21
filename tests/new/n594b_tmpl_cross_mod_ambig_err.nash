@@ -1,0 +1,4 @@
+# expect-error: ambiguous call to template 'clash'
+import lib/m594_a
+import lib/m594_b
+echo clash(1)

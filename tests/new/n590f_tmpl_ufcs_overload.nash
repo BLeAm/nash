@@ -1,0 +1,6 @@
+template shout(s: string): string = s & "!"
+template shout(n: int): string = $n & "!!"
+
+let word = "hey"
+let num = 5
+echo word.shout(), " ", num.shout()

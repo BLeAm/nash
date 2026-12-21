@@ -1,0 +1,5 @@
+echo "== overloads"
+template tag(x: string): string = "[" & x & "]"
+template tag(k: string, x: string): string = k & ":" & x
+?tag
+echo "== end"

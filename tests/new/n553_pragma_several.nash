@@ -1,0 +1,10 @@
+# T1: several names, free spacing, and a list spanning lines (newlines inside `{. .}` are ignored)
+let a {.inject, gensym.} = 1
+let b {. inject , gensym .} = 2
+let c {.inject,
+        gensym.} = 3
+proc f(x: int): int {.
+  inline,
+  noinline.} = x * 2
+echo a + b + c
+echo f(21)

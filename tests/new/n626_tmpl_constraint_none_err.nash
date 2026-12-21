@@ -1,0 +1,4 @@
+# expect-error: no overload of template 'kind' accepts these arguments
+template kind[T: SomeInteger](x: T): string = "int"
+template kind[T: SomeFloat](x: T): string = "float"
+echo kind("a")
