@@ -515,7 +515,7 @@ show 1 + 2
   put in ( ) when it lands inside an expression.
   Calls: t(a, b)   t a, b   x.t(a) (x is the first argument)   t   and a
   trailing block `t a:` + indented statements, which the last `untyped`
-  parameter receives (statement position only). `do:` is the same block
+  parameter receives (statement, or after `=`). `do:` is the same block
   spelled the Nim way: `t(a) do:`, `t a do:`, `x.t do:`, `t do:`. No
   parameters follow `do` (`do (a, b):` is an error); `do` is an ordinary
   name everywhere else.
@@ -1128,7 +1128,7 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   works for a plain name,
   not m.f[int](x). A
   template is declared at the top level only, and a trailing block is
-  parsed in statement position only (not in `let x = t:` or `let x = t do:`),
+  parsed at statement level and after `=`, `return`, `yield`, `discard`,
   once per call (no `do (a, b):`, no `t x, do:`). Free names of a
   body resolve at the call site (Nim: where the template is written), so a
   template of a module that calls a private helper of that module fails

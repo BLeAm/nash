@@ -904,6 +904,34 @@ proc parseSingleTypeDeclBody(p: var Parser): Stmt =
   discard p.match(tokNewline)
   Stmt(line: ln, kind: skTypeDecl, tdName: name, tdExported: exported, tdBody: tn)
 
+# Section 25, T4 / T11 (+ rev 170): a trailing `:` / `do:` + block after a call or a bare / dotted name. `lo` is the first token
+# of `lhs`. Returns `lhs` unchanged when no block follows.
+proc attachTrailingBlock(p: var Parser, lhs: Expr, lo: int): Expr =
+  result = lhs
+  let isDoBlock = p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon
+  if not isDoBlock and p.cur.kind != tokColon: return
+  if lhs.kind notin {ekCall, ekIdent, ekDot}:
+    if isDoBlock:
+      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", lhs.line, p.file)
+    return
+  if lhs.kind in {ekIdent, ekDot}:
+    let endHead = p.pos
+    result = Expr(line: lhs.line, kind: ekCall, callTarget: lhs, callSrc: p.srcId,
+                  callLo: lo, callHi: endHead, callArg: endHead)
+  if isDoBlock: discard p.advance()  # 'do'
+  discard p.advance()              # ':'
+  let blkLo = p.pos
+  discard p.parseBlock()           # validates syntax and advances past the closing DEDENT (or the single statement's newline)
+  result.callBlkLo = blkLo
+  result.callBlkHi = p.pos
+
+# The value after `=`, `return`, `yield` or `discard`: an expression or command call, optionally with a trailing block (as in Nim).
+# NOT used for `if` / `while` / `for` headers, where the `:` belongs to the statement.
+proc parseValue(p: var Parser): Expr =
+  let lo = p.pos
+  let e = p.parseExprOrCommand()
+  result = p.attachTrailingBlock(e, lo)
+
 proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   let ln = p.cur.line
   var names: seq[string]
@@ -912,7 +940,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     while p.match(tokComma): names.add(p.expect(tokIdent).lexeme)
     discard p.expect(tokRParen)
     discard p.expect(tokAssign, "Expected '=' after tuple unpacking")
-    let init = p.parseExprOrCommand()
+    let init = p.parseValue()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
@@ -935,7 +963,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     var tn: TypeNode = nil
     var init: Expr = nil
     if p.match(tokColon): tn = p.parseTypeNode()
-    if p.match(tokAssign): init = p.parseExprOrCommand()
+    if p.match(tokAssign): init = p.parseValue()
     if tn.isNil and init.isNil:
       cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
     decls.add(Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: @[nm], varExported: @[marks[i]],
@@ -989,7 +1017,9 @@ var forTmpCounter = 0
 # added to `unpack` (they are placed at the top of the loop body).
 proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
   if p.cur.kind != tokLParen:
-    return p.expect(tokIdent, "Expected loop variable").lexeme
+    let name = p.expect(tokIdent, "Expected loop variable").lexeme
+    discard p.parsePragmaList()      # `for it {.inject.} in xs`: read by the template hygiene scan (10) from the tokens
+    return name
   let ln = p.cur.line
   discard p.advance()
   var names: seq[string]
@@ -1338,7 +1368,7 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var e: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      e = p.parseExprOrCommand()
+      e = p.parseValue()
     elif isYield:
       cfail("ParseError", "'yield' requires a value", ln, p.file)
     discard p.match(tokNewline)
@@ -1367,7 +1397,7 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     var discardArg: Expr = nil
     if p.cur.kind notin {tokNewline, tokEof, tokDedent}:
-      discardArg = p.parseExprOrCommand()
+      discardArg = p.parseValue()
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skDiscard, discardExpr: discardArg)
 
@@ -1380,30 +1410,12 @@ proc parseStmt(p: var Parser): Stmt =
     var lhs = p.parseExprOrCommand()
     if p.cur.kind == tokAssign:
       let op = p.advance().lexeme
-      let rhs = p.parseExprOrCommand()
+      let rhs = p.parseValue()
       discard p.match(tokNewline)
       return Stmt(line: ln, kind: skAssign, asgnTarget: lhs, asgnOp: op, asgnVal: rhs)
-    # Section 25, T4 (F9): a trailing `:` + block after a call (`foo x:`, `foo(x):`, `r.foo(x):`, `r.foo x:`) or a bare / dotted name
-    # (`foo:`, `r.foo:`) at statement level. Because imports are checked after parsing (F12), the parser records the block span on `ekCall`
-    # and the checker (10) rejects a non-template callee with `'...' is not a template and cannot take a ':' block`.
-    # Section 25, T11 (D18): `f(x) do:`, `f x do:`, `r.f do:` and `f do:` are the same block as `f(x):` / `f x:` with another spelling
-    # (the span `callBlkLo ..< callBlkHi` starts after the `:`, the `do` token is not part of the call or of the block). No parameters,
-    # statement level only, one block per call.
-    let isDoBlock = p.cur.kind == tokIdent and p.cur.lexeme == "do" and p.peek().kind == tokColon
-    if isDoBlock and lhs.kind notin {ekCall, ekIdent, ekDot}:
-      cfail("ParseError", "'do:' must follow a call on the same line (`f(x) do:` or `f x do:`)", ln, p.file)
-    if (p.cur.kind == tokColon or isDoBlock) and lhs.kind in {ekCall, ekIdent, ekDot}:
-      if lhs.kind in {ekIdent, ekDot}:
-        let endHead = p.pos
-        lhs = Expr(line: ln, kind: ekCall, callTarget: lhs, callSrc: p.srcId,
-                   callLo: stmtLo, callHi: endHead, callArg: endHead)
-      if isDoBlock: discard p.advance()  # 'do'
-      discard p.advance()              # ':'
-      let blkLo = p.pos
-      discard p.parseBlock()           # validates syntax and advances past the closing DEDENT (or the single statement's newline)
-      lhs.callBlkLo = blkLo
-      lhs.callBlkHi = p.pos
-      return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
+    # Section 25, T4 (F9) / T11 (D18): `foo x:`, `foo(x):`, `r.foo:`, `f(x) do:` ... Because imports are checked after parsing (F12),
+    # the parser records the block span on `ekCall` and the checker (10) rejects a non-template callee.
+    lhs = p.attachTrailingBlock(lhs, stmtLo)
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
 

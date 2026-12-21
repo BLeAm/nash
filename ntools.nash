@@ -46,6 +46,7 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
   checkSync()
 
 proc genCode(files:string) =
+  if files.len == 0: return
   !rm code*.txt
   var
     flist = files.split(" ").map((f) => f.strip).join(",")

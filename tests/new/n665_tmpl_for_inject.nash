@@ -1,0 +1,21 @@
+template forEach[T](list: seq[T], body: untyped) =
+  for it {.inject.} in list:
+    body
+
+forEach(@[1, 2, 3]):
+  echo it
+
+template eachPair(list: untyped, body: untyped) =
+  for i {.inject.}, x {.inject.} in list:
+    body
+
+eachPair(@["a", "b"]):
+  echo i, " ", x
+
+template eachFirst(list: untyped, body: untyped) =
+  for (a {.inject.}, b) in list:
+    body
+
+let b = "caller"
+eachFirst(@[(7, 8)]):
+  echo a, " ", b

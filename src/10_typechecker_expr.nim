@@ -1541,8 +1541,13 @@ proc scanTemplateDecls(body: seq[Token]): TmplDecls =
     of tokFor:
       var j = i + 1
       while j < n and body[j].kind != tokIn and body[j].kind != tokNewline and body[j].kind != tokColon:
-        if body[j].kind == tokIdent: result.tmplAddDecl(body[j].lexeme, j, @[])
-        inc j
+        if body[j].kind == tokIdent:
+          var prag: seq[string]
+          let after = tmplPragmaAt(body, j + 1, prag)    # the pragma names are not loop variables
+          result.tmplAddDecl(body[j].lexeme, j, prag)
+          j = after
+        else:
+          inc j
     of tokExcept:
       if i + 2 < n and body[i + 1].kind == tokIdent and body[i + 2].kind == tokColon and
          body[i + 1].lexeme.len > 0 and not body[i + 1].lexeme[0].isUpperAscii():

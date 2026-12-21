@@ -1,0 +1,7 @@
+# expect-error: Undeclared identifier
+template forEach(list: untyped, body: untyped) =
+  for it in list:
+    body
+
+forEach(@[1]):
+  echo it

@@ -1,0 +1,5 @@
+# expect-error: is not a template
+proc one(): int = 1
+
+let x = one:
+  echo 1
