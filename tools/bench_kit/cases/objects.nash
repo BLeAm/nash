@@ -1,0 +1,15 @@
+const N = 200000
+type Item = object
+  id: int
+  qty: int
+  name: string
+proc run(n: int): int =
+  var items: seq[Item] = @[]
+  for i in 0 ..< n:
+    items.add(Item(id: i, qty: i mod 9, name: "item"))
+  var total = 0
+  for i in 0 ..< items.len:
+    items[i].qty += 1
+    total += items[i].qty * items[i].name.len
+  return total
+echo run(N)

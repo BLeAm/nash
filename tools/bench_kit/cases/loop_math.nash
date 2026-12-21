@@ -1,0 +1,7 @@
+const N = 2000000
+proc run(n: int): int =
+  var acc = 0
+  for i in 0 ..< n:
+    acc = (acc + i * 7 mod 13) mod 1000003
+  return acc
+echo run(N)

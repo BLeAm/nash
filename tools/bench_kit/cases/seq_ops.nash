@@ -1,0 +1,11 @@
+const N = 300000
+proc run(n: int): int =
+  var xs: seq[int] = @[]
+  for i in 0 ..< n:
+    xs.add((i * 7919) mod 10007)
+  xs.sort()
+  var acc = 0
+  for i in 0 ..< xs.len:
+    acc = (acc + xs[i] * (i mod 10)) mod 1000003
+  return acc
+echo run(N)

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Docs only: add roadmap 26 (perf-string-read). Base: master after section 25."""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from patch_engine import Patch
+
+p = Patch("docs-str-plan", title="roadmap 26: cheap string reads")
+DOC = r'''# Nash — Roadmap 26: cheap string reads (`perf-string-read`) — roadmap and status
+
+> Part of the Nash documentation set; the section map is in [../../ARCHITECTURE.md](../../ARCHITECTURE.md).
+> **Read this file first when you start or continue a round in a fresh chat.** It is the shared memory of this work (R8).
+> Suggested branch: `perf-string-read`, from `master`.
+
+## 26.1 Goal and non-goals
+
+Goal: reading a string (index, slice, `len`, `for`, read-only builtins) must cost the size of what is read, not the size of the
+whole string. A script that walks a file character by character must be linear.
+
+Non-goals: no new `ValKind` / `TypeKind` (R9); no change of value semantics; no Unicode change (strings stay bytes);
+no general VM speed work (loop, call and object overhead are listed in 26.8 as later candidates).
+
+## 26.2 Origin: measurements (maintainer, 2026-12-21, binary `/repos/nsh/nash_zig`, `bench_kit/bench.py`)
+
+`--scaling --scale 4` (time for 2N divided by time for N, startup subtracted):
+
+| case | Nash | Python | NimScript |
+|---|---|---|---|
+| `string_read` | 1.069 s, **x4.4** | 0.030 s (too small) | 0.616 s, x2.0 |
+| `loop_math` | 0.900 s, x2.0 | 0.561 s, x2.0 | 0.777 s, x2.0 |
+| `seq_pass` | 0.038 s (too small) | | |
+
+`string_read` builds a string of 2N bytes and tests `s[i .. i] == "a"` for every `i` in `0 ..< s.len`. x4 per doubling is quadratic.
+`startup` (1 ms) and the other cases of the default run showed no such sign; only the three cases above were run with `--scaling`.
+
+## 26.3 Cause (hypothesis; NOT verified in the sources)
+
+The author of this plan has NOT read 04, 05, 12, 13 or 14.
+
+| # | Finding | Status |
+|---|---|---|
+| F1 | "every read of a `string` variable copies the buffer (`Val` holds a Nim `string`)" (section 15, known performance costs) | DOC (found by reading code, never profiled) |
+| F2 | `s[i .. i]` / `s[i]` evaluates `s` to a whole `Val` (copy of 2N bytes) and then takes the part: N reads x 2N bytes | UNVERIFIED |
+| F3 | `s.len` and read-only builtins evaluate their argument the same way; `while i < s.len` pays it on every turn | UNVERIFIED |
+| F4 | `seq` is behind `SeqRef`, so reading `xs[i]` does not copy the seq (`seq_pass` looks normal) | UNVERIFIED (small sample) |
+| F5 | Passing a string to a proc, `return` of a local (`cloneFor`), `for c in s`, `obj.text[i]`, `lines[k][i]` may copy too | UNVERIFIED |
+
+S1 confirms or corrects each row before any design is coded.
+
+## 26.4 Design options
+
+* **A — borrowed read (default).** A helper reads a string operand that is a plain variable (later: field / element) without
+  copying its `Val`: a `lent` / pointer access to the slot, used by index, slice, `len` and read-only builtins. Every other
+  expression is evaluated as today. Local change, easy to revert.
+* **B — shared string storage** (a ref with copy on write, like `SeqRef`). Fixes all paths at once but touches every user of the
+  string field of `Val` and every producer. Only if A misses the gate of 26.5, and only after the maintainer agrees (Q2).
+* Rejected: compiler switches. They hide the cost or change semantics, and do not remove the copy by design.
+
+Invariants for A (write them as `INVARIANT` comments in the code):
+
+1. Evaluate every other operand (index, bounds, other arguments) BEFORE borrowing. `s[f()]` where `f` assigns `s` must behave as today
+   (first record today's behaviour in a test).
+2. A borrow lives only inside one builtin step: nothing that can run user code or grow the slot storage happens while it is held.
+3. A borrowed value is never stored or returned; what leaves the helper is a fresh value.
+4. If in doubt (captured variable, converter, user `[]` / `len` overload), fall back to `evalExpr`.
+
+## 26.5 Acceptance gate
+
+1. Every string case of 26.6 S1 scales at about x2 (at most x2.5) with runs long enough to judge (over 0.2 s above startup).
+2. `run_tests.py`, `run_repl_tests.py`, `check_sync.py` green; no `.expected` of an old test changes.
+3. `loop_math`, `proc_calls`, `seq_ops` not slower than the baseline by more than 5% (`bench.py --compare baseline.json`,
+   same machine, same build command, median of 5).
+
+## 26.6 Rounds (one patch and one fresh chat each)
+
+Every round sends: `ARCHITECTURE.md`, `docs/COLLABORATION.md`, this file, `tools.txt` (or `patch_engine.py` + `patch_template.py`),
+branch and hash (R10), `interfaces.txt` (regenerated), and the previous hand-off note.
+
+| Round | Patch id | Work | Files the maintainer sends |
+|---|---|---|---|
+| S1 | `str-1-measure` | Add bench cases `str_index` (`s[i]`), `str_slice`, `str_while_len`, `str_for`, `str_param`, `str_field`, `str_elem`, `str_find` (a builtin called in a loop on a long string), `str_append`. Add semantics guard tests n670-n679, expected output taken from TODAY's build. Verify F2-F5 in the sources, fill 26.7 and choose the paths for S2 / S3. No change in `src/`. | `src/04_types_ast.nim`, `05_values_json.nim`, `12_vm_core.nim`, `14_vm_eval.nim`; `bench_kit/bench.py`, `bench_kit/cases/string_read.*`; the build command and `nim --version` |
+| S2 | `str-2-borrow-index` | The borrow helper; index, slice and `len` of a string variable. Tests n680-n684. | 04, 05, 12, 13, 14 (current); `10_typechecker_expr.nim` only if S1 found that index / `len` are rewritten there (`fastOp`, UFCS) |
+| S3 | `str-3-borrow-rest` | The other paths S1 proved: read-only string builtins, `for`, parameters, field / element operands. Split into 3a / 3b if too big. Tests n685-n689. | 05, 12, 13, 14, 15 (current); what S1 listed |
+| S4 | `str-4-shared` (optional) | Option B, only if the gate fails after S3. Starts with its own plan. | decided then: `grep -n "<string field of Val>" src/*.nim` first |
+| confirm | `docs-str-confirm` | After each green run: docs only (STATUS, HISTORY, 26.7); at the end update the "Known performance costs" text of section 15. | none beyond the docs |
+
+Semantics guard tests of S1 (each must pass before AND after): assign a string then change the copy; change a string parameter
+passed `var` and not `var`; a closure that captured a string that changes later; `add` to a string inside a loop that reads it;
+`s[f()]` where `f` assigns `s`; a proc that returns a local string then the caller changes it; a string field of an object copied
+by assignment. Use only string operations that exist today; if one does not exist (for example `s[i] = c`), note it, do not add it.
+
+## 26.7 Status board (update in the patch of every round)
+
+| Round | State | Tests | Notes |
+|---|---|---|---|
+| plan | delivered (docs only, not run) | n670-n699 reserved | this file |
+| S1 | open | n670-n679 | |
+| S2 | open | n680-n684 | |
+| S3 | open | n685-n689 | |
+| S4 | not planned unless the gate fails | n690-n699 | |
+
+## 26.8 Later candidates (NOT part of this roadmap)
+
+First run, time minus startup, Nash / Python / NimScript in seconds: loop_math 0.23 / 0.14 / 0.10; proc_calls 0.08 / 0.02 / 0.05;
+objects 0.23 / 0.07 / 0.11 (and 58 MB against Python's 31 MB); seq_ops 0.16 / 0.08 / 3.01. These are constant factors, not
+growth problems. Decide after this roadmap and a period of real use.
+
+## 26.9 Hand-off
+
+Maintainer's prompt for the next chat: *"ทำ Round S1 (`str-1-measure`) ของ Section 26 ตาม docs/roadmaps/26-perf-string-read.md"*
+(likewise S2, S3).
+
+The assistant: reads sections 0, 10, 14 and this file; checks hash and files and asks for what is missing (R7, R10); does only
+that round (R4); delivers `tools/patch_<id>.py` with tests and docs; ends with the hand-off note of 14.5 and the file list of the
+next round, updated to what was learned. It states clearly what was not compiled or run.
+
+Questions for the maintainer (unanswered = default):
+
+| Q | Question | Default |
+|---|---|---|
+| Q1 | Option A first? | yes |
+| Q2 | May option B be started without asking? | no |
+| Q3 | Put `bench_kit/` in the repository (at `tools/bench_kit/`)? | yes, in S1 |
+
+## 26.10 Notes for the next sessions
+
+* (plan) `seq_pass` is too short at `--scale 4` to prove F4; use `--scale 40` in S1.
+'''
+p.new_file("docs/roadmaps/26-perf-string-read.md", "roadmap", DOC)
+
+
+def lines(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return f.read().split("\n")
+
+
+# anchors that depend on which docs patches were applied before are read from the current files
+arch = lines("ARCHITECTURE.md")
+rev = next((m for m in (re.match(r"\*\*Revision (\d+)\*\*", l) for l in arch) if m), None)
+n = int(rev[1]) + 1 if rev else 0
+p.edit("ARCHITECTURE.md", "revision", rev[0] if rev else "<no revision line>", "**Revision %d**" % n)
+row = next((l for l in arch if l.startswith("| 25 |")), "<no section 25 row>")
+p.edit("ARCHITECTURE.md", "section map", row,
+       row + "\n| 26 | Cheap string reads (performance) \u2014 roadmap and status | `docs/roadmaps/26-perf-string-read.md` |")
+last = next((l for l in reversed(lines("docs/HISTORY.md")) if l.strip()), "<empty history>")
+p.edit("docs/HISTORY.md", "history entry", last,
+       last + "\n* **Rev %d**, `docs-str-plan` (docs only): roadmap 26 `perf-string-read`, after the benchmark showed quadratic string reads." % n)
+p.run()

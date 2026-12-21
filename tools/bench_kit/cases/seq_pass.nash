@@ -1,0 +1,12 @@
+const N = 20000
+proc peek(xs: seq[int], i: int): int =
+  return xs[i mod xs.len]
+proc run(n: int): int =
+  var xs: seq[int] = @[]
+  for i in 0 ..< n:
+    xs.add(i)
+  var acc = 0
+  for i in 0 ..< n:
+    acc = (acc + peek(xs, i)) mod 1000003
+  return acc
+echo run(N)

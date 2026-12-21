@@ -1,0 +1,13 @@
+const N = 50000
+proc run(n: int): string =
+  let words = @["nash", "nim", "python", "dart", "js"]
+  var parts: seq[string] = @[]
+  for i in 0 ..< n:
+    parts.add(words[(i * 7) mod words.len] & $(i mod 50))
+  let text = parts.join(" ")
+  var freq: Table[string, int]
+  for tok in text.split(" "):
+    let key = tok.toUpperAscii()
+    freq[key] = freq.getOrDefault(key, 0) + 1
+  return $text.len & " " & $freq.len & " " & $freq.getOrDefault("NIM0", 0)
+echo run(N)

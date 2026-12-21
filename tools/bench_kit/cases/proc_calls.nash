@@ -1,0 +1,9 @@
+const N = 300000
+proc add3(a: int, b: int, c: int): int =
+  return a + b + c
+proc run(n: int): int =
+  var acc = 0
+  for i in 0 ..< n:
+    acc = add3(acc, i, 1) mod 1000003
+  return acc
+echo run(N)
