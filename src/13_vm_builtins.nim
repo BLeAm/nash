@@ -1204,6 +1204,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkInt, vInt: c))
     # seq & sequtils
     of "add":
+      if not args[0].typ.isNil and args[0].typ.kind == tkStr:
+        let piece = av(1).vStr          # first: the argument may assign the target
+        vm.appendStrLVal(fp, curClosure, args[0], piece, line)
+        return (true, Val(kind: vkVoid))
       let s = av(0); let item = cloneFor(args[1], av(1))
       if s.kind == vkJson: s.vJson.add(item.vJson)
       elif s.kind == vkTable: s.vTab.data[item] = Val(kind: vkBool, vBool: true)

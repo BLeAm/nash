@@ -734,6 +734,13 @@ proc checkBuiltinCall(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     reqCount(2, 2)
     let t0 = argT(0); let t1 = argT(1)
     if t0.kind == tkJson and sameType(t1, tJson): return (true, tVoid)
+    if t0.kind == tkStr:
+      # CONTRACT(09->13): 13 recognises the string form by `args[0].typ.kind == tkStr`.
+      if not sameType(t1, tStr):
+        cfail("TypeError", "'add' expects (string, string), got (" & $t0 & ", " & $t1 & ")", line, tc.curFile)
+      if not tc.isMutableLVal(args[0]):
+        cfail("TypeError", "Cannot call 'add' on immutable string; declare with 'var'", line, tc.curFile)
+      return (true, tVoid)
     if t0.kind == tkTable and t0.tabIsSet and sameType(t0.tabKey, t1):
       if not tc.isMutableLVal(args[0]):
         cfail("TypeError", "Cannot call 'add' on immutable set; declare with 'var'", line, tc.curFile)

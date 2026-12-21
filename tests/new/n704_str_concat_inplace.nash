@@ -1,0 +1,41 @@
+var s = "ab"
+var c = s
+s &= s
+echo s
+echo c
+var xs = @["a"]
+var ys = xs
+var calls = 0
+proc pick(): int =
+  calls += 1
+  return 0
+xs[pick()] &= "1"
+echo xs[0]
+echo ys[0]
+echo calls
+var t = {"k": "v"}
+t["k"] &= "w"
+echo t["k"]
+var pr = (name: "n", id: 1)
+var q = pr
+pr.name &= "m"
+echo pr.name
+echo q.name
+proc bang(x: var string) =
+  x &= "!"
+var g = "go"
+bang(g)
+echo g
+proc outer() =
+  var v = "o"
+  proc inner() =
+    v &= "i"
+  inner()
+  echo v
+outer()
+var w = "old"
+proc change(): string =
+  w = "new"
+  return "+"
+w &= change()
+echo w

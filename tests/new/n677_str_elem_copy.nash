@@ -1,0 +1,11 @@
+var xs = @["abc", "k"]
+var y = xs[0]
+y = y & "d"
+echo xs[0]
+echo y
+var ys = xs
+ys[0] = "z"
+echo xs[0]
+xs[0] = "q"
+echo y
+echo ys[0]

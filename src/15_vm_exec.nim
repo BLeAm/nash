@@ -16,6 +16,9 @@ proc applyAssignOp(op: string, cur, rhs: Val): Val {.inline.} =
   else: rhs
 
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int) =
+  if op == "&=" and rhs.kind == vkStr:      # in place; `applyAssignOp` would build a new string
+    vm.appendStrLVal(fp, curClosure, target, rhs.vStr, line)
+    return
   case target.kind
   of ekIdent:
     case target.vaKind
@@ -109,6 +112,78 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
               rfail("Cannot assign inactive variant field '" & fname & "'", line)
         t.vObj.fields[fname] = applyAssignOp(op, t.vObj.fields[fname], rhs)
     else: discard
+  else:
+    rfail("Invalid assignment target", line)
+
+# `target.add(piece)` on a string: appends to the stored string, so the cost does not grow with its length.
+# INVARIANT: the operands of `target` are evaluated once, and the whole string is never read out as a `Val`.
+# CONTRACT(13,15->15): the storage cases mirror `assignLVal`; a new assignable form needs a case in both.
+proc appendStrLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, piece: string, line: int) =
+  case target.kind
+  of ekIdent:
+    case target.vaKind
+    of vaLocal: vm.regs[fp + target.vaSlot].vStr.add(piece)
+    of vaGlobal: vm.globals[target.vaSlot].vStr.add(piece)
+    of vaOuterLocal:
+      var frameIdx = -1
+      for i in countdown(vm.frames.len - 1, 0):
+        if vm.frames[i].procId == target.vaOwnerProc:
+          frameIdx = vm.frames[i].fp + target.vaSlot
+          break
+      let saved = not curClosure.isNil and target.vaOwnerProc in curClosure.savedFrames
+      if frameIdx >= 0:
+        vm.regs[frameIdx].vStr.add(piece)
+        # the closure's snapshot follows the live variable, as an `=` does (a copy, only in this case)
+        if saved: curClosure.savedFrames[target.vaOwnerProc][target.vaSlot] = vm.regs[frameIdx]
+      elif saved:
+        curClosure.savedFrames[target.vaOwnerProc][target.vaSlot].vStr.add(piece)
+      else:
+        rfail("Cannot assign outer local '" & target.identName & "'", line)
+    else:
+      rfail("Invalid assignment target", line)
+
+  of ekIndex:
+    let t = vm.evalExpr(fp, curClosure, target.idxTarget)
+    let k = vm.evalExpr(fp, curClosure, target.idxExpr)
+    case t.kind
+    of vkSeq:
+      let idx = if target.idxFromBack: sqLen(t.vSeq) - k.vInt else: k.vInt
+      if idx < 0 or idx >= sqLen(t.vSeq):
+        rfail("Seq index " & $idx & " out of bounds (len=" & $sqLen(t.vSeq) & ")", line, "IndexDefect")
+      sqStrAdd(t.vSeq, idx, piece)
+    of vkTable:
+      if not t.vTab.data.hasKey(k):
+        rfail("Key '" & valToStr(k) & "' not found in Table", line, "KeyError")
+      t.vTab.data[k].vStr.add(piece)
+    of vkTuple:
+      t.vTup.fields[k.vInt].val.vStr.add(piece)
+    of vkVoid:
+      rfail("nil dereference: cannot index nil", line, "NilAccessDefect")
+    else:
+      rfail("Invalid assignment target", line)
+
+  of ekDot:
+    let t = vm.evalExpr(fp, curClosure, target.dotTarget)
+    let fname = target.dotField
+    case t.kind
+    of vkTuple:
+      for i in 0 ..< t.vTup.fields.len:
+        if t.vTup.fields[i].name == fname:
+          t.vTup.fields[i].val.vStr.add(piece)
+          break
+    of vkObject:
+      let ot = t.vObj.typ
+      if ot.discName.len > 0:
+        let activeTag = discTagOf(t.vObj.fields[ot.discName])
+        for fd in ot.objFields:
+          if fd.name == fname and not isStaticFieldActive(ot, activeTag, fd):
+            rfail("Cannot assign inactive variant field '" & fname & "'", line)
+      t.vObj.fields.strAdd(fname, piece)
+    of vkVoid:
+      rfail("nil dereference: cannot write '." & fname & "' of nil", line, "NilAccessDefect")
+    else:
+      rfail("Invalid assignment target", line)
+
   else:
     rfail("Invalid assignment target", line)
 

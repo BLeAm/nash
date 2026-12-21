@@ -1,0 +1,14 @@
+var g = "abc"
+proc make(): string =
+  var t = "abc"
+  return t
+proc get(): string =
+  return g
+var a = make()
+a = a & "d"
+echo make()
+echo a
+var b = get()
+b = b & "z"
+echo g
+echo b

@@ -1,0 +1,3 @@
+# expect-error: 'add' expects (string, string)
+var s = "a"
+s.add(1)

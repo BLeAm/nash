@@ -1,0 +1,12 @@
+type
+  Doc = object
+    text: string
+var d = Doc(text: "abc")
+var e = d
+e.text = e.text & "d"
+echo d.text
+echo e.text
+var t = d.text
+t = t & "!"
+echo d.text
+echo t

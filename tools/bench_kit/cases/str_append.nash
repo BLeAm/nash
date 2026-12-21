@@ -1,0 +1,10 @@
+const N = 30000
+proc run(n: int): int =
+  var parts: seq[string] = @[]
+  for i in 0 ..< n:
+    parts.add("ab")
+  var s = ""
+  for p in parts:
+    s.add(p)
+  return s.len
+echo run(N)

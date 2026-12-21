@@ -176,3 +176,9 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 * **Rev 171**, `docs-tmpl13-confirm` (docs only): rev 170 confirmed green by the maintainer: `run_tests.py` 601 passed, 0 failed, 0 skipped (597 + n665-n668); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows; note lists only `false`, `true`); `run_repl_tests.py` 34 tests, 0 failed.
 * **Rev 172**, `docs-limit-value-block` (docs only): LIMITATIONS no longer says `let x = f do:` is a ParseError.
 * **Rev 173**, `docs-str-plan` (docs only): roadmap 26 `perf-string-read`, after the benchmark showed quadratic string reads.
+* **Rev 174**, `str-1-measure` (roadmap 26 S1; base `2d013cb`; NOT yet run by the maintainer): string bench cases, guard tests n670-n679, findings F1-F5. No change in `src/`.
+* **Rev 175**, `str-1-fix`: n670-n677 and `str_append` used `add` on a string, which Nash does not have; rewritten with `&`. No change in `src/`.
+* **Rev 176**, `str-add` (NOT yet run by the maintainer): `add(var string, string)` (09 types it, 13 runs it as `+=`, 16 documents it); tests n700-n702.
+* **Rev 177**, `str-add-fix`: the `+=` route printed garbage floats (n700); string `add` now stores with `=`. Correct but still copies; in-place append is open.
+* **Rev 178**, `str-add-inplace` (NOT yet run by the maintainer): string `add` appends in place (`appendStrLVal`, 15) and evaluates the target's operands once; test n703. Fixes literal `\\n` in HISTORY, TESTING and roadmap 26.
+* **Rev 179**, `str-concat-inplace` (NOT yet run by the maintainer): `&=` on a string appends in place through `appendStrLVal`; test n704.

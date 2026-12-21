@@ -512,6 +512,11 @@ proc `[]=`(m: var FieldMap, key: string, v: Val) =
   if i >= 0: m.items[i].val = v
   else: m.items.add(FieldEntry(key: internField(key), val: v))
 
+proc strAdd(m: var FieldMap, key: string, piece: string) =
+  let i = m.findField(key)
+  if i < 0: raise newException(KeyError, "key not found: " & key)
+  m.items[i].val.vStr.add(piece)
+
 proc del(m: var FieldMap, key: string) =
   let i = m.findField(key)
   if i >= 0: m.items.delete(i)

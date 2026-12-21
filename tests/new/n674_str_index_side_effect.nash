@@ -1,0 +1,11 @@
+var s = "abc"
+proc f(): int =
+  s = "xyz"
+  return 1
+echo s[f()]
+echo s
+s = "abc"
+echo s[f() .. 2]
+s = "abc"
+echo s[0 .. f()]
+echo s

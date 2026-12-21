@@ -112,6 +112,7 @@ var procRegistry = initTable[string, ProcRef]()
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
+proc appendStrLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, piece: string, line: int)
 
 proc captureActiveFrames(vm: VM, parentClosure: ProcRef): Table[int, seq[Val]] =
   result = initTable[int, seq[Val]]()

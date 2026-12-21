@@ -1,0 +1,17 @@
+proc live() =
+  var s = "a"
+  let f = proc(): string = s
+  s = s & "b"
+  echo f()
+proc make(): proc(): string =
+  var s = "a"
+  let f = proc(): string = s
+  s = s & "b"
+  return f
+live()
+let h = make()
+echo h()
+var gs = "one"
+let gf = proc(): string = gs
+gs = "two"
+echo gf()

@@ -68,6 +68,11 @@ proc sqSet(s: SeqRef, i: int, x: Val) =
     sqUnpack(s)
   s.data[i] = x
 
+# Appends to the string element `i` in place; the caller checks the bounds. A string element means the seq is unpacked.
+proc sqStrAdd(s: SeqRef, i: int, piece: string) =
+  sqUnpack(s)
+  s.data[i].vStr.add(piece)
+
 proc sqAdd(s: SeqRef, x: Val) =
   if s.isPacked:
     if isByteInt(x):

@@ -1,0 +1,12 @@
+const N = 30000
+proc run(n: int): int =
+  var parts: seq[string] = @[]
+  for i in 0 ..< n:
+    parts.add("ab")
+  let s = parts.join("")
+  var hits = 0
+  for i in 0 ..< s.len - 1:
+    if s[i ..< i + 2] == "ab":
+      hits += 1
+  return hits
+echo run(N)
