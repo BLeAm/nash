@@ -1,0 +1,38 @@
+var g = "ab"
+g.add("c")
+var seen = ""
+for c in g:
+  g.add($c)
+  seen.add($c)
+echo seen
+echo g
+
+var r = "xy"
+r.add("z")
+var seen2 = ""
+for c in r:
+  r = "q"
+  seen2.add($c)
+echo seen2
+echo r
+
+proc walk(t: var string): string =
+  var acc = ""
+  for c in t:
+    t.add("!")
+    acc.add($c)
+  return acc
+var w = "hi"
+echo walk(w)
+echo w
+
+proc countUntil(t: string, mark: string): int =
+  var n = 0
+  for c in t:
+    if $c == mark:
+      break
+    if $c == "-":
+      continue
+    n += 1
+  return n
+echo countUntil("a-b-c.d", ".")

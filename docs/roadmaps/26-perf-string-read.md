@@ -133,7 +133,7 @@ Maintainer's prompt: *"ทำ Round S3b (`str-3b-borrow-exec`) ของ Section
 | add | in place: green (616 tests, `&=` too) | n700-n704 | `add(var string, string)` (green at 614 before the in-place change); `str_append` scales x2.0 (confirmed after S1 + in place) |
 | S2 | green (621 tests) | n680-n684 | 14: `strReadVar` / `strReadSlot` / `strReadPureInt`; `s[i]`, `s[a .. b]`, `s.len` of a local / global string |
 | S3a | green (624 tests) | n685-n687 | 13: `strOperand` / `strReadPair`; 14 uses them |
-| S3b | open | n688-n689 | 26.6.2 |
+| S3b | delivered, not run | n688-n689 | 12: `move` into the slot. `str_param` stays quadratic (Q2); gate 3 open |
 | S4 | not planned unless the gate fails | n690-n699 | |
 
 ## 26.8 Later candidates (NOT part of this roadmap)
@@ -195,3 +195,10 @@ Questions for the maintainer (unanswered = default):
 * (S3a result) The baseline matches the Zig / musl build (`nash_zig`, startup +0%): compare that binary only. With it every
   case is within 3% except loop_math +13% (limit 5%); the larger figures above came from the other build config.
   Open: build the commit before S2 with the Zig command and compare it with the same baseline, to see if loop_math is from S2.
+* (S3b) Parameters: `callProc` copied a by-value string twice (variable -> `argVal` -> slot). The second copy is now a
+  `move`. The first one stays: the body can change the source variable (global, captured), so the slot needs its own
+  value. Copy count checked with a small Nim 2.2.6 model (orc and refc: 2 -> 1), not on Nash itself.
+  `str_param` therefore stays quadratic: Q2 decides (default no -> write it in section 15 and close 26).
+* (S3b) `for` over a string: unchanged, guard test n688.
+* (S3b) `assignLVal`: not changed. `xs[i] = v` does copy the old element (`sqGet` in the argument of `applyAssignOp`), but
+  each stored string is overwritten at most once, so this costs at most as much as writing it did (no growth in order).

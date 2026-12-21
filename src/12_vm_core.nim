@@ -166,9 +166,11 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
         if fn.params[i].defaultExpr.isNil:
           rfail("Missing argument " & $(i + 1) & " in call", line)
         argVal = cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, fn.params[i].defaultExpr))
-      vm.regs[newFp + paramOffset + i] = argVal
       if fn.params[i].isVar and i < argExprs.len:
         writeBacks.add((paramOffset + i, argExprs[i], argVal))
+      # NOTE(design): `move` avoids a second copy of a string argument. The slot still owns its own copy, because the
+      # body may change the caller's variable. `argVal` must not be read after this line.
+      vm.regs[newFp + paramOffset + i] = move(argVal)
     if fn.resultSlot >= 0:
       vm.regs[newFp + fn.resultSlot] = defaultVal(fn.retType)
     vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))

@@ -191,3 +191,5 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   into S3a / S3b; tests n685-n687.
 - **Rev 182** (2026-12-22) `docs-str-3a-results`: maintainer ran rev 181 (624 green, 34 REPL tests); str_field / str_elem /
   str_find x2.0. Baseline comparisons use the Zig / musl build; loop_math +13% is open.
+- **Rev 183** (2026-12-22) `str-3b-borrow-exec` (roadmap 26 S3b; base `8a89be9`; NOT yet run by the maintainer): a call
+  moves the argument into the callee slot (one string copy less); tests n688-n689.
