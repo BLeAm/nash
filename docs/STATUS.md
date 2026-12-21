@@ -14,7 +14,9 @@ S1 `stats-1-seq` (rev 126): `run_tests.py` 444 passed, 0 failed, 0 skipped; `che
 
 P1 `perf-1-range-in-case` (rev 130, test fix rev 131): `run_tests.py` 460 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
 
-`tmpl-13-for-inject-value-block` (rev 170, confirmed rev 171), latest verified state: `run_tests.py` 601 passed, 0 failed, 0 skipped (597 + n665-n668); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows; note lists only `false`, `true`); `run_repl_tests.py` 34 tests, 0 failed.
+`str-3a-borrow-operands` (rev 181, confirmed rev 182), latest verified state: `run_tests.py` 624 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
+
+`tmpl-13-for-inject-value-block` (rev 170, confirmed rev 171), earlier verified state: `run_tests.py` 601 passed, 0 failed, 0 skipped (597 + n665-n668); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows; note lists only `false`, `true`); `run_repl_tests.py` 34 tests, 0 failed.
 
 T12 + T12b + T12c (`tmpl-12-typedesc`, `tmpl-12b-type-conv`, `tmpl-12c-fix-generic-explicit`, confirmed rev 169), earlier verified state: `run_tests.py` 597 passed, 0 failed, 0 skipped (592 + n660, n661, n661b, n662, n663); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows; note lists only `false`, `true`); `run_repl_tests.py` 34 tests, 0 failed (32 + n659b, n664).
 

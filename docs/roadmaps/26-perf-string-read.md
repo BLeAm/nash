@@ -83,7 +83,8 @@ branch and hash (R10), `interfaces.txt` (regenerated), and the previous hand-off
 |---|---|---|---|
 | S1 | `str-1-measure` | Add bench cases `str_index` (`s[i]`), `str_slice`, `str_while_len`, `str_for`, `str_param`, `str_field`, `str_elem`, `str_find` (a builtin called in a loop on a long string), `str_append`. Add semantics guard tests n670-n679, expected output taken from TODAY's build. Verify F2-F5 in the sources, fill 26.7 and choose the paths for S2 / S3. No change in `src/`. | `src/04_types_ast.nim`, `05_values_json.nim`, `12_vm_core.nim`, `14_vm_eval.nim`; `bench_kit/bench.py`, `bench_kit/cases/string_read.*`; the build command and `nim --version` |
 | S2 | `str-2-borrow-index` | The borrow helper; index, slice and `len` of a string variable. Tests n680-n684. | 04, 05, 12, 13, 14 (current); `10_typechecker_expr.nim` only if S1 found that index / `len` are rewritten there (`fastOp`, UFCS) |
-| S3 | `str-3-borrow-rest` | The other paths S1 proved: read-only string builtins, `for`, parameters, field / element operands. Split into 3a / 3b if too big. Tests n685-n689. | 05, 12, 13, 14, 15 (current); what S1 listed |
+| S3a | `str-3a-borrow-operands` | Read-only string builtins; field / element operands; `len` of a string inside a pure index. Tests n685-n687. Details in 26.6.1. | 05, 13, 14 (current) |
+| S3b | `str-3b-borrow-exec` | What needs 12 / 15: parameters, `for` guard, string reads in 15; then the gate. Tests n688-n689. Details in 26.6.2. | 12, 13, 14, 15 (current), S3a results |
 | S4 | `str-4-shared` (optional) | Option B, only if the gate fails after S3. Starts with its own plan. | decided then: `grep -n "<string field of Val>" src/*.nim` first |
 | confirm | `docs-str-confirm` | After each green run: docs only (STATUS, HISTORY, 26.7); at the end update the "Known performance costs" text of section 15. | none beyond the docs |
 
@@ -91,6 +92,37 @@ Semantics guard tests of S1 (each must pass before AND after): assign a string t
 passed `var` and not `var`; a closure that captured a string that changes later; `add` to a string inside a loop that reads it;
 `s[f()]` where `f` assigns `s`; a proc that returns a local string then the caller changes it; a string field of an object copied
 by assignment. Use only string operations that exist today; if one does not exist (for example `s[i] = c`), note it, do not add it.
+
+### 26.6.1 S3a `str-3a-borrow-operands` (files 13, 14; base `1c8aa32`)
+
+Scope:
+
+* The borrow helpers move from 14 to 13 (13 is included first), with the same `INVARIANT` comments.
+* `strOperand`: borrows `s`, `obj.field` and `xs[i]`, where `s` / `obj` / `xs` are local or global variables. Used by
+  `x[i]`, `x[a .. b]`, `x.len` (14) and `len`, `ord`, `find`, `contains`, `count`, `startsWith`, `endsWith` (13).
+* Two-argument builtins borrow only if the needle is a string literal or a variable.
+* `strReadPureInt` accepts `s.len` of a string variable, so `s[s.len - 1]` is borrowed.
+
+Not borrowed (general path, as before): deeper targets (`a.b.c`, `xs[i].text`, `obj.lines[i]`), tuple fields, table values,
+variant objects, captured variables, regex needles, the `in` operator, builtins that produce O(n) output (`split`, `replace`, ...).
+
+Done when: n685-n687 and all old tests pass; `str_field`, `str_elem`, `str_find` scale at most x2.5 with `--scale 40`
+(if `str_find` stays at about x4, its bench case uses an operation that is not listed above: send `bench_kit/cases/str_find.*`).
+
+### 26.6.2 S3b `str-3b-borrow-exec` (files 12, 13, 14, 15)
+
+Start only after S3a is green. Send S3a's test result, the scaling and compare output, the sources after the merge and
+`bench_kit/cases/str_param.*`, `str_for.*`.
+
+1. Parameters (12 `callProc`): find where a by-value string argument is copied. A parameter slot lives while user code runs, so
+   option A cannot borrow across the call (26.10). Report whether the copy can be avoided without changing value semantics;
+   if it cannot, `str_param` stays quadratic and goes to the Q2 decision (S4). No option B in this round.
+2. 15: `for` over a string is already linear: add a guard test only. Check the string reads of `assignLVal` targets and change
+   one only if a measurement shows it grows with the string.
+3. Gate: run 26.5 items 1-3. Explain or fix any `--compare` regression above 5% before 26 is closed (26.10).
+
+Deliverables: `tools/patch_str_3b_borrow_exec.py`, tests n688-n689, status board and hand-off.
+Maintainer's prompt: *"ทำ Round S3b (`str-3b-borrow-exec`) ของ Section 26 ตาม docs/roadmaps/26-perf-string-read.md"*
 
 ## 26.7 Status board (update in the patch of every round)
 
@@ -100,7 +132,8 @@ by assignment. Use only string operations that exist today; if one does not exis
 | S1 | green (611 tests) | n670-n679 | findings in 26.3 |
 | add | in place: green (616 tests, `&=` too) | n700-n704 | `add(var string, string)` (green at 614 before the in-place change); `str_append` scales x2.0 (confirmed after S1 + in place) |
 | S2 | green (621 tests) | n680-n684 | 14: `strReadVar` / `strReadSlot` / `strReadPureInt`; `s[i]`, `s[a .. b]`, `s.len` of a local / global string |
-| S3 | open | n685-n689 | |
+| S3a | green (624 tests) | n685-n687 | 13: `strOperand` / `strReadPair`; 14 uses them |
+| S3b | open | n688-n689 | 26.6.2 |
 | S4 | not planned unless the gate fails | n690-n699 | |
 
 ## 26.8 Later candidates (NOT part of this roadmap)
@@ -151,3 +184,14 @@ Questions for the maintainer (unanswered = default):
   known cost and 26 closes.
 * (S2, for S3) Likely S4 candidate: parameters. A parameter slot lives for the whole call and user code runs while it
   lives, so a borrow (INVARIANT 2) cannot cover it; option A may only remove copies around the call, not the slot copy.
+* (S2 results, `--compare baseline.json --runs 5`, sent with the S3 input) Gate 3 is NOT met: loop_math +36%, proc_calls +13%,
+  seq_ops +14% against the saved baseline (limit 5%). Cause unknown; S2 added one check to `ekIndex` / `ekSlice` / `ekDot`,
+  which does not obviously explain loop_math or proc_calls. Before blaming the code, build the commit before S2 with the same
+  command as `nash_latest` and compare the two binaries on the same machine.
+* (S2 results) `--scale 40`: string_read, str_index, str_slice, str_while_len x2.0-2.1 with 0.5-0.8 s runs (gate 1 met for them).
+* (S3a) Field / element operands with a computed index evaluate that index up to three times (pure, so no visible effect).
+* (S3a result) 624 passed, 34 REPL tests, check_sync in sync (49 / 384 / 390). `--scale 40`: str_field, str_elem, str_find x2.0.
+  Gate 2 met. Gate 1 met except `str_param` (S3b).
+* (S3a result) The baseline matches the Zig / musl build (`nash_zig`, startup +0%): compare that binary only. With it every
+  case is within 3% except loop_math +13% (limit 5%); the larger figures above came from the other build config.
+  Open: build the commit before S2 with the Zig command and compare it with the same baseline, to see if loop_math is from S2.

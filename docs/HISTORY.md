@@ -186,3 +186,8 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   (616 green, `str_append` x2.0). S2 (roadmap 26): `s[i]`, `s[a .. b]`, `s.len` of a local / global string with pure
   operands read the slot in place (14: `strReadVar` / `strReadSlot` / `strReadPureInt`); tests n680-n684; 621 green.
   string_read / str_index / str_slice / str_while_len x4.5 -> x2.0; str_param / str_field / str_elem / str_find still x4 (S3).
+- **Rev 181** (2026-12-22) `str-3a-borrow-operands` (roadmap 26 S3a; base `1c8aa32`; NOT yet run by the maintainer): borrowed
+  reads for string fields / seq elements and for `len`, `ord`, `find`, `contains`, `count`, `startsWith`, `endsWith`; S3 split
+  into S3a / S3b; tests n685-n687.
+- **Rev 182** (2026-12-22) `docs-str-3a-results`: maintainer ran rev 181 (624 green, 34 REPL tests); str_field / str_elem /
+  str_find x2.0. Baseline comparisons use the Zig / musl build; loop_math +13% is open.

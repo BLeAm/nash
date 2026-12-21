@@ -224,3 +224,5 @@ str-concat-inplace
 str-2-borrow-index
 docs-str-2-results
 docs-str-confirm
+str-3a-borrow-operands
+docs-str-3a-results

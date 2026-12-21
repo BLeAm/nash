@@ -1,0 +1,14 @@
+# roadmap 26 S3a: index / slice / len of a string field
+type Rec = object
+  text: string
+var r = Rec(text: "hello world")
+var i = 0
+echo r.text[i]
+echo r.text[^1]
+echo r.text[0 .. 4]
+echo r.text[^5 .. ^1]
+echo $r.text.len
+echo $len(r.text)
+echo r.text[r.text.len - 1]
+r.text &= "!"
+echo r.text[^1]
