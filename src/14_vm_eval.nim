@@ -68,6 +68,31 @@ proc evalWrapped(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   # wrapToBits (13) leaves 64 bits unchanged; only uint64 has that width here, and its result carries the flag
   Val(kind: vkInt, vInt: wrapToBits(n, int(e.wrapBits), e.wrapUns), vUns: e.wrapBits == 64)
 
+# ---- 26 S2 (str-2-borrow-index): borrowed read of a string variable (roadmap 26, option A) ----
+# INVARIANT 1: every other operand (index, bounds) is evaluated BEFORE the borrow. The fast paths only run when those operands
+#   cannot run user code or assign a variable (`strReadPureInt`), so `s[f()]` keeps today's order via the general path (n674).
+# INVARIANT 2: a borrow (`strReadSlot`) lives inside one evalExpr branch; nothing that can run user code, push a frame or grow
+#   `vm.regs` / `vm.globals` happens while the pointer is held.
+# INVARIANT 3: a borrowed value is never stored or returned; the branches build a fresh `Val` (one char, a slice, an int).
+# INVARIANT 4: anything else (captured variable, field, element, converter, call, non-string slot) goes through `evalExpr` as before.
+proc strReadVar(e: Expr): bool {.inline.} =
+  ## A plain local / global variable: reading it runs no user code and cannot fail.
+  e.kind == ekIdent and e.vaKind in {vaLocal, vaGlobal}
+
+proc strReadSlot(vm: VM, fp: int, e: Expr): ptr Val {.inline.} =
+  ## Borrow the slot of a `strReadVar` expression without copying its `Val` (INVARIANT 2, 3).
+  if e.vaKind == vaLocal: addr vm.regs[fp + e.vaSlot] else: addr vm.globals[e.vaSlot]
+
+proc strReadPureInt(e: Expr): bool =
+  ## An index / bound whose evaluation runs no user code and assigns nothing: int literal, variable, built-in int arithmetic.
+  case e.kind
+  of ekInt: true
+  of ekIdent: e.vaKind in {vaLocal, vaGlobal, vaOuterLocal}
+  of ekBinary:
+    e.wrapBits == 0 and e.fastOp in {fboAddInt, fboSubInt, fboMulInt, fboDivInt, fboModInt} and
+      strReadPureInt(e.binLeft) and strReadPureInt(e.binRight)
+  else: false
+
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -324,6 +349,14 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     Val(kind: vkTuple, vTup: TupRef(fields: fs))
 
   of ekIndex:
+    # 26 S2: `s[i]` on a string variable with a pure index reads the slot in place (INVARIANT 1-4 above evalExpr).
+    if strReadVar(e.idxTarget) and vm.strReadSlot(fp, e.idxTarget)[].kind == vkStr and strReadPureInt(e.idxExpr):
+      let k = vm.evalExpr(fp, curClosure, e.idxExpr)
+      let p = vm.strReadSlot(fp, e.idxTarget)      # borrowed AFTER the index (INVARIANT 1)
+      let idx = if e.idxFromBack: p[].vStr.len - k.vInt else: k.vInt
+      if idx < 0 or idx >= p[].vStr.len:
+        rfail("String index " & $idx & " out of bounds", e.line, "IndexDefect")
+      return Val(kind: vkStr, vStr: $p[].vStr[idx])
     let t = vm.evalExpr(fp, curClosure, e.idxTarget)
     let k = vm.evalExpr(fp, curClosure, e.idxExpr)
     if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line, "NilAccessDefect")
@@ -357,6 +390,22 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       Val(kind: vkVoid)
 
   of ekSlice:
+    # 26 S2: `s[a .. b]` on a string variable with pure bounds copies only the slice (INVARIANT 1-4 above evalExpr).
+    # Bounds logic is the same as the general path below.
+    if strReadVar(e.slTarget) and vm.strReadSlot(fp, e.slTarget)[].kind == vkStr and
+       strReadPureInt(e.slStart) and strReadPureInt(e.slEnd):
+      let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
+      let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
+      let p = vm.strReadSlot(fp, e.slTarget)       # borrowed AFTER the bounds (INVARIANT 1)
+      let totalLen = p[].vStr.len
+      let lo = max(0, if e.slStartBack: subSat(totalLen, sRaw) else: sRaw)
+      var hi = if e.slEndBack: subSat(totalLen, eRaw) else: eRaw
+      if e.slExcl:
+        if hi == low(int): hi = -1
+        else: dec hi
+      hi = min(totalLen - 1, hi)
+      if lo > hi or totalLen == 0: return Val(kind: vkStr, vStr: "")
+      return Val(kind: vkStr, vStr: p[].vStr[lo .. hi])
     let t = vm.evalExpr(fp, curClosure, e.slTarget)
     let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
     let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
@@ -381,6 +430,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let et = vm.types[e.dotTarget.identName]
       if et.kind == tkEnum:
         return Val(kind: vkEnum, vEnumOrd: et.enumMembers.find(e.dotField), vEnumType: et)
+    # 26 S2: `s.len` of a string variable reads the slot in place (same result as the `len` branch below; INVARIANT 2, 3).
+    if e.dotField == "len" and strReadVar(e.dotTarget):
+      let p = vm.strReadSlot(fp, e.dotTarget)
+      if p[].kind == vkStr: return Val(kind: vkInt, vInt: p[].vStr.len)
     let t = vm.evalExpr(fp, curClosure, e.dotTarget)
     if t.kind == vkVoid:
       rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")

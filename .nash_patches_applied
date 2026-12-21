@@ -221,3 +221,6 @@ str-add
 str-add-fix
 str-add-inplace
 str-concat-inplace
+str-2-borrow-index
+docs-str-2-results
+docs-str-confirm

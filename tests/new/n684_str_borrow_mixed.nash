@@ -1,0 +1,15 @@
+# 26 S2: seq targets keep the general path; a string read after add sees the new value
+var xs = @[10, 20, 30]
+let i = 1
+echo xs[i]
+echo xs[i + 1]
+echo xs.len
+echo xs[0 .. 1].len
+var s = "ab"
+var j = 0
+while j < 3:
+  add(s, "c")
+  echo s.len
+  echo s[j + 2]
+  j = j + 1
+echo s

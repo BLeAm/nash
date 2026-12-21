@@ -182,3 +182,7 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 * **Rev 177**, `str-add-fix`: the `+=` route printed garbage floats (n700); string `add` now stores with `=`. Correct but still copies; in-place append is open.
 * **Rev 178**, `str-add-inplace` (NOT yet run by the maintainer): string `add` appends in place (`appendStrLVal`, 15) and evaluates the target's operands once; test n703. Fixes literal `\\n` in HISTORY, TESTING and roadmap 26.
 * **Rev 179**, `str-concat-inplace` (NOT yet run by the maintainer): `&=` on a string appends in place through `appendStrLVal`; test n704.
+- **Rev 180** (2026-12-21) `str-2-borrow-index` + `docs-str-2-results` + `docs-str-confirm`: maintainer ran rev 176-179
+  (616 green, `str_append` x2.0). S2 (roadmap 26): `s[i]`, `s[a .. b]`, `s.len` of a local / global string with pure
+  operands read the slot in place (14: `strReadVar` / `strReadSlot` / `strReadPureInt`); tests n680-n684; 621 green.
+  string_read / str_index / str_slice / str_while_len x4.5 -> x2.0; str_param / str_field / str_elem / str_find still x4 (S3).

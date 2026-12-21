@@ -32,8 +32,8 @@ The author of this plan has NOT read 04, 05, 12, 13 or 14.
 | # | Finding | Status |
 |---|---|---|
 | F1 | "every read of a `string` variable copies the buffer (`Val` holds a Nim `string`)" (section 15, known performance costs) | CONFIRMED by reading 14 (S1); not profiled. `evalExpr` returns `Val` by value |
-| F2 | `s[i .. i]` / `s[i]` evaluates `s` to a whole `Val` (copy of 2N bytes) and then takes the part: N reads x 2N bytes | CONFIRMED (14 `ekIndex` / `ekSlice`: `let t = vm.evalExpr(...)`) |
-| F3 | `s.len` and read-only builtins evaluate their argument the same way; `while i < s.len` pays it on every turn | CONFIRMED for `s.len` (14 `ekDot`); builtins CONFIRMED by timing (`str_find`, x4.4) |
+| F2 | `s[i .. i]` / `s[i]` evaluates `s` to a whole `Val` (copy of 2N bytes) and then takes the part: N reads x 2N bytes | CONFIRMED (14 `ekIndex` / `ekSlice`: `let t = vm.evalExpr(...)`); FIXED in S2 for a local / global string with pure operands; field / element / parameter targets open (S3) |
+| F3 | `s.len` and read-only builtins evaluate their argument the same way; `while i < s.len` pays it on every turn | CONFIRMED for `s.len` (14 `ekDot`); builtins CONFIRMED by timing (`str_find`, x4.4). `s.len` of a variable FIXED in S2; `len(s)` and other builtins open (S3) |
 | F4 | `seq` is behind `SeqRef`, so reading `xs[i]` does not copy the seq (`seq_pass` looks normal) | CONFIRMED (`SeqRef` is a ref); reading a string ELEMENT still copies that string |
 | F5 | Passing a string to a proc, `return` of a local (`cloneFor`), `for c in s`, `obj.text[i]`, `lines[k][i]` may copy too | CONFIRMED for parameters (12 `callProc`), returned locals, field and element (14); `for` does not copy per step (`str_for`, x2.0). `cloneFor` does not clone strings: the copies are Nim value copies |
 
@@ -98,8 +98,8 @@ by assignment. Use only string operations that exist today; if one does not exis
 |---|---|---|---|
 | plan | delivered (docs only, not run) | n670-n699 reserved | this file |
 | S1 | green (611 tests) | n670-n679 | findings in 26.3 |
-| add | in place: delivered, not run | n700-n703 | `add(var string, string)` (green at 614 before the in-place change); check that `str_append` scales x2 |
-| S2 | open | n680-n684 | |
+| add | in place: green (616 tests, `&=` too) | n700-n704 | `add(var string, string)` (green at 614 before the in-place change); `str_append` scales x2.0 (confirmed after S1 + in place) |
+| S2 | green (621 tests) | n680-n684 | 14: `strReadVar` / `strReadSlot` / `strReadPureInt`; `s[i]`, `s[a .. b]`, `s.len` of a local / global string |
 | S3 | open | n685-n689 | |
 | S4 | not planned unless the gate fails | n690-n699 | |
 
@@ -129,3 +129,25 @@ Questions for the maintainer (unanswered = default):
 ## 26.10 Notes for the next sessions
 
 * (plan) `seq_pass` is too short at `--scale 4` to prove F4; use `--scale 40` in S1.
+* (S2) Before S2 (`nash_latest`, `--scaling --scale 4 --runs 3`): string_read x4.5, str_index x4.5, str_slice x4.6,
+  str_while_len x4.4, str_param x4.1, str_field x4.4, str_elem x4.6, str_find x4.7; str_for x2.0 and str_append x1.9 are linear.
+  616 tests green = S1 (611) + n700-n703 + n704, so `add` / `&=` in place are confirmed.
+* (S2) The fast path is taken only for a pure index / bound (int literal, variable, `+ - * div mod` on int without `wrapBits`).
+  `s[s.len - 1]`, `s[f()]`, `s[obj.i]` still copy (general path). Widening `strReadPureInt` to `x.len` of a string variable needs
+  the NType kind of `string` (not in the S2 files): S3 candidate.
+* (S2) `len(s)` in call form goes through `evalBuiltin` (13) and still copies: S3 (read-only builtins).
+* (S2) 15 is not touched: its string reads (`for` over a string, `assignLVal` targets) are S3 paths.
+* (S2 result) 621 green; repl tests and check_sync green. After S2 (`--scaling --scale 4 --runs 3`): string_read x2.0
+  (1.035 s -> 0.071 s), str_index x2.0, str_slice x2.0, str_while_len x2.0, str_for x2.0, str_append x2.0.
+  Still quadratic: str_param x4.3 (3.611 s -> 2.189 s: reads inside the body are borrowed now, the copy at the call
+  is left, 12 `callProc`), str_field x4.4, str_elem x4.5, str_find x4.4.
+* (S2 result) Gate 1 NOT met (4 cases at about x4): S3 is required. The S2 cases now run 0.05-0.08 s, below the 0.2 s
+  gate 1 asks for: re-check them with `--scale 40` in S3. Gate 3 (`--compare baseline.json --runs 5`) not reported for S2;
+  send it with the S3 input.
+* (S2 result) `for` over a string does not copy per step (str_for x2.0 before and after): S3 only needs a guard test for it.
+* (decision) After S3, run gates 1-3. All green -> a docs round closes 26 and S4 stays "not planned".
+  A case still above x2.5 -> the maintainer answers Q2 (default: no). Yes -> S4 starts with its own plan round
+  (`grep` of the string field of `Val` first), no code in that round. No -> the case is written in LIMITATIONS as a
+  known cost and 26 closes.
+* (S2, for S3) Likely S4 candidate: parameters. A parameter slot lives for the whole call and user code runs while it
+  lives, so a borrow (INVARIANT 2) cannot cover it; option A may only remove copies around the call, not the slot copy.
