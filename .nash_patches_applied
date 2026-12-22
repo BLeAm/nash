@@ -228,3 +228,5 @@ str-3a-borrow-operands
 docs-str-3a-results
 str-3b-borrow-exec
 docs-str-confirm
+docs-perf-vm-plan
+perf-vm-1-pgo

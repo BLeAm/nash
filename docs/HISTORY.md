@@ -195,3 +195,6 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   moves the argument into the callee slot (one string copy less); tests n688-n689.
 - **Rev 184** (2026-12-22) `docs-str-confirm` (docs only): S3b green (626 tests); roadmap 26 closed, S4 not planned.
   Accepted: `str_param` quadratic, `loop_math` about +12%. A `noinline` experiment was slower and was reverted.
+- **Rev 185** (2026-12-23) `docs-perf-vm-plan` (base `cb0dcdf`): roadmap 27 `perf-vm` (27), `tools/perf_probe.sh`,
+  `bench.py --ratio`. No change in `src/`; not run.
+- **Rev 186** (2026-12-23) `perf-vm-1-pgo`: R0 results (27.9); `tools/build_release.sh` (gcc PGO). No change in `src/`.
