@@ -85,6 +85,12 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
     else: discard
 
   of ekDot:
+    let f = vm.borrowField(fp, curClosure, target)
+    if not f.isNil:
+      # a separate local: the result must not be built in the slot it is read from
+      let nv = applyAssignOp(op, f[], rhs)
+      f[] = nv
+      return
     let t = vm.evalExpr(fp, curClosure, target.dotTarget)
     let fname = target.dotField
     case t.kind

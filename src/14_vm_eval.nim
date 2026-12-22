@@ -433,6 +433,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if e.dotField == "len" and e.dotTarget.kind in {ekIdent, ekDot, ekIndex}:
       let p = vm.strOperand(fp, curClosure, e.dotTarget)
       if not p.isNil: return Val(kind: vkInt, vInt: p[].vStr.len)
+    let f = vm.borrowField(fp, curClosure, e)
+    if not f.isNil: return f[]            # a copy of the field, as before
     let t = vm.evalExpr(fp, curClosure, e.dotTarget)
     if t.kind == vkVoid:
       rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")

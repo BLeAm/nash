@@ -1,0 +1,7 @@
+# expect-error: out of bounds
+type Item = object
+  qty: int
+
+var items: seq[Item] = @[Item(qty: 1)]
+var i = 3
+echo items[i].qty

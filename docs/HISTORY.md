@@ -206,3 +206,12 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 190** (2026-12-23) `perf-vm-5a-calls` + `perf-vm-5b-callee`, closed by `docs-perf-vm-r5-close`: simple arguments go
   straight into their slot and `return` of an int `+ - *` skips `ExecSig` (12); a global callee is read without copying its
   `Val` (14). Tests n713-n715. 632 passed; kept, numbers in 27.12. `tools/perf_probe.sh` now keeps the PGO test log.
+- **Rev 191** (2026-12-23) `docs-perf-vm-r6a-result` (docs only): `perf-vm-6a-field-hint` measured by the maintainer
+  (`objects` -6%, RSS unchanged, no case more than 2% slower) and reverted; R6b design in 27.13.
+- **Rev 192** (2026-12-23) `perf-vm-6c-borrow-field` (roadmap 27 R6c, base `9dd7597`; NOT yet run by the maintainer):
+  profile findings, design and plan in 27.14; `obj.field` / `xs[i].field` are read and assigned in place (13, 14, 15).
+  No behaviour change intended; tests n719-n721.
+- **Rev 193** (2026-12-23) `docs-perf-vm-r6c-close` (docs only): R6c green (635 tests, 34 REPL tests) and kept:
+  `objects` -24%, peak RSS 60 -> 49 MB (27.15). R6 closed.
+- **Rev 194** (2026-12-23) `docs-perf-vm-r3-plan` (docs only): plan and handoff of round R3 (27.16); `seq_ops` (1.92,
+  target 1.5) is also still above its target, which 27.15 did not say.

@@ -92,6 +92,110 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 | R1 | closed | `tools/build_release.sh`; the same PGO steps in `perf_probe.sh` passed 626 tests |
 | R4 | closed, kept | 27.11 |
 | R5 | closed, kept | 27.12; `ExecSig` itself is unchanged |
+| R6a | measured, reverted | a position hint from the checker on `ekDot`: `objects` -6% (0.267 s after), RSS 60 MB; below 27.4 rule 3 |
+| R6b | design only (27.13) | removes the key from `FieldEntry`; needs the maintainer's yes |
+| R6c | closed, kept | 27.15; R6 is closed with it |
+| R3 | planned, at its gate (R3-0) | 27.16: profile `text_words` first |
+
+## 27.14 R6c: what the `objects` profile showed, the design, the plan
+
+**Measured** (maintainer, `-g` non-PGO build, about 1K samples, so rough; symbols summed):
+`evalExpr` 16%, cycle collector (`rememberCycle`, `rttiTrace`, `scanBlack`, `eqtrace`) 16%, value copy / destroy / sink /
+wasMoved 13%, lookup and hashing by name at most 10%, `memcmp` 4% (caller unknown). `sizeof(Val)` = 24.
+
+**Findings.**
+* The collector is reached from `assignLVal`, `tryAssignInt` / `evalInt` and `items.add` (call graph).
+* Likely cause (from the code, not proven by the profile): `xs[i].field` builds a temporary `Val` that references the object.
+* `xs[i].name.len` copied the string: `strOperand` borrowed only `obj.field` of a plain `obj`.
+* R6b would save about 5-6 MB of 60 MB on `objects` (calculated): not worth its size now.
+
+**Design.** `objOperand` / `borrowField` (13) return a pointer to the stored field for `obj.field` and `xs[i].field`
+(plain variables, pure int index). Used by the field read (14), the field assignment (15) and `strOperand` (13).
+Everything else (case object, captured variable, deeper target, missing field, bad index) takes the old path.
+
+**Plan.** 1. Apply, run the tests. 2. `bench.py --compare` against the reference build without R6c. 3. Keep it if
+`objects` is at least 10% faster and no case is more than 5% slower; else revert and record it here.
+Later, one patch each and only with profile evidence: `add` on a plain variable without the temporary `Val`; object
+construction (14) without the temporary `provided` map and the `internField` lookup per field.
+
+## 27.15 R6c results (maintainer, `bench.py --runs 15 --ratio`, against a run without R6c)
+
+| case | after | change | Nash / Python | peak RSS |
+|---|---|---|---|---|
+| `objects` | 0.197 s | -24% | 2.95 | 60 -> 49 MB |
+| `proc_calls` | 0.044 s | +5% (at the limit of 27.4, not over it) | 1.81 | 17 MB |
+| `seq_ops` | 0.154 s | -2% | 1.92 | 30 MB |
+| `text_words` | 0.057 s | -2% | 2.99 | 17 MB |
+| `loop_math` | 0.126 s | 0% | 0.86 | 17 MB |
+
+The other cases are within -4% .. +1% (`startup`, about 1 ms, reads +6%).
+Tests: `run_tests.py` 635 passed, `run_repl_tests.py` 34 passed, `check_sync.py` in sync (49 / 384 / 390).
+Targets of 27.6: the RSS target of `objects` (50 MB) is met; the time target (2.2) and `text_words` (2.0) are not.
+R6b stays a design only: the RSS target that motivated it is met.
+
+## 27.16 R3 plan and handoff (start here in a fresh chat)
+
+**State** (after R6c): `run_tests.py` 635, REPL 34, `check_sync.py` 49 / 384 / 390. Branch `perf-vm`.
+
+| case | Nash / Python | target (27.6) |
+|---|---|---|
+| `text_words` | 2.99 | 2.0 |
+| `objects` | 2.95 | 2.2 |
+| `seq_ops` | 1.92 | 1.5 |
+| `proc_calls` | 1.81 | 2.0, met |
+| `loop_math` | 0.86 | 1.2, met |
+
+**Known.**
+* `evalBuiltin` (13): one proc of about 1260 lines, about 190 labels, `case name` on a string, returns `(bool, Val)`
+  (F2). Native frame 2152 bytes, code about 309 KB (27.9).
+* R0 profile of `text_words` (27.10, before R4 / R5 / R6c, so stale): `evalBuiltin` 10%, `evalExpr` 17%, value hooks
+  18%, memset 10%. It does not yet justify R3.
+* Roadmap 24 dropped integer dispatch of hot builtins (P3) at its gate H. Read it before writing R3 code.
+* HYPOTHESES, not measured: part of the memset is the large frame of `evalBuiltin`; value copies of arguments and
+  receivers cost more in `text_words` than the dispatch by name.
+
+**Steps.**
+
+| Step | Work | Go on when |
+|---|---|---|
+| R3-0 | Profile `text_words` and `seq_ops` with the current build. No source change | always |
+| R3a | One technique for the largest cost the profile shows | the cost can give 10% on a target case |
+| R3b | If dispatch or the frame is that cost: resolve the builtin once on the node, hot ones (`len`, `add`) first, then split `evalBuiltin` | same |
+
+If the largest cost is value copies, borrow in place (like 27.14) instead of R3b. If nothing can give 10%, close R3
+with no code. Each patch is kept by rule 3 of 27.4. Tests from n722.
+
+**Other candidates** (one patch each, profile first): `add` on a plain variable without the temporary `Val`; object
+construction (14) without the temporary `provided` map and the `internField` lookup per field. R6b: design only (27.13).
+
+**Profile** (repository root, `W` = the script of the case in `tools/bench_kit`):
+
+```
+nim c -d:danger --opt:speed --passC:"-O3 -march=native -flto -g" --passL:"-flto" -o:/tmp/nash_perf nash.nim
+perf record -F 20000 -o /tmp/w.data --call-graph=dwarf -- /tmp/nash_perf $W
+perf report -i /tmp/w.data --stdio --no-children -g none | head -60 > w_flat.txt
+perf report -i /tmp/w.data --stdio --no-children -G -S <top symbols> > w_callers.txt
+```
+
+**Give the new chat:** `ARCHITECTURE.md`, `docs/COLLABORATION.md`, this file, `docs/roadmaps/24-perf-tune.md`,
+`interfaces.txt`, `tools.txt`, `src/04`, `05`, `09`, `10`, `12`, `13`, `14`, `15` (pack with the commit hash), the
+two scripts, `w_flat.txt`, `w_callers.txt`. First message: "Do R3 of roadmap 27, start at 27.16."
+
+## 27.13 R6b design: entries without a key (not implemented)
+
+Goal: a smaller `FieldEntry` (RSS of `objects`). Do not retry the hint of R6a alone: it saves no memory.
+
+* Layout: every instance holds one slot per field of `typ.objFields`, in that order. Names are read from the type.
+  `FieldMap` then is a `seq[Val]`, and an index set by the checker is exact.
+* Case objects: inactive fields keep their slot as `vkVoid`. `$`, `==`, JSON output, clone and field access decide
+  visibility from the discriminant (`isStaticFieldActive`). A switch resets slots.
+* Inheritance: parent fields are flattened first, so an index of the parent type is valid for a child.
+* Exceptions: `msg` always has its slot (empty string when not given).
+* To verify first: every `ObjRef` has a `typ` whose `objFields` lists all of its fields (`FileStream` in 08, the `times`
+  types in 04b, exception values made in 12).
+* Cost: a case object with large variants gets bigger; every user of `pairs` / `rawPairs` / `del` changes.
+* Size: each entry loses the 8 byte key. With `sizeof(Val)` = 24 (computed, not measured) that is 32 -> 24 bytes per
+  field. Measure `sizeof(Val)` (`-d:nashSizeofVal`) before deciding.
 
 ## 27.11 R4 results (maintainer, same machine and probe as 27.9)
 

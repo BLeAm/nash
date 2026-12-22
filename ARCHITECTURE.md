@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 190** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 194** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -188,6 +188,7 @@ Errors: compile-time `cfail(kind, msg, line, file)` raises `NashCompileError`; r
   discriminant changes. Create one with `initFieldMap(capacity)`, never with `initOrderedTable`. Entry keys are interned (`internField`, 04): one shared,
   never-freed copy per distinct field name, so an entry holds a pointer instead of its own string; the API still takes/yields `string`,
   `rawPairs`/`findRaw` work on the interned pointers (equality, clone). Every key must come from `internField` (`[]=` does it).
+  `borrowField` (13) reads and assigns `obj.field` / `xs[i].field` in place; its contract is the string borrow's (INVARIANT 1-3).
 * `Token` (06): `kind`, `lexeme`, `line`. `Parser` (07): `toks`, `pos`, `prevLine`, `file`; helpers `cur`,
   `advance`, `match`, `expect`, `peek`.
 

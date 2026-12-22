@@ -7,8 +7,19 @@ let
   py3 = "python3"
   trepl = &"{nashPath}/tools/run_repl_tests.py"
 
+template operTest(body:untyped) =
+  block:
+    var res {.inject.}:tuple[output:string, code:int]
+    body
+    if res.code != 0:
+      echo res.output
+    else:
+      echo res.output.splitLines[^1]
 proc runTest(n:string="/repos/nsh/nash_latest") =
-  !python3 run_tests.py --nash {n}
+  operTest:
+    res = !?python3 run_tests.py --nash {n}
+  operTest:
+    res = !?python3 tools/run_repl_tests.py --nash {n}
 
 proc checkSync() =
   !python3 {nashPath}/tools/check_sync.py

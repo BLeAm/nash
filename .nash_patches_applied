@@ -236,3 +236,7 @@ docs-perf-vm-r4-close
 perf-vm-5a-calls
 perf-vm-5b-callee
 docs-perf-vm-r5-close
+docs-perf-vm-r6a-result
+perf-vm-6c-borrow-field
+docs-perf-vm-r6c-close
+docs-perf-vm-r3-plan
