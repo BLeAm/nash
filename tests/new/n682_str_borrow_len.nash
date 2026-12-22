@@ -1,0 +1,21 @@
+# 26 S2: s.len and s[i .. i] on a proc local, a parameter and a global; s[s.len - 1] takes the general path
+var g = "abc"
+proc countA(): int =
+  var t = "banana"
+  var n = 0
+  var i = 0
+  while i < t.len:
+    if t[i .. i] == "a":
+      n = n + 1
+    i = i + 1
+  return n
+proc firstLast(p: string): string =
+  return p[0 .. 0] & p[^1 .. ^1]
+echo g.len
+echo countA()
+echo firstLast("xyz")
+g = g & "de"
+echo g.len
+echo g[g.len - 1]
+var empty = ""
+echo empty.len

@@ -1,0 +1,3 @@
+# expect-error: String index 9 out of bounds
+var lines = @["alpha"]
+echo lines[0][9]

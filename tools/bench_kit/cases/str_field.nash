@@ -1,0 +1,15 @@
+const N = 30000
+type
+  Doc = object
+    text: string
+proc run(n: int): int =
+  var parts: seq[string] = @[]
+  for i in 0 ..< n:
+    parts.add("ab")
+  let d = Doc(text: parts.join(""))
+  var hits = 0
+  for i in 0 ..< d.text.len:
+    if $d.text[i] == "a":
+      hits += 1
+  return hits
+echo run(N)

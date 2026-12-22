@@ -1,0 +1,41 @@
+var calls = 0
+proc pick(): int =
+  calls += 1
+  return 0
+var xs = @["a", "b"]
+xs[pick()].add("1")
+echo xs[0]
+echo calls
+xs[^1].add("2")
+echo xs[1]
+var ys = xs
+ys[0].add("!")
+echo xs[0]
+echo ys[0]
+var t = {"k": "v"}
+var u = t
+t["k"].add("w")
+echo t["k"]
+echo u["k"]
+var pr = (name: "n", id: 1)
+var q = pr
+pr.name.add("m")
+echo pr.name
+echo q.name
+proc outer() =
+  var s = "o"
+  proc inner() =
+    s.add("i")
+  inner()
+  inner()
+  echo s
+outer()
+var g = "g"
+proc touch() =
+  g.add("!")
+touch()
+echo g
+var n = "ab"
+for i in 0 ..< 3:
+  n.add(n)
+echo n.len

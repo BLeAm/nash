@@ -1,0 +1,13 @@
+var s = "old"
+proc f(): string =
+  s = "new"
+  return "+"
+proc g(): string =
+  s = "new"
+  return "new"
+echo s & f()
+echo s
+s = "old"
+echo s == g()
+s = "old"
+echo f() & s

@@ -87,6 +87,64 @@ proc nmApply2(name: string, a, b: float): float =
   of "log": nmcLog(a) / nmcLog(b)
   else: a      # unreachable
 
+# ---- 26 S2 / S3a: borrowed reads of strings (roadmap 26, option A); used by 13 (builtins) and 14 (index, slice, len) ----
+# INVARIANT 1: every other operand (index, bounds, needle) is evaluated BEFORE the borrow that is used. The fast paths only run when
+#   those operands cannot run user code or assign a variable, so `s[f()]` keeps today's order via the general path (n674).
+# INVARIANT 2: a borrowed pointer lives inside one evalExpr / evalBuiltin branch; nothing that can run user code, push a frame or
+#   grow `vm.regs` / `vm.globals` / the owning seq or object happens while it is held.
+# INVARIANT 3: a borrowed value is never stored or returned; the branches build a fresh `Val`.
+# INVARIANT 4: anything else (captured variable, nested target, table, tuple, variant object, converter, call, non-string) goes
+#   through `evalExpr`, which also reports every error of the operand.
+proc strReadVar(e: Expr): bool {.inline.} =
+  ## A plain local / global variable: reading it runs no user code and cannot fail.
+  e.kind == ekIdent and e.vaKind in {vaLocal, vaGlobal}
+
+proc strReadSlot(vm: VM, fp: int, e: Expr): ptr Val {.inline.} =
+  ## Borrow the slot of a `strReadVar` expression without copying its `Val` (INVARIANT 2, 3).
+  if e.vaKind == vaLocal: addr vm.regs[fp + e.vaSlot] else: addr vm.globals[e.vaSlot]
+
+proc strReadPureInt(e: Expr): bool =
+  ## An index / bound whose evaluation runs no user code and assigns nothing: int literal, variable, `len` of a string
+  ## variable, built-in int arithmetic.
+  case e.kind
+  of ekInt: true
+  of ekIdent: e.vaKind in {vaLocal, vaGlobal, vaOuterLocal}
+  of ekDot:
+    e.dotField == "len" and strReadVar(e.dotTarget) and not e.dotTarget.typ.isNil and e.dotTarget.typ.kind == tkStr
+  of ekBinary:
+    e.wrapBits == 0 and e.fastOp in {fboAddInt, fboSubInt, fboMulInt, fboDivInt, fboModInt} and
+      strReadPureInt(e.binLeft) and strReadPureInt(e.binRight)
+  else: false
+
+proc strOperand(vm: VM, fp: int, curClosure: ProcRef, e: Expr): ptr Val =
+  ## The string Val named by `s`, `obj.field` or `xs[i]` (`s`, `obj`, `xs` plain variables), read in place.
+  ## nil = not borrowable: the caller takes its general path.
+  if strReadVar(e):
+    let p = vm.strReadSlot(fp, e)
+    if p[].kind == vkStr: return p
+  elif e.kind == ekDot and strReadVar(e.dotTarget):
+    let o = vm.strReadSlot(fp, e.dotTarget)
+    # variant objects keep the general path: it checks that the field is active
+    if o[].kind == vkObject and o[].vObj.typ.discName.len == 0 and o[].vObj.fields.hasKey(e.dotField):
+      let i = o[].vObj.fields.findField(e.dotField)
+      if o[].vObj.fields.items[i].val.kind == vkStr: return addr o[].vObj.fields.items[i].val
+  elif e.kind == ekIndex and strReadVar(e.idxTarget) and vm.strReadSlot(fp, e.idxTarget)[].kind == vkSeq and
+       strReadPureInt(e.idxExpr):
+    let k = vm.evalExpr(fp, curClosure, e.idxExpr).vInt
+    let xs = vm.strReadSlot(fp, e.idxTarget)[].vSeq
+    let i = if e.idxFromBack: sqLen(xs) - k else: k
+    if not xs.isPacked and i >= 0 and i < xs.data.len and xs.data[i].kind == vkStr: return addr xs.data[i]
+  return nil
+
+proc strReadPair(vm: VM, fp: int, curClosure: ProcRef, args: seq[Expr]): tuple[hay: ptr Val, needle: Val] =
+  ## Two-argument string builtins (`find`, `contains`, ...): borrowed receiver plus a string needle that is a literal or a
+  ## variable. `hay == nil` = take the general path (regex, seq, call, ...).
+  if args.len != 2 or not (args[1].kind == ekStr or strReadVar(args[1])): return
+  if vm.strOperand(fp, curClosure, args[0]).isNil: return
+  result.needle = vm.evalExpr(fp, curClosure, args[1])
+  if result.needle.kind == vkStr:
+    result.hay = vm.strOperand(fp, curClosure, args[0])     # borrowed AFTER the needle (INVARIANT 1)
+
 # Evaluates a builtin's argument; the receiver (first argument) may not be nil.
 proc evalArg(vm: VM, fp: int, curClosure: ProcRef, e: Expr, name: string, line: int, isReceiver: bool): Val =
   result = vm.evalExpr(fp, curClosure, e)
@@ -902,6 +960,9 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkBool, vBool: av(0).vJson.getBool(def)))
     # Conversions
     of "len":
+      if args.len == 1:
+        let p = vm.strOperand(fp, curClosure, args[0])
+        if not p.isNil: return (true, Val(kind: vkInt, vInt: p[].vStr.len))
       let v = av(0)
       let n = case v.kind
         of vkStr: v.vStr.len
@@ -912,6 +973,11 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         else: 0
       return (true, Val(kind: vkInt, vInt: n))
     of "ord":
+      if args.len == 1:
+        let p = vm.strOperand(fp, curClosure, args[0])
+        # empty string and non-ASCII keep the general path (error message, rune decoding)
+        if not p.isNil and p[].vStr.len > 0 and ord(p[].vStr[0]) < 0x80:
+          return (true, Val(kind: vkInt, vInt: ord(p[].vStr[0])))
       let v = av(0)
       let n = case v.kind
         of vkEnum: v.vEnumType.enumOrdinal(v.vEnumOrd)
@@ -1166,15 +1232,21 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         return (true, Val(kind: vkStr, vStr: rxReplace(patV.vRegex, av(0).vStr, av(2).vStr)))
       return (true, Val(kind: vkStr, vStr: av(0).vStr.replace(patV.vStr, av(2).vStr)))
     of "startsWith":
+      let (hay, needle) = vm.strReadPair(fp, curClosure, args)
+      if not hay.isNil: return (true, Val(kind: vkBool, vBool: hay[].vStr.startsWith(needle.vStr)))
       let a = av(0).vStr; let b = av(1)
       if b.kind == vkRegex: return (true, Val(kind: vkBool, vBool: rxMatchAt(b.vRegex, a, 0).len > 0))
       return (true, Val(kind: vkBool, vBool: a.startsWith(b.vStr)))
     of "endsWith":
+      let (hay, needle) = vm.strReadPair(fp, curClosure, args)
+      if not hay.isNil: return (true, Val(kind: vkBool, vBool: hay[].vStr.endsWith(needle.vStr)))
       let a = av(0).vStr; let b = av(1)
       if b.kind == vkRegex: return (true, Val(kind: vkBool, vBool: rxEndsWith(b.vRegex, a)))
       return (true, Val(kind: vkBool, vBool: a.endsWith(b.vStr)))
     of "repeat": return (true, Val(kind: vkStr, vStr: av(0).vStr.repeat(max(0, av(1).vInt))))
     of "find":
+      let (hay, needle) = vm.strReadPair(fp, curClosure, args)
+      if not hay.isNil: return (true, Val(kind: vkInt, vInt: hay[].vStr.find(needle.vStr)))
       let a = av(0); let b = av(1)
       if a.kind == vkStr and b.kind == vkRegex:
         let startAt = if args.len == 3: av(2).vInt else: 0
@@ -1187,6 +1259,8 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
         inc i
       return (true, Val(kind: vkInt, vInt: -1))
     of "contains":
+      let (hay, needle) = vm.strReadPair(fp, curClosure, args)
+      if not hay.isNil: return (true, Val(kind: vkBool, vBool: needle.vStr in hay[].vStr))
       let a = av(0); let b = av(1)
       if a.kind == vkStr and b.kind == vkRegex:
         return (true, Val(kind: vkBool, vBool: rxSearch(b.vRegex, a.vStr, 0).len > 0))
@@ -1194,6 +1268,8 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if a.kind == vkTable: return (true, Val(kind: vkBool, vBool: a.vTab.data.hasKey(b)))
       return (true, Val(kind: vkBool, vBool: sqHas(a.vSeq, b)))
     of "count":
+      let (hay, needle) = vm.strReadPair(fp, curClosure, args)
+      if not hay.isNil: return (true, Val(kind: vkInt, vInt: hay[].vStr.count(needle.vStr)))
       let a = av(0); let b = av(1)
       if a.kind == vkStr and b.kind == vkRegex:
         return (true, Val(kind: vkInt, vInt: rxFindAllCaps(b.vRegex, a.vStr).len))
@@ -1204,6 +1280,10 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       return (true, Val(kind: vkInt, vInt: c))
     # seq & sequtils
     of "add":
+      if not args[0].typ.isNil and args[0].typ.kind == tkStr:
+        let piece = av(1).vStr          # first: the argument may assign the target
+        vm.appendStrLVal(fp, curClosure, args[0], piece, line)
+        return (true, Val(kind: vkVoid))
       let s = av(0); let item = cloneFor(args[1], av(1))
       if s.kind == vkJson: s.vJson.add(item.vJson)
       elif s.kind == vkTable: s.vTab.data[item] = Val(kind: vkBool, vBool: true)

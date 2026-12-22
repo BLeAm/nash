@@ -1,0 +1,4 @@
+# expect-error: String index 5 out of bounds
+var s = "hello"
+let i = 5
+echo s[i]

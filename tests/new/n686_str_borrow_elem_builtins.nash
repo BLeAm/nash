@@ -1,0 +1,25 @@
+# roadmap 26 S3a: element operands and read-only string builtins
+var lines = @["alpha", "beta"]
+var k = 0
+echo lines[k][1]
+echo lines[^1][0]
+echo lines[0][1 ..< 3]
+echo $lines[1].len
+echo $lines[1].find("t")
+var s = "hello world"
+var w = "wor"
+echo $len(s)
+echo $s.find("o")
+echo $s.find("q")
+echo $s.contains(w)
+echo $s.count("o")
+echo $s.startsWith("he")
+echo $s.endsWith("ld")
+echo $ord(s)
+echo s[s.len - 5 .. s.len - 1]
+# a needle that runs user code: the receiver is read before the call
+proc change(): string =
+  s = "zzz"
+  return "z"
+echo $s.find(change())
+echo s

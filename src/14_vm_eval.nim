@@ -324,6 +324,15 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     Val(kind: vkTuple, vTup: TupRef(fields: fs))
 
   of ekIndex:
+    # 26 S2 / S3a: `x[i]` with a borrowable string `x` and a pure index reads it in place (INVARIANT 1-4 in 13).
+    if e.idxTarget.kind in {ekIdent, ekDot, ekIndex} and strReadPureInt(e.idxExpr) and
+       not vm.strOperand(fp, curClosure, e.idxTarget).isNil:
+      let k = vm.evalExpr(fp, curClosure, e.idxExpr)
+      let p = vm.strOperand(fp, curClosure, e.idxTarget)    # borrowed AFTER the index (INVARIANT 1)
+      let idx = if e.idxFromBack: p[].vStr.len - k.vInt else: k.vInt
+      if idx < 0 or idx >= p[].vStr.len:
+        rfail("String index " & $idx & " out of bounds", e.line, "IndexDefect")
+      return Val(kind: vkStr, vStr: $p[].vStr[idx])
     let t = vm.evalExpr(fp, curClosure, e.idxTarget)
     let k = vm.evalExpr(fp, curClosure, e.idxExpr)
     if t.kind == vkVoid: rfail("nil dereference: cannot index nil", e.line, "NilAccessDefect")
@@ -357,6 +366,22 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       Val(kind: vkVoid)
 
   of ekSlice:
+    # 26 S2 / S3a: `x[a .. b]` with a borrowable string `x` and pure bounds copies only the slice (INVARIANT 1-4 in 13).
+    # Bounds logic is the same as the general path below.
+    if e.slTarget.kind in {ekIdent, ekDot, ekIndex} and strReadPureInt(e.slStart) and strReadPureInt(e.slEnd) and
+       not vm.strOperand(fp, curClosure, e.slTarget).isNil:
+      let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
+      let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
+      let p = vm.strOperand(fp, curClosure, e.slTarget)     # borrowed AFTER the bounds (INVARIANT 1)
+      let totalLen = p[].vStr.len
+      let lo = max(0, if e.slStartBack: subSat(totalLen, sRaw) else: sRaw)
+      var hi = if e.slEndBack: subSat(totalLen, eRaw) else: eRaw
+      if e.slExcl:
+        if hi == low(int): hi = -1
+        else: dec hi
+      hi = min(totalLen - 1, hi)
+      if lo > hi or totalLen == 0: return Val(kind: vkStr, vStr: "")
+      return Val(kind: vkStr, vStr: p[].vStr[lo .. hi])
     let t = vm.evalExpr(fp, curClosure, e.slTarget)
     let sRaw = vm.evalExpr(fp, curClosure, e.slStart).vInt
     let eRaw = vm.evalExpr(fp, curClosure, e.slEnd).vInt
@@ -381,6 +406,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let et = vm.types[e.dotTarget.identName]
       if et.kind == tkEnum:
         return Val(kind: vkEnum, vEnumOrd: et.enumMembers.find(e.dotField), vEnumType: et)
+    # 26 S2 / S3a: `x.len` of a borrowable string reads it in place (same result as the `len` branch below; INVARIANT 2, 3).
+    if e.dotField == "len" and e.dotTarget.kind in {ekIdent, ekDot, ekIndex}:
+      let p = vm.strOperand(fp, curClosure, e.dotTarget)
+      if not p.isNil: return Val(kind: vkInt, vInt: p[].vStr.len)
     let t = vm.evalExpr(fp, curClosure, e.dotTarget)
     if t.kind == vkVoid:
       rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")

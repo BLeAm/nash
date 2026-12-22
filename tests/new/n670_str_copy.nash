@@ -1,0 +1,16 @@
+var a = "abc"
+var b = a
+b = b & "d"
+echo a
+echo b
+let c = a
+a = a & "x"
+echo c
+echo a
+proc local() =
+  var s = "in"
+  var t = s
+  s = s & "!"
+  echo s
+  echo t
+local()

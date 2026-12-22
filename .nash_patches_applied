@@ -215,3 +215,16 @@ tmpl-13-for-inject-value-block
 docs-tmpl13-confirm
 docs-limit-value-block
 docs-str-plan
+str-1-measure
+str-1-fix
+str-add
+str-add-fix
+str-add-inplace
+str-concat-inplace
+str-2-borrow-index
+docs-str-2-results
+docs-str-confirm
+str-3a-borrow-operands
+docs-str-3a-results
+str-3b-borrow-exec
+docs-str-confirm

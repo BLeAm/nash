@@ -1,0 +1,18 @@
+proc bang(x: var string) =
+  x = x & "!"
+proc asked(x: string): string =
+  var y = x
+  y = y & "?"
+  return y
+var g = "go"
+bang(g)
+echo g
+echo asked(g)
+echo g
+proc local() =
+  var s = "hi"
+  bang(s)
+  echo s
+  echo asked(s)
+  echo s
+local()

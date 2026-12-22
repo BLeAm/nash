@@ -11,7 +11,9 @@ import argparse, json, os, re, shutil, statistics, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 NIMS_HEADER = "import std/[strutils, tables, algorithm]\n"
 ORDER = ["startup", "loop_math", "proc_calls", "seq_ops", "seq_pass",
-         "string_read", "text_words", "objects"]
+         "string_read", "text_words", "objects",
+         "str_index", "str_slice", "str_while_len", "str_for", "str_param",
+         "str_field", "str_elem", "str_find", "str_append"]
 
 
 def run_once(cmd, timeout):

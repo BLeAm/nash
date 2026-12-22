@@ -1,0 +1,32 @@
+var g = "ab"
+g.add("c")
+proc readAfterChange(s: string): string =
+  g = "zzz"
+  return s
+echo readAfterChange(g)
+echo g
+
+proc both(a: var string, b: string) =
+  a.add("X")
+  echo a
+  echo b
+var s = "12"
+s.add("3")
+both(s, s)
+echo s
+
+proc twice(a: string, b: string): string =
+  return a & b
+echo twice(s, s)
+echo s
+
+proc keep(a: var string) =
+  echo a.len
+keep(s)
+echo s
+
+proc shout(a: string, tail: string = "!"): string =
+  return a & tail
+for i in 0 ..< 2:
+  echo shout(s)
+echo s

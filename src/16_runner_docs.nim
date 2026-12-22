@@ -174,7 +174,7 @@ const BuiltinDocs = [
   BuiltinDoc(name: "split", sig: "split(s: string, sep: string | Regex = \"\"): seq[string]", category: "String", desc: "Split `s` by `sep` (or whitespace if omitted)."),
   BuiltinDoc(name: "join", sig: "join(xs: seq[string], sep: string = \"\"): string", category: "String", desc: "Join a seq of strings with `sep`."),
   BuiltinDoc(name: "replace", sig: "replace(s: string, sub: string | Regex, by: string): string", category: "String", desc: "Replace occurrences of `sub` in `s` with `by` (supports $1, ${name} with Regex)."),
-  BuiltinDoc(name: "add", sig: "add(s: var seq[T], item: T | seq[T])", category: "Seq", desc: "Append `item` to a mutable seq (or JsonNode array). A seq[T] argument appends all its items (`packet.add(packU16BE(1))`); an int literal converts to a sized element type (`xs.add(1)` for a seq[byte])."),
+  BuiltinDoc(name: "add", sig: "add(s: var seq[T] | var string, item: T | seq[T] | string)", category: "Seq", desc: "Append `item` to a mutable seq (or JsonNode array). A seq[T] argument appends all its items (`packet.add(packU16BE(1))`); an int literal converts to a sized element type (`xs.add(1)` for a seq[byte]). On a `var` string it appends the text (`s.add(\"ab\")`)."),
   BuiltinDoc(name: "pop", sig: "pop(s: var seq[T]): T", category: "Seq", desc: "Remove and return the last element of a mutable seq."),
   BuiltinDoc(name: "map", sig: "map(xs: seq[T], fn: proc(x: T): R): seq[R]", category: "Seq/Functional", desc: "Transform each element of `xs` using `fn` (supports `(x: int) => x * 2`)."),
   BuiltinDoc(name: "filter", sig: "filter(xs: seq[T], fn: proc(x: T): bool): seq[T]", category: "Seq/Functional", desc: "Keep elements of `xs` where `fn(x)` is true."),

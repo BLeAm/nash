@@ -1,0 +1,61 @@
+type
+  Doc = object
+    text: string
+var a = "abc"
+var b = a
+b.add("d")
+echo a
+echo b
+let c = a
+a.add("x")
+echo c
+echo a
+var s = "ab"
+s.add(s)
+echo s
+proc bang(x: var string) =
+  x.add("!")
+var g = "go"
+bang(g)
+echo g
+proc local() =
+  var t = "hi"
+  bang(t)
+  echo t
+local()
+var d = Doc(text: "abc")
+var e = d
+e.text.add("d")
+echo d.text
+echo e.text
+var xs = @["abc", "k"]
+var y = xs[0]
+xs[0].add("q")
+echo y
+echo xs[0]
+proc live() =
+  var v = "a"
+  let f = proc(): string = v
+  v.add("b")
+  echo f()
+proc make(): proc(): string =
+  var v = "a"
+  let f = proc(): string = v
+  v.add("b")
+  return f
+live()
+let h = make()
+echo h()
+var q = "old"
+proc change(): string =
+  q = "new"
+  return "+"
+q.add(change())
+echo q
+var w = "ab"
+var i = 0
+while i < w.len and w.len < 8:
+  w.add($w[i])
+  i += 1
+echo w
+echo i

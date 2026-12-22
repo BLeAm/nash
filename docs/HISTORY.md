@@ -176,3 +176,22 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 * **Rev 171**, `docs-tmpl13-confirm` (docs only): rev 170 confirmed green by the maintainer: `run_tests.py` 601 passed, 0 failed, 0 skipped (597 + n665-n668); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows; note lists only `false`, `true`); `run_repl_tests.py` 34 tests, 0 failed.
 * **Rev 172**, `docs-limit-value-block` (docs only): LIMITATIONS no longer says `let x = f do:` is a ParseError.
 * **Rev 173**, `docs-str-plan` (docs only): roadmap 26 `perf-string-read`, after the benchmark showed quadratic string reads.
+* **Rev 174**, `str-1-measure` (roadmap 26 S1; base `2d013cb`; NOT yet run by the maintainer): string bench cases, guard tests n670-n679, findings F1-F5. No change in `src/`.
+* **Rev 175**, `str-1-fix`: n670-n677 and `str_append` used `add` on a string, which Nash does not have; rewritten with `&`. No change in `src/`.
+* **Rev 176**, `str-add` (NOT yet run by the maintainer): `add(var string, string)` (09 types it, 13 runs it as `+=`, 16 documents it); tests n700-n702.
+* **Rev 177**, `str-add-fix`: the `+=` route printed garbage floats (n700); string `add` now stores with `=`. Correct but still copies; in-place append is open.
+* **Rev 178**, `str-add-inplace` (NOT yet run by the maintainer): string `add` appends in place (`appendStrLVal`, 15) and evaluates the target's operands once; test n703. Fixes literal `\\n` in HISTORY, TESTING and roadmap 26.
+* **Rev 179**, `str-concat-inplace` (NOT yet run by the maintainer): `&=` on a string appends in place through `appendStrLVal`; test n704.
+- **Rev 180** (2026-12-21) `str-2-borrow-index` + `docs-str-2-results` + `docs-str-confirm`: maintainer ran rev 176-179
+  (616 green, `str_append` x2.0). S2 (roadmap 26): `s[i]`, `s[a .. b]`, `s.len` of a local / global string with pure
+  operands read the slot in place (14: `strReadVar` / `strReadSlot` / `strReadPureInt`); tests n680-n684; 621 green.
+  string_read / str_index / str_slice / str_while_len x4.5 -> x2.0; str_param / str_field / str_elem / str_find still x4 (S3).
+- **Rev 181** (2026-12-22) `str-3a-borrow-operands` (roadmap 26 S3a; base `1c8aa32`; NOT yet run by the maintainer): borrowed
+  reads for string fields / seq elements and for `len`, `ord`, `find`, `contains`, `count`, `startsWith`, `endsWith`; S3 split
+  into S3a / S3b; tests n685-n687.
+- **Rev 182** (2026-12-22) `docs-str-3a-results`: maintainer ran rev 181 (624 green, 34 REPL tests); str_field / str_elem /
+  str_find x2.0. Baseline comparisons use the Zig / musl build; loop_math +13% is open.
+- **Rev 183** (2026-12-22) `str-3b-borrow-exec` (roadmap 26 S3b; base `8a89be9`; NOT yet run by the maintainer): a call
+  moves the argument into the callee slot (one string copy less); tests n688-n689.
+- **Rev 184** (2026-12-22) `docs-str-confirm` (docs only): S3b green (626 tests); roadmap 26 closed, S4 not planned.
+  Accepted: `str_param` quadratic, `loop_math` about +12%. A `noinline` experiment was slower and was reverted.

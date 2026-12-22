@@ -1,0 +1,7 @@
+var s = "ab"
+var i = 0
+while i < s.len and s.len < 8:
+  s = s & $s[i]
+  i += 1
+echo s
+echo i

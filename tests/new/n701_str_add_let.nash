@@ -1,0 +1,3 @@
+# expect-error: Cannot call 'add' on immutable string
+let s = "a"
+s.add("b")
