@@ -1,0 +1,14 @@
+proc show(a: int, b: int, c: int): int =
+  result = a * 100 + b * 10 + c
+var g = 3
+proc run() =
+  var x = 4
+  echo show(1, x, g)
+  echo show(x + 1, x * 2 - 3, 9 - x)
+  echo show(show(0, 0, 1), 2, x - 1)
+run()
+proc twice(v: var int, n: int) =
+  v = v * 2 + n
+var y = 5
+twice(y, y + 1)
+echo y

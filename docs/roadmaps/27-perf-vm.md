@@ -91,7 +91,7 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 | R0 | closed | 27.9, 27.10 |
 | R1 | closed | `tools/build_release.sh`; the same PGO steps in `perf_probe.sh` passed 626 tests |
 | R4 | closed, kept | 27.11 |
-| R5 | next | read roadmap 24: `ExecSig` slimming was dropped there at gate H |
+| R5 | closed, kept | 27.12; `ExecSig` itself is unchanged |
 
 ## 27.11 R4 results (maintainer, same machine and probe as 27.9)
 
@@ -107,6 +107,23 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 Tests: `run_tests.py` 629 passed, `check_sync.py` in sync (49 / 384 / 390).
 Open: the PGO training run of this probe reported 628 passed, 1 failed (test name not captured). A separate run with an
 instrumented build passed 629. If it shows up again, capture the name before anything else.
+
+## 27.12 R5 results (maintainer, same machine and probe as 27.9)
+
+| case | base s before -> after | PGO s before -> after |
+|---|---|---|
+| `loop_math` | 0.129 -> 0.127 (-2%) | 0.107 -> 0.102 (-5%) |
+| `proc_calls` | 0.071 -> 0.042 (-41%) | 0.063 -> 0.036 (-43%) |
+| `seq_ops` | 0.156 -> 0.156 (0%) | 0.174 -> 0.170 (-2%) |
+| `objects` | 0.268 -> 0.266 (-1%) | 0.262 -> 0.259 (-1%) |
+| `text_words` | 0.057 -> 0.057 (0%) | 0.051 -> 0.050 (-2%) |
+| `str_param` | 0.085 -> 0.084 (-1%) | 0.083 -> 0.080 (-4%) |
+
+5a and 5b were measured together, so the share of each is unknown.
+Nash / Python (base): `loop_math` 0.87 and `proc_calls` 1.69 meet the targets of 27.6; `seq_ops` 2.02, `text_words` 2.98 and
+`objects` 3.94 do not.
+Open: the PGO training run of the probe again reported one failure (631 passed, 1 failed; name not captured), while
+`run_tests.py` on the normal build passed 632. The probe now writes `pgo_tests.log`.
 
 ## 27.10 R0 `perf` results (non-PGO `-g` build; percent of samples, sums of the listed symbols)
 

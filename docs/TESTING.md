@@ -46,6 +46,8 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots â
 * n704 (`str-concat-inplace`; green at 616): in-place `&=` on strings: self-append, copies, elements, table values, fields, `var` parameters, captured variables, operand order.
 * n710-n712 (`perf-vm-4-typed-eval`; green at 629): int operators, conditions, range bounds and assignments; evaluation order and
   short circuit; division by zero.
+* n713-n715 (`perf-vm-5a-calls`, `perf-vm-5b-callee`; green at 632): argument kinds, `var` parameters, return paths, calls
+  through global proc variables.
 * n703 (`str-add-inplace`; green at 616): in-place `add` on elements, table values, tuple fields, captured and global variables; the index is evaluated once.
 * n670-n679 (roadmap 26 S1; green at 611): string value semantics that must hold before and after the borrow work: copies, parameters, closures, growth in a loop, `s[f()]`, returns, fields, elements, operand order, read basics.
 * n665-n668 (section 25 follow-up, rev 170): `for x {.inject.}` (n665; n666 is the hygienic error case), a trailing block as a value (n667; n668 is the error for a non-template callee).

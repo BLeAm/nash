@@ -1,0 +1,15 @@
+proc pick(n: int): int =
+  result = 99
+  if n > 0:
+    return n + 1
+  return n - 1
+echo pick(4)
+echo pick(0)
+proc fib(n: int): int =
+  if n < 2:
+    return n
+  return fib(n - 1) + fib(n - 2)
+echo fib(15)
+proc mul(a: int, b: int): int =
+  return a * b
+echo mul(6, 7)

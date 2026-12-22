@@ -233,3 +233,6 @@ perf-vm-1-pgo
 docs-perf-vm-r0-close
 perf-vm-4-typed-eval
 docs-perf-vm-r4-close
+perf-vm-5a-calls
+perf-vm-5b-callee
+docs-perf-vm-r5-close

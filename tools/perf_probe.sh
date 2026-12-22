@@ -34,7 +34,9 @@ build arc --mm:arc && bench arc --compare "$OUT/base.json"
 # PGO: instrumented build, train on the test suite (not on the bench cases), rebuild with the profile.
 if build pgo --passC:-fprofile-generate --passL:-fprofile-generate; then
   say "pgo training (test failures here matter: note them)"
-  python3 run_tests.py --nash "$OUT/nash_pgo" 2>&1 | tail -3 | tee -a "$R"
+  python3 run_tests.py -v --nash "$OUT/nash_pgo" >"$OUT/pgo_tests.log" 2>&1
+  grep '^FAIL' "$OUT/pgo_tests.log" | tee -a "$R"
+  tail -3 "$OUT/pgo_tests.log" | tee -a "$R"
   say "gcda files: $(find "$OUT/nc_pgo" -name '*.gcda' | wc -l)"
   build pgo -f --passC:-fprofile-use --passL:-fprofile-use && bench pgo --compare "$OUT/base.json"
 fi

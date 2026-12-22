@@ -555,6 +555,12 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let (isB, bv) = vm.evalBuiltin(fp, curClosure, e.callTarget.identName, e.callArgs, e.line)
       if isB: return bv
 
+    # (27, R5) a proc named by a global: take the ProcRef alone, not a copy of the whole Val. `callee` keeps the proc
+    # alive even if the global is reassigned during the call.
+    if e.callTarget.kind == ekIdent and e.callTarget.vaKind == vaGlobal:
+      let callee = vm.globals[e.callTarget.vaSlot].vProc
+      return vm.callProc(fp, curClosure, callee, e.callArgs, e.line)
+
     let fnVal = vm.evalExpr(fp, curClosure, e.callTarget)
     vm.callProc(fp, curClosure, fnVal.vProc, e.callArgs, e.line)
 

@@ -111,6 +111,7 @@ var procRegistry = initTable[string, ProcRef]()
 
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
+proc evalInt(vm: VM, fp: int, curClosure: ProcRef, e: Expr): int      # 14 (27, R4)
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
 proc appendStrLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, piece: string, line: int)
 
@@ -159,6 +160,17 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
   try:
     for i in 0 ..< fn.params.len:
       # NOTE(design): no `let p = fn.params[i]`: that copies the ProcParamType (with its name string) on every call.
+      # Fast paths (27, R5): no temporary Val. They must store what `evalExpr` would return: an int literal, a plain
+      # int `+ - *`, or a copy of a local that holds no ref.
+      if i < argExprs.len and not fn.params[i].isVar:
+        let a = argExprs[i]
+        if a.kind == ekInt or (a.kind == ekBinary and a.wrapBits == 0 and a.fastOp in {fboAddInt, fboSubInt, fboMulInt}):
+          let n = vm.evalInt(callerFp, callerClosure, a)   # first: a nested call may grow vm.regs
+          vm.regs[newFp + paramOffset + i] = Val(kind: vkInt, vInt: n)
+          continue
+        if a.kind == ekIdent and a.vaKind == vaLocal and vm.regs[callerFp + a.vaSlot].kind < vkStr:
+          vm.regs[newFp + paramOffset + i] = vm.regs[callerFp + a.vaSlot]
+          continue
       var argVal: Val
       if i < argExprs.len:
         argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])   # non-var parameters are immutable, so sharing is safe
@@ -176,6 +188,13 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
     vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
     framePushed = true
     for st in fn.body:
+      # (27, R5) `return a + b` directly in the body. Other expressions keep the execStmt path.
+      if st.kind == skReturn and not st.retIsYield and not st.retExpr.isNil:
+        let e = st.retExpr
+        if e.kind == ekBinary and e.wrapBits == 0 and e.fastOp in {fboAddInt, fboSubInt, fboMulInt}:
+          let n = vm.evalInt(newFp, fn, e)
+          result = Val(kind: vkInt, vInt: n)
+          return
       let sig = vm.execStmt(newFp, fn, st)
       if sig.kind == sigReturn:
         if sig.hasRetVal:

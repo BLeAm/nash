@@ -203,3 +203,6 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `tryAssignInt` (15); conditions, range bounds, int operators and int assignments build no temporary `Val`. Tests n710-n712.
 - **Rev 189** (2026-12-23) `docs-perf-vm-r4-close` (docs only): rev 188 confirmed green (629 passed) and kept; numbers in 27.11.
   Next round R5.
+- **Rev 190** (2026-12-23) `perf-vm-5a-calls` + `perf-vm-5b-callee`, closed by `docs-perf-vm-r5-close`: simple arguments go
+  straight into their slot and `return` of an int `+ - *` skips `ExecSig` (12); a global callee is read without copying its
+  `Val` (14). Tests n713-n715. 632 passed; kept, numbers in 27.12. `tools/perf_probe.sh` now keeps the PGO test log.

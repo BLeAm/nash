@@ -1,0 +1,13 @@
+var f = (x: int) => x + 1
+echo f(2)
+f = (x: int) => x * 10
+echo f(2)
+proc down(n: int): int =
+  if n == 0:
+    return 0
+  return down(n - 1) + 2
+echo down(50)
+var total = 0
+for i in 0 ..< 100:
+  total += f(i)
+echo total
