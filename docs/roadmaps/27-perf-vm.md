@@ -88,8 +88,39 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 
 | Round | State | Notes |
 |---|---|---|
-| R0 | done except `perf` (blocked by `perf_event_paranoid`) | 27.9 |
-| R1 | delivered | `tools/build_release.sh` |
+| R0 | closed | 27.9, 27.10 |
+| R1 | closed | `tools/build_release.sh`; the same PGO steps in `perf_probe.sh` passed 626 tests |
+| R4 | closed, kept | 27.11 |
+| R5 | next | read roadmap 24: `ExecSig` slimming was dropped there at gate H |
+
+## 27.11 R4 results (maintainer, same machine and probe as 27.9)
+
+| case | base s before -> after | PGO s before -> after |
+|---|---|---|
+| `loop_math` | 0.311 -> 0.129 (-59%) | 0.239 -> 0.107 (-55%) |
+| `proc_calls` | 0.089 -> 0.071 (-20%) | 0.076 -> 0.063 (-17%) |
+| `seq_ops` | 0.186 -> 0.156 (-16%) | 0.194 -> 0.174 (-10%) |
+| `objects` | 0.265 -> 0.268 (+1%) | 0.256 -> 0.262 (+2%) |
+| `text_words` | 0.058 -> 0.057 (-2%) | 0.051 -> 0.051 (0%) |
+| `str_param` | 0.085 -> 0.085 (0%) | 0.082 -> 0.083 (+1%) |
+
+Tests: `run_tests.py` 629 passed, `check_sync.py` in sync (49 / 384 / 390).
+Open: the PGO training run of this probe reported 628 passed, 1 failed (test name not captured). A separate run with an
+instrumented build passed 629. If it shows up again, capture the name before anything else.
+
+## 27.10 R0 `perf` results (non-PGO `-g` build; percent of samples, sums of the listed symbols)
+
+| case | `evalExpr` | `execStmt` | `=destroy/copy/sink/wasMoved` | memset | other |
+|---|---|---|---|---|---|
+| `loop_math` | 33 | 18 | 23 | 17 | |
+| `proc_calls` | 24 | 14 | 30 | 10 | `callProc` 12 |
+| `seq_ops` | 20 | 7 | 28 | 11 | `sort` 12, `evalBuiltin` 4 |
+| `objects` | 17 | 4 | 13 | 6 | cycle collector about 16 |
+| `text_words` | 17 | 6 | 18 | 10 | `evalBuiltin` 10 |
+
+* Next round: R4. `loop_math` spends about 40% in value hooks and memset. HYPOTHESIS: many of them come from
+  temporary `Val`s of int / bool expressions. Check in 14 / 15 first; if they come from the statement signal, do R5.
+* R2 stays low priority (640 byte frame). R3 has weak evidence (`evalBuiltin` 4-10%).
 
 ## 27.9 R0 results (maintainer, Nim 2.4.5, gcc 15.2.0, x86_64, 15 runs)
 

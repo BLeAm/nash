@@ -198,3 +198,8 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 185** (2026-12-23) `docs-perf-vm-plan` (base `cb0dcdf`): roadmap 27 `perf-vm` (27), `tools/perf_probe.sh`,
   `bench.py --ratio`. No change in `src/`; not run.
 - **Rev 186** (2026-12-23) `perf-vm-1-pgo`: R0 results (27.9); `tools/build_release.sh` (gcc PGO). No change in `src/`.
+- **Rev 187** (2026-12-23) `docs-perf-vm-r0-close` (docs only): `perf` results (27.10); R0 and R1 closed; next round R4.
+- **Rev 188** (2026-12-23) `perf-vm-4-typed-eval` (base `5be7990`, NOT yet run by the maintainer): `evalInt` / `evalBool` (14) and
+  `tryAssignInt` (15); conditions, range bounds, int operators and int assignments build no temporary `Val`. Tests n710-n712.
+- **Rev 189** (2026-12-23) `docs-perf-vm-r4-close` (docs only): rev 188 confirmed green (629 passed) and kept; numbers in 27.11.
+  Next round R5.
