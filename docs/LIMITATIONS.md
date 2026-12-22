@@ -44,8 +44,10 @@ Known looseness (accepted for now; revisit when convenient):
 
 Known performance costs (found by reading the code, NOT profiled; profile before changing them): every read of a `string` variable
 copies the buffer (`Val` holds a Nim `string`, string literals are copied on each evaluation; since roadmap 26 S2, `s[i]`, `s[a .. b]` and `s.len` of a local / global
-string with pure operands read in place, and `add` / `&=` append in place; parameters, `len(s)`, other builtins and
-field / element strings still copy, see roadmap 26); `return <local>` deep-copies the value
+string with pure operands read in place, and `add` / `&=` append in place; since S3a so do `len`, `ord`, `find`, `contains`, `count`,
+`startsWith`, `endsWith` and `obj.field` / `xs[i]` strings. Deeper targets (`a.b.c`), tuple fields, table values and captured
+variables still copy. A by-value `string` argument is still copied once per call, so passing a long string to a proc in a
+loop is quadratic. Accepted when roadmap 26 closed, as was `loop_math` being about 12% slower than before S2); `return <local>` deep-copies the value
 (`cloneFor`); `execStmt` returns an `ExecSig` (about 48 bytes, with a `string` and a `Val`) for every statement; builtins are dispatched
 by `case name` at run time; `captureActiveFrames` copies the slots of every active frame when a closure is created; a local declared
 inside a block keeps its slot until the proc ends (only the end of a call releases it, section 10 item 13); object fields are found by

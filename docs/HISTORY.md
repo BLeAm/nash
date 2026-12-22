@@ -193,3 +193,5 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   str_find x2.0. Baseline comparisons use the Zig / musl build; loop_math +13% is open.
 - **Rev 183** (2026-12-22) `str-3b-borrow-exec` (roadmap 26 S3b; base `8a89be9`; NOT yet run by the maintainer): a call
   moves the argument into the callee slot (one string copy less); tests n688-n689.
+- **Rev 184** (2026-12-22) `docs-str-confirm` (docs only): S3b green (626 tests); roadmap 26 closed, S4 not planned.
+  Accepted: `str_param` quadratic, `loop_math` about +12%. A `noinline` experiment was slower and was reverted.

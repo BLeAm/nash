@@ -3,6 +3,8 @@
 > Part of the Nash documentation set; the section map is in [../../ARCHITECTURE.md](../../ARCHITECTURE.md).
 > **Read this file first when you start or continue a round in a fresh chat.** It is the shared memory of this work (R8).
 > Suggested branch: `perf-string-read`, from `master`.
+>
+> **CLOSED at rev 184** (2026-12-22). S4 is not planned (Q2: no). Open this file again only for the case in the last note of 26.10.
 
 ## 26.1 Goal and non-goals
 
@@ -133,8 +135,8 @@ Maintainer's prompt: *"ทำ Round S3b (`str-3b-borrow-exec`) ของ Section
 | add | in place: green (616 tests, `&=` too) | n700-n704 | `add(var string, string)` (green at 614 before the in-place change); `str_append` scales x2.0 (confirmed after S1 + in place) |
 | S2 | green (621 tests) | n680-n684 | 14: `strReadVar` / `strReadSlot` / `strReadPureInt`; `s[i]`, `s[a .. b]`, `s.len` of a local / global string |
 | S3a | green (624 tests) | n685-n687 | 13: `strOperand` / `strReadPair`; 14 uses them |
-| S3b | delivered, not run | n688-n689 | 12: `move` into the slot. `str_param` stays quadratic (Q2); gate 3 open |
-| S4 | not planned unless the gate fails | n690-n699 | |
+| S3b | green (626 tests) | n688-n689 | 12: `move` into the slot. `str_param` stays quadratic |
+| S4 | not planned (maintainer, Q2: no) | n690-n699 unused | |
 
 ## 26.8 Later candidates (NOT part of this roadmap)
 
@@ -202,3 +204,13 @@ Questions for the maintainer (unanswered = default):
 * (S3b) `for` over a string: unchanged, guard test n688.
 * (S3b) `assignLVal`: not changed. `xs[i] = v` does copy the old element (`sqGet` in the argument of `applyAssignOp`), but
   each stored string is overwritten at most once, so this costs at most as much as writing it did (no growth in order).
+* (S3b result) 626 passed, check_sync in sync (49 / 384 / 390); REPL tests not reported for this round.
+  `str_param --scale 4`: 1.223 s, x4.1 (2.189 s after S2). `str_for --scale 40`: x2.0.
+* (close, gate 1) Met except `str_param`: accepted as a known cost (section 15).
+* (close, gate 3) `loop_math` is over the 5% limit and is accepted. 15 runs on the same baseline: commit before S2 +1%, S3b +12%,
+  so S2-S3b cause it; the round and the mechanism are NOT known. `proc_calls` +0%, `seq_ops` -0%.
+* (close, do NOT retry blindly) Moving the fast paths of `evalExpr` into `noinline` procs with a `var Val` result passed
+  626 tests but was much worse: loop_math +45%, proc_calls +28%, seq_ops +17%. Reverted. The speed of `evalExpr` is very
+  sensitive to its shape; measure every change to it.
+* (reopen) If real scripts pass large strings (hundreds of KB or more) into procs inside loops, for example a hand-written
+  lexer `peek(src, pos)`, plan S4 (option B) again. Workaround until then: read a global string directly.

@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 183** (2026-12-22). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 184** (2026-12-22). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -40,7 +40,7 @@ Until rev 116 this was one 373 KB file. It is now split by purpose. **Section nu
 | 23 | Native `math`, `random`, `stats` modules, float formatting, packed `seq[float]` — roadmap and status | `docs/roadmaps/23-math-random-stats.md` |
 | 24 | Performance tune: range boundaries, O(1) `in` range, VM hot-path guards, measured dispatch work — roadmap and status | `docs/roadmaps/24-perf-tune.md` |
 | 25 | Nim-style templates: `template`, `{.inject.}` / `{.gensym.}` / `{.dirty.}`, pragma syntax, block arguments — roadmap and status | `docs/roadmaps/25-templates.md` |
-| 26 | Cheap string reads (performance) — roadmap and status | `docs/roadmaps/26-perf-string-read.md` |
+| 26 | Cheap string reads (performance) — roadmap and status (closed) | `docs/roadmaps/26-perf-string-read.md` |
 | 14.9 (work board table) | moved out of section 14 | `docs/STATUS.md` |
 | — | Last verified state, completed features | `docs/STATUS.md` |
 | — | Revision history (rev 1 …) | `docs/HISTORY.md` |
