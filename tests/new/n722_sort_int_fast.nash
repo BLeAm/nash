@@ -1,0 +1,21 @@
+var xs = @[5, -3, 9, 0, 5, -3, 7]
+let ys = sorted(xs)
+echo ys
+echo xs
+xs.sort()
+echo xs
+
+var e: seq[int] = @[]
+echo sorted(e)
+
+var s = {3, 1, 2}
+s.sort()
+echo toSeq(s)
+
+var u = @[18446744073709551615'u64, 1'u64]
+u.sort()
+echo u
+
+var b: seq[byte] = @[200, 3, 10]
+b.sort()
+echo b

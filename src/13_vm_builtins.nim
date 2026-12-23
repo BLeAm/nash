@@ -116,18 +116,38 @@ proc strReadPureInt(e: Expr): bool =
       strReadPureInt(e.binLeft) and strReadPureInt(e.binRight)
   else: false
 
+# 27 R6c: the same borrow (INVARIANT 1-3) for object fields. `{.cursor.}` = no reference count change.
+proc objOperand(vm: VM, fp: int, curClosure: ProcRef, e: Expr): ptr Val =
+  ## The object Val named by `obj` or `xs[i]` (`obj`, `xs` plain variables, pure index). nil = not borrowable.
+  if strReadVar(e):
+    let p = vm.strReadSlot(fp, e)
+    if p[].kind == vkObject: return p
+  elif e.kind == ekIndex and strReadVar(e.idxTarget) and vm.strReadSlot(fp, e.idxTarget)[].kind == vkSeq and
+       strReadPureInt(e.idxExpr):
+    let k = vm.evalExpr(fp, curClosure, e.idxExpr).vInt
+    let xs {.cursor.} = vm.strReadSlot(fp, e.idxTarget)[].vSeq
+    let i = if e.idxFromBack: sqLen(xs) - k else: k
+    if not xs.isPacked and i >= 0 and i < xs.data.len and xs.data[i].kind == vkObject: return addr xs.data[i]
+  return nil
+
+proc borrowField(vm: VM, fp: int, curClosure: ProcRef, e: Expr): ptr Val =
+  ## The stored Val of the field named by the `ekDot` node `e`. nil = take the general path, which reports every error
+  ## and handles case objects and the `name` of an exception.
+  let o = vm.objOperand(fp, curClosure, e.dotTarget)
+  if o.isNil or o[].vObj.typ.discName.len != 0: return nil
+  let i = o[].vObj.fields.findField(e.dotField)
+  if i < 0: return nil
+  return addr o[].vObj.fields.items[i].val
+
 proc strOperand(vm: VM, fp: int, curClosure: ProcRef, e: Expr): ptr Val =
   ## The string Val named by `s`, `obj.field` or `xs[i]` (`s`, `obj`, `xs` plain variables), read in place.
   ## nil = not borrowable: the caller takes its general path.
   if strReadVar(e):
     let p = vm.strReadSlot(fp, e)
     if p[].kind == vkStr: return p
-  elif e.kind == ekDot and strReadVar(e.dotTarget):
-    let o = vm.strReadSlot(fp, e.dotTarget)
-    # variant objects keep the general path: it checks that the field is active
-    if o[].kind == vkObject and o[].vObj.typ.discName.len == 0 and o[].vObj.fields.hasKey(e.dotField):
-      let i = o[].vObj.fields.findField(e.dotField)
-      if o[].vObj.fields.items[i].val.kind == vkStr: return addr o[].vObj.fields.items[i].val
+  elif e.kind == ekDot:
+    let p = vm.borrowField(fp, curClosure, e)
+    if not p.isNil and p[].kind == vkStr: return p
   elif e.kind == ekIndex and strReadVar(e.idxTarget) and vm.strReadSlot(fp, e.idxTarget)[].kind == vkSeq and
        strReadPureInt(e.idxExpr):
     let k = vm.evalExpr(fp, curClosure, e.idxExpr).vInt
@@ -299,6 +319,18 @@ proc addAppends(args: seq[Expr]): bool =
 
 # CONTRACT(evalBuiltin): no closure inside `evalBuiltin`. A closure that captures one of its parameters or locals makes Nim
 # allocate the environment on the heap at EVERY builtin call; put it in a proc of its own, like this one (24, P5).
+# `sort` without a compare proc. 27 R7: plain ints (no uint64 flag) are sorted as an int array; equal ints cannot be
+# told apart, so the result is the same as the stable sort with `cmpVals`.
+proc sortDefault(items: var seq[Val]) =
+  for i in 0 ..< items.len:
+    if items[i].kind != vkInt or items[i].vUns:
+      items.sort(cmpVals)
+      return
+  var keys = newSeq[int](items.len)
+  for i in 0 ..< items.len: keys[i] = items[i].vInt
+  keys.sort()
+  for i in 0 ..< items.len: items[i].vInt = keys[i]
+
 proc sortByProc(vm: VM, items: var seq[Val], sortFn: ProcRef) =
   items.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
 
@@ -1334,7 +1366,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if args.len == 2:
         vm.sortByProc(sortItems, av(1).vProc)
       else:
-        sortItems.sort(cmpVals)
+        sortItems.sortDefault()
       if name == "sorted":
         return (true, newSeqVal(cloneElems(sortItems)))
       if sortSrc.kind == vkTable:

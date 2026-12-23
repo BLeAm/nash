@@ -85,6 +85,12 @@ proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, 
     else: discard
 
   of ekDot:
+    let f = vm.borrowField(fp, curClosure, target)
+    if not f.isNil:
+      # a separate local: the result must not be built in the slot it is read from
+      let nv = applyAssignOp(op, f[], rhs)
+      f[] = nv
+      return
     let t = vm.evalExpr(fp, curClosure, target.dotTarget)
     let fname = target.dotField
     case t.kind
@@ -296,6 +302,33 @@ proc execMutFor(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     inc idx
   ExecSig(kind: sigNone)
 
+# `x = <int op>`, `x += <int>`, `x -= <int>` on an int local / global: the slot is updated in place (27, R4).
+# INVARIANT: returns false only BEFORE anything is evaluated, so the general path never evaluates twice.
+proc tryAssignInt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): bool =
+  let target = s.asgnTarget
+  if target.kind != ekIdent or target.vaKind notin {vaLocal, vaGlobal}: return false
+  let rhs = s.asgnVal
+  if rhs.typ.isNil or rhs.typ.kind != tkInt: return false
+  var op = 0
+  if s.asgnOp == "=":
+    if not isPlainIntOp(rhs): return false
+  elif s.asgnOp == "+=": op = 1
+  elif s.asgnOp == "-=": op = 2
+  else: return false
+  let isLocal = target.vaKind == vaLocal
+  let kind = if isLocal: vm.regs[fp + target.vaSlot].kind else: vm.globals[target.vaSlot].kind
+  if kind != vkInt: return false
+  let n = vm.evalInt(fp, curClosure, rhs)
+  # the address is taken AFTER the evaluation: a call in `rhs` may grow `vm.regs`
+  let p = if isLocal: addr vm.regs[fp + target.vaSlot] else: addr vm.globals[target.vaSlot]
+  case op
+  of 1: p[].vInt += n
+  of 2: p[].vInt -= n
+  else:
+    p[].vInt = n
+    p[].vUns = false
+  true
+
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
   case s.kind
   of skGroup:
@@ -343,6 +376,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
         procRegistry[s.varNames[0]] = v.vProc
 
   of skAssign:
+    if vm.tryAssignInt(fp, curClosure, s): return
     var rhs = vm.callUfcsOrExpr(fp, curClosure, s.asgnVal)
     if s.asgnOp == "=": rhs = cloneFor(s.asgnVal, rhs)
     vm.assignLVal(fp, curClosure, s.asgnTarget, s.asgnOp, rhs, s.line)
@@ -361,7 +395,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
     # NOTE(design): index access on purpose; `for br in s.ifBranches` binds a COPY of the (cond, body) tuple, i.e. a
     # seq allocation plus a refcount per statement, on every execution of an `if`.
     for bi in 0 ..< s.ifBranches.len:
-      if vm.callUfcsOrExpr(fp, curClosure, s.ifBranches[bi].cond).vBool:
+      if vm.evalBool(fp, curClosure, s.ifBranches[bi].cond):
         for si in 0 ..< s.ifBranches[bi].body.len:
           let sig = vm.execStmt(fp, curClosure, s.ifBranches[bi].body[si])
           if sig.kind != sigNone: return sig
@@ -371,7 +405,7 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
       if sig.kind != sigNone: return sig
 
   of skWhile:
-    while vm.callUfcsOrExpr(fp, curClosure, s.whileCond).vBool:
+    while vm.evalBool(fp, curClosure, s.whileCond):
       for st in s.whileBody:
         let sig = vm.execStmt(fp, curClosure, st)
         if sig.kind == sigReturn: return sig
@@ -398,9 +432,9 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
     if s.forCount != 0:
       let ca = s.forIter.callArgs
-      let a0 = vm.callUfcsOrExpr(fp, curClosure, ca[0]).vInt
-      let b0 = vm.callUfcsOrExpr(fp, curClosure, ca[1]).vInt
-      let step = if ca.len == 3: vm.callUfcsOrExpr(fp, curClosure, ca[2]).vInt else: 1
+      let a0 = vm.evalInt(fp, curClosure, ca[0])
+      let b0 = vm.evalInt(fp, curClosure, ca[1])
+      let step = if ca.len == 3: vm.evalInt(fp, curClosure, ca[2]) else: 1
       if step <= 0: rfail("countup/countdown step must be positive", s.line)
       var cidx = a0
       while (if s.forCount == 1: cidx <= b0 else: cidx >= b0):
@@ -422,8 +456,8 @@ proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig =
 
     # Fast zero-allocation integer range loop
     if s.forIsRange:
-      let lo = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binLeft).vInt
-      let rawHi = vm.callUfcsOrExpr(fp, curClosure, s.forIter.binRight).vInt
+      let lo = vm.evalInt(fp, curClosure, s.forIter.binLeft)
+      let rawHi = vm.evalInt(fp, curClosure, s.forIter.binRight)
       let hasItems = if s.forRangeIncl: lo <= rawHi else: lo < rawHi
       if hasItems:
         # INVARIANT: `hi` is computed only for a non-empty range (lo < rawHi, so rawHi > low(int)), and idx is

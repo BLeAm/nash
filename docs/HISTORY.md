@@ -195,3 +195,38 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   moves the argument into the callee slot (one string copy less); tests n688-n689.
 - **Rev 184** (2026-12-22) `docs-str-confirm` (docs only): S3b green (626 tests); roadmap 26 closed, S4 not planned.
   Accepted: `str_param` quadratic, `loop_math` about +12%. A `noinline` experiment was slower and was reverted.
+- **Rev 185** (2026-12-23) `docs-perf-vm-plan` (base `cb0dcdf`): roadmap 27 `perf-vm` (27), `tools/perf_probe.sh`,
+  `bench.py --ratio`. No change in `src/`; not run.
+- **Rev 186** (2026-12-23) `perf-vm-1-pgo`: R0 results (27.9); `tools/build_release.sh` (gcc PGO). No change in `src/`.
+- **Rev 187** (2026-12-23) `docs-perf-vm-r0-close` (docs only): `perf` results (27.10); R0 and R1 closed; next round R4.
+- **Rev 188** (2026-12-23) `perf-vm-4-typed-eval` (base `5be7990`, NOT yet run by the maintainer): `evalInt` / `evalBool` (14) and
+  `tryAssignInt` (15); conditions, range bounds, int operators and int assignments build no temporary `Val`. Tests n710-n712.
+- **Rev 189** (2026-12-23) `docs-perf-vm-r4-close` (docs only): rev 188 confirmed green (629 passed) and kept; numbers in 27.11.
+  Next round R5.
+- **Rev 190** (2026-12-23) `perf-vm-5a-calls` + `perf-vm-5b-callee`, closed by `docs-perf-vm-r5-close`: simple arguments go
+  straight into their slot and `return` of an int `+ - *` skips `ExecSig` (12); a global callee is read without copying its
+  `Val` (14). Tests n713-n715. 632 passed; kept, numbers in 27.12. `tools/perf_probe.sh` now keeps the PGO test log.
+- **Rev 191** (2026-12-23) `docs-perf-vm-r6a-result` (docs only): `perf-vm-6a-field-hint` measured by the maintainer
+  (`objects` -6%, RSS unchanged, no case more than 2% slower) and reverted; R6b design in 27.13.
+- **Rev 192** (2026-12-23) `perf-vm-6c-borrow-field` (roadmap 27 R6c, base `9dd7597`; NOT yet run by the maintainer):
+  profile findings, design and plan in 27.14; `obj.field` / `xs[i].field` are read and assigned in place (13, 14, 15).
+  No behaviour change intended; tests n719-n721.
+- **Rev 193** (2026-12-23) `docs-perf-vm-r6c-close` (docs only): R6c green (635 tests, 34 REPL tests) and kept:
+  `objects` -24%, peak RSS 60 -> 49 MB (27.15). R6 closed.
+- **Rev 194** (2026-12-23) `docs-perf-vm-r3-plan` (docs only): plan and handoff of round R3 (27.16); `seq_ops` (1.92,
+  target 1.5) is also still above its target, which 27.15 did not say.
+- **Rev 195** (2026-12-23) `perf-vm-7-int-sort` (NOT yet run by the maintainer): R3 closed at its gate (27.17); the
+  default sort of plain ints uses an int array (13); test n722. No behaviour change intended.
+- **Rev 196** (2026-12-23) `docs-perf-vm-r7-result` (docs only): `seq_ops` -25% with R7 (1.28 x Python); `proc_calls`
+  +7% against after-R6c, +12% against before-R6c, to be checked (27.18).
+- **Rev 197** (2026-12-23) `docs-perf-vm-r7-close` (docs only): `perf stat` shows equal instruction counts for
+  `proc_calls` with and without R7; R7 kept (27.18).
+- **Rev 198** (2026-12-23) `docs-perf-vm-r7-tests` (docs only): R7 green: 636 tests, 34 REPL tests, `check_sync.py`
+  in sync.
+- **Rev 199** (2026-12-23) `docs-perf-vm-close` (docs only): final probe, PGO training run green (636), R2 dropped,
+  roadmap 27 closed (27.19).
+- **Rev 200** (2026-12-23) `docs-str-share-plan` (docs only): roadmap 28, string copies at proc calls (measured, planned).
+- **Rev 201** (2026-12-23) `str-share-s0-var-copies` (base `e36d711`; NOT yet run by the maintainer): fewer copies of a
+  `var string` argument (12); test n723. No behaviour change.
+- **Rev 202** (2026-12-23) `docs-str-share-s0-result` (docs only): S0 green (637 tests); a `var string` argument costs
+  the same as a value argument (before: about 4 times).

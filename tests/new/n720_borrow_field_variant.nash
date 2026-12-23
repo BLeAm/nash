@@ -1,0 +1,18 @@
+type Kind = enum
+  kA, kB
+
+type Shape = object
+  id: int
+  case kind: Kind
+  of kA:
+    a: int
+  of kB:
+    b: string
+
+var xs: seq[Shape] = @[Shape(id: 1, kind: kA, a: 5), Shape(id: 2, kind: kB, b: "bee")]
+xs[0].a += 1
+echo xs[0].id, " ", xs[0].a
+echo xs[1].id, " ", xs[1].b, " ", xs[1].b.len
+xs[0].kind = kB
+xs[0].b = "new"
+echo xs[0].b

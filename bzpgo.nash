@@ -1,0 +1,49 @@
+#!/usr/bin/env nash
+putEnv('LLVM_PROFILE_FILE',"app.profraw")
+if fileExists('config.nims'):
+  !mv config.nims config.nims.bak
+defer:
+  if 'config.nims.bak'.fileExists:
+    !mv config.nims.bak config.nims
+var
+  argv = parseArgs()
+  cmd = try: argv.rest[0] except: ""
+  oName = try: args()[1] except: "nash_zig_pgo"
+  params = [
+    "--cc:clang",
+    "-d:danger",
+    "--opt:speed",
+
+    &"-o:./{oName}"
+  ]
+
+let ltarget = "-target x86_64-linux-musl"
+
+case cmd
+  of "gen":
+    params = params.concat([
+      &'--passC:"-O3 -march=native -flto -fprofile-generate"',
+      &'--passL:"-O3 -march=native -flto -fprofile-generate"'
+    ])
+    !nim c {params.join(' ')} nash
+  of "convert":
+    !llvm-profdata merge -output=app.profdata app.profraw
+  of "apply":
+    params = params.concat([
+      '--clang.exe="zigcc"',
+      '--clang.linkerexe="zigcc"',
+      &'--passC:"-O3 -march=native -flto -fprofile-use=app.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date {ltarget}"',
+      &'--passL:"-O3 -march=native -flto -fprofile-use=app.profdata -s {ltarget}"'
+    ])
+    !nim c {params.join(' ')} nash
+  of "run":
+    !python3 run_tests.py --nash /repos/nsh/nash_zig_pgo
+    !python3 tools/bench_kit/bench.py --runs 15 --nash /repos/nsh/nash_zig_pgo
+  else:
+    echo """cmd:
+      - gen
+      - run
+      - convert
+      - apply
+    """
+    quit(0)

@@ -1,0 +1,5 @@
+# expect-error: Integer division by zero
+var d = 0
+var q = 0
+q = 10 div d
+echo q

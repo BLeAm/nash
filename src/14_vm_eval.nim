@@ -68,6 +68,76 @@ proc evalWrapped(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   # wrapToBits (13) leaves 64 bits unchanged; only uint64 has that width here, and its result carries the flag
   Val(kind: vkInt, vInt: wrapToBits(n, int(e.wrapBits), e.wrapUns), vUns: e.wrapBits == 64)
 
+# The operators whose result is a plain int (vUns = false) and whose operands are read as `.vInt`.
+# CONTRACT(14->14,15): `evalInt` handles every member itself; evalExpr delegates these to it, so it must never fall back to
+# evalExpr for one of them (endless recursion).
+const intFastOps = {fboAddInt, fboSubInt, fboMulInt, fboDivInt, fboModInt, fboAndInt, fboOrInt, fboXorInt,
+                    fboShlInt, fboShrInt, fboAshrInt}
+
+proc isPlainIntOp(e: Expr): bool {.inline.} =
+  e.kind == ekBinary and e.wrapBits == 0 and e.fastOp in intFastOps
+
+# `evalExpr(e).vInt` for an int expression, without building a temporary Val on the common paths (27, R4).
+proc evalInt(vm: VM, fp: int, curClosure: ProcRef, e: Expr): int =
+  case e.kind
+  of ekInt: return e.intVal
+  of ekIdent:
+    case e.vaKind
+    of vaLocal: return vm.regs[fp + e.vaSlot].vInt
+    of vaGlobal: return vm.globals[e.vaSlot].vInt
+    else: discard
+  of ekBinary:
+    if isPlainIntOp(e):
+      let l = vm.evalInt(fp, curClosure, e.binLeft)
+      let r = vm.evalInt(fp, curClosure, e.binRight)
+      case e.fastOp
+      of fboAddInt: return l + r
+      of fboSubInt: return l - r
+      of fboMulInt: return l * r
+      of fboDivInt:
+        if r == 0: rfail("Integer division by zero", e.line, "DivByZeroDefect")
+        return l div r
+      of fboModInt:
+        if r == 0: rfail("Modulo by zero", e.line, "DivByZeroDefect")
+        return l mod r
+      of fboAndInt: return l and r
+      of fboOrInt: return l or r
+      of fboXorInt: return l xor r
+      of fboShlInt: return nashShl(l, r, e.line)
+      of fboShrInt: return nashShr(l, r, e.line)
+      of fboAshrInt: return nashAshr(l, r, e.line)
+      else: discard
+  else: discard
+  vm.evalExpr(fp, curClosure, e).vInt
+
+# `evalExpr(e).vBool` for a bool expression. CONTRACT(14->14): as above, for the six int comparisons.
+proc evalBool(vm: VM, fp: int, curClosure: ProcRef, e: Expr): bool =
+  case e.kind
+  of ekBool: return e.boolVal
+  of ekIdent:
+    case e.vaKind
+    of vaLocal: return vm.regs[fp + e.vaSlot].vBool
+    of vaGlobal: return vm.globals[e.vaSlot].vBool
+    else: discard
+  of ekBinary:
+    if e.wrapBits == 0:
+      case e.fastOp
+      of fboEqInt, fboNeInt, fboLtInt, fboLeInt, fboGtInt, fboGeInt:
+        let l = vm.evalInt(fp, curClosure, e.binLeft)
+        let r = vm.evalInt(fp, curClosure, e.binRight)
+        case e.fastOp
+        of fboEqInt: return l == r
+        of fboNeInt: return l != r
+        of fboLtInt: return l < r
+        of fboLeInt: return l <= r
+        of fboGtInt: return l > r
+        else: return l >= r
+      of fboAnd: return vm.evalBool(fp, curClosure, e.binLeft) and vm.evalBool(fp, curClosure, e.binRight)
+      of fboOr: return vm.evalBool(fp, curClosure, e.binLeft) or vm.evalBool(fp, curClosure, e.binRight)
+      else: discard
+  else: discard
+  vm.evalExpr(fp, curClosure, e).vBool
+
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   case e.kind
   of ekInt: Val(kind: vkInt, vInt: e.intVal)
@@ -101,7 +171,7 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     let raw = vm.evalExpr(fp, curClosure, e.fjExpr).vStr
     fromJsonFast(raw, e.fjTargetType, e.line)
   of ekIfExpr:
-    if vm.evalExpr(fp, curClosure, e.ifeCond).vBool: vm.evalExpr(fp, curClosure, e.ifeThen)
+    if vm.evalBool(fp, curClosure, e.ifeCond): vm.evalExpr(fp, curClosure, e.ifeThen)
     else: vm.evalExpr(fp, curClosure, e.ifeElse)
   of ekUnary:
     if e.wrapBits != 0: return vm.evalWrapped(fp, curClosure, e)
@@ -118,22 +188,9 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
   of ekBinary:
     if e.wrapBits != 0: return vm.evalWrapped(fp, curClosure, e)
     case e.fastOp
-    of fboAddInt:
-      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt + vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboSubInt:
-      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt - vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboMulInt:
-      return Val(kind: vkInt, vInt: vm.evalExpr(fp, curClosure, e.binLeft).vInt * vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboDivInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      if r == 0: rfail("Integer division by zero", e.line, "DivByZeroDefect")
-      return Val(kind: vkInt, vInt: l div r)
-    of fboModInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      if r == 0: rfail("Modulo by zero", e.line, "DivByZeroDefect")
-      return Val(kind: vkInt, vInt: l mod r)
+    of fboAddInt, fboSubInt, fboMulInt, fboDivInt, fboModInt, fboAndInt, fboOrInt, fboXorInt,
+       fboShlInt, fboShrInt, fboAshrInt:
+      return Val(kind: vkInt, vInt: vm.evalInt(fp, curClosure, e))
     of fboAddFloat:
       return Val(kind: vkFloat, vFloat: vm.evalExpr(fp, curClosure, e.binLeft).vFloat + vm.evalExpr(fp, curClosure, e.binRight).vFloat)
     of fboSubFloat:
@@ -147,18 +204,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let rf = if rv.kind == vkInt: float(rv.vInt) else: rv.vFloat
       if rf == 0.0: rfail("Division by zero", e.line, "DivByZeroDefect")
       return Val(kind: vkFloat, vFloat: lf / rf)
-    of fboEqInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt == vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboNeInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt != vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboLtInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt < vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboLeInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt <= vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboGtInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt > vm.evalExpr(fp, curClosure, e.binRight).vInt)
-    of fboGeInt:
-      return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vInt >= vm.evalExpr(fp, curClosure, e.binRight).vInt)
+    of fboEqInt, fboNeInt, fboLtInt, fboLeInt, fboGtInt, fboGeInt:
+      return Val(kind: vkBool, vBool: vm.evalBool(fp, curClosure, e))
     of fboLtFloat:
       return Val(kind: vkBool, vBool: vm.evalExpr(fp, curClosure, e.binLeft).vFloat < vm.evalExpr(fp, curClosure, e.binRight).vFloat)
     of fboLeFloat:
@@ -184,34 +231,10 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
       let l = vm.evalExpr(fp, curClosure, e.binLeft)
       if l.vBool: return l
       return vm.evalExpr(fp, curClosure, e.binRight)
-    of fboAndInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: l and r)
-    of fboOrInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: l or r)
-    of fboXorInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: l xor r)
     of fboXorBool:
       let l = vm.evalExpr(fp, curClosure, e.binLeft).vBool
       let r = vm.evalExpr(fp, curClosure, e.binRight).vBool
       return Val(kind: vkBool, vBool: l xor r)
-    of fboShlInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: nashShl(l, r, e.line))
-    of fboShrInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: nashShr(l, r, e.line))
-    of fboAshrInt:
-      let l = vm.evalExpr(fp, curClosure, e.binLeft).vInt
-      let r = vm.evalExpr(fp, curClosure, e.binRight).vInt
-      return Val(kind: vkInt, vInt: nashAshr(l, r, e.line))
     of fboOf:
       let lv = vm.evalExpr(fp, curClosure, e.binLeft)
       if lv.kind != vkObject: return Val(kind: vkBool, vBool: false)
@@ -410,6 +433,8 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if e.dotField == "len" and e.dotTarget.kind in {ekIdent, ekDot, ekIndex}:
       let p = vm.strOperand(fp, curClosure, e.dotTarget)
       if not p.isNil: return Val(kind: vkInt, vInt: p[].vStr.len)
+    let f = vm.borrowField(fp, curClosure, e)
+    if not f.isNil: return f[]            # a copy of the field, as before
     let t = vm.evalExpr(fp, curClosure, e.dotTarget)
     if t.kind == vkVoid:
       rfail("nil dereference: cannot read '." & e.dotField & "' of nil", e.line, "NilAccessDefect")
@@ -531,6 +556,12 @@ proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val =
     if e.callTarget.kind == ekIdent and not e.callUser:
       let (isB, bv) = vm.evalBuiltin(fp, curClosure, e.callTarget.identName, e.callArgs, e.line)
       if isB: return bv
+
+    # (27, R5) a proc named by a global: take the ProcRef alone, not a copy of the whole Val. `callee` keeps the proc
+    # alive even if the global is reassigned during the call.
+    if e.callTarget.kind == ekIdent and e.callTarget.vaKind == vaGlobal:
+      let callee = vm.globals[e.callTarget.vaSlot].vProc
+      return vm.callProc(fp, curClosure, callee, e.callArgs, e.line)
 
     let fnVal = vm.evalExpr(fp, curClosure, e.callTarget)
     vm.callProc(fp, curClosure, fnVal.vProc, e.callArgs, e.line)

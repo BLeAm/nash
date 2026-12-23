@@ -1,0 +1,20 @@
+var g = 1
+proc bump(): int =
+  g = g * 10
+  result = g
+var x = 0
+x = g + bump()
+echo x
+x += bump()
+echo x
+x = bump() - g
+echo x
+var calls = 0
+proc yes(): bool =
+  calls += 1
+  result = true
+if 1 > 2 and yes():
+  echo "no"
+if 1 < 2 or yes():
+  echo "short"
+echo calls

@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 184** (2026-12-22). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 202** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -41,6 +41,7 @@ Until rev 116 this was one 373 KB file. It is now split by purpose. **Section nu
 | 24 | Performance tune: range boundaries, O(1) `in` range, VM hot-path guards, measured dispatch work — roadmap and status | `docs/roadmaps/24-perf-tune.md` |
 | 25 | Nim-style templates: `template`, `{.inject.}` / `{.gensym.}` / `{.dirty.}`, pragma syntax, block arguments — roadmap and status | `docs/roadmaps/25-templates.md` |
 | 26 | Cheap string reads (performance) — roadmap and status (closed) | `docs/roadmaps/26-perf-string-read.md` |
+| 27 | VM speed and memory (`perf-vm`) — roadmap and status | `docs/roadmaps/27-perf-vm.md` |
 | 14.9 (work board table) | moved out of section 14 | `docs/STATUS.md` |
 | — | Last verified state, completed features | `docs/STATUS.md` |
 | — | Revision history (rev 1 …) | `docs/HISTORY.md` |
@@ -187,6 +188,7 @@ Errors: compile-time `cfail(kind, msg, line, file)` raises `NashCompileError`; r
   discriminant changes. Create one with `initFieldMap(capacity)`, never with `initOrderedTable`. Entry keys are interned (`internField`, 04): one shared,
   never-freed copy per distinct field name, so an entry holds a pointer instead of its own string; the API still takes/yields `string`,
   `rawPairs`/`findRaw` work on the interned pointers (equality, clone). Every key must come from `internField` (`[]=` does it).
+  `borrowField` (13) reads and assigns `obj.field` / `xs[i].field` in place; its contract is the string borrow's (INVARIANT 1-3).
 * `Token` (06): `kind`, `lexeme`, `line`. `Parser` (07): `toks`, `pos`, `prevLine`, `file`; helpers `cur`,
   `advance`, `match`, `expect`, `peek`.
 

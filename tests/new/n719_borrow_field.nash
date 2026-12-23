@@ -1,0 +1,38 @@
+type Item = object
+  qty: int
+  name: string
+  tags: seq[string]
+
+type Node = ref object
+  n: int
+
+var one = Item(qty: 1, name: "solo")
+one.qty += 2
+echo one.qty, " ", one.name.len
+
+proc run() =
+  var items: seq[Item] = @[]
+  for i in 0 ..< 3:
+    items.add(Item(qty: i, name: "item"))
+  var total = 0
+  for i in 0 ..< items.len:
+    items[i].qty += 1
+    total += items[i].qty * items[i].name.len
+  echo total
+  var dup = items
+  dup[0].qty = 50
+  dup[0].name = "changed"
+  echo items[0].qty, " ", items[0].name, " ", dup[0].qty, " ", dup[0].name
+  items[^1].qty -= 1
+  items[^1].tags.add("x")
+  echo items[^1].qty, " ", items[2].tags.len, " ", items[1].name[0], " ", items[1].name[1 .. 2]
+  var names = items[0].tags
+  names.add("y")
+  echo names.len, " ", items[0].tags.len
+
+run()
+
+var a = Node(n: 1)
+var nodes: seq[Node] = @[a, a]
+nodes[0].n += 4
+echo a.n, " ", nodes[1].n

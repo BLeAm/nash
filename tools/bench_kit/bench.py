@@ -72,6 +72,7 @@ def main():
     ap.add_argument("--scale", type=int, default=1, help="multiply every N")
     ap.add_argument("--save")
     ap.add_argument("--compare")
+    ap.add_argument("--ratio", action="store_true", help="nash / python, startup subtracted")
     a = ap.parse_args()
 
     nash = shutil.which(a.nash) or os.path.abspath(a.nash)
@@ -86,13 +87,13 @@ def main():
     results = {}
 
     base = {}                      # startup time of each language, subtracted for --scaling
-    if a.scaling:
+    if a.scaling or a.ratio:
         with tempfile.TemporaryDirectory() as tmp:
             for lang in langs:
                 base[lang] = measure(langs[lang] + [prepare("startup", lang, 1, tmp)], a.runs, a.timeout).get("time", 0)
 
     head = "%-12s" % "case" + "".join("%18s" % l for l in langs)
-    print(head + ("   nash vs saved" if old else ""))
+    print(head + ("   nash vs saved" if old else "") + ("   nash/py" if a.ratio else ""))
     with tempfile.TemporaryDirectory() as tmp:
         for case in a.cases or ORDER:
             row, line, problems, want = {}, "%-12s" % case, [], None
@@ -123,6 +124,10 @@ def main():
             prev = old.get(case, {}).get("nash", {}).get("time")
             if prev and "time" in row["nash"]:
                 line += "   %+.0f%%" % ((row["nash"]["time"] / prev - 1) * 100)
+            if a.ratio and case != "startup" and all("time" in row[l] for l in ("nash", "python")):
+                num = row["nash"]["time"] - base["nash"]
+                den = row["python"]["time"] - base["python"]
+                line += "   %.2f" % (num / den) if den > 0.01 else "   (small)"
             print(line, flush=True)
             for pr in problems:
                 print(pr)

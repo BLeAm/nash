@@ -111,6 +111,7 @@ var procRegistry = initTable[string, ProcRef]()
 
 proc evalExpr(vm: VM, fp: int, curClosure: ProcRef, e: Expr): Val
 proc execStmt(vm: VM, fp: int, curClosure: ProcRef, s: Stmt): ExecSig
+proc evalInt(vm: VM, fp: int, curClosure: ProcRef, e: Expr): int      # 14 (27, R4)
 proc assignLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, op: string, rhs: Val, line: int)
 proc appendStrLVal(vm: VM, fp: int, curClosure: ProcRef, target: Expr, piece: string, line: int)
 
@@ -159,6 +160,17 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
   try:
     for i in 0 ..< fn.params.len:
       # NOTE(design): no `let p = fn.params[i]`: that copies the ProcParamType (with its name string) on every call.
+      # Fast paths (27, R5): no temporary Val. They must store what `evalExpr` would return: an int literal, a plain
+      # int `+ - *`, or a copy of a local that holds no ref.
+      if i < argExprs.len and not fn.params[i].isVar:
+        let a = argExprs[i]
+        if a.kind == ekInt or (a.kind == ekBinary and a.wrapBits == 0 and a.fastOp in {fboAddInt, fboSubInt, fboMulInt}):
+          let n = vm.evalInt(callerFp, callerClosure, a)   # first: a nested call may grow vm.regs
+          vm.regs[newFp + paramOffset + i] = Val(kind: vkInt, vInt: n)
+          continue
+        if a.kind == ekIdent and a.vaKind == vaLocal and vm.regs[callerFp + a.vaSlot].kind < vkStr:
+          vm.regs[newFp + paramOffset + i] = vm.regs[callerFp + a.vaSlot]
+          continue
       var argVal: Val
       if i < argExprs.len:
         argVal = vm.evalExpr(callerFp, callerClosure, argExprs[i])   # non-var parameters are immutable, so sharing is safe
@@ -167,7 +179,9 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
           rfail("Missing argument " & $(i + 1) & " in call", line)
         argVal = cloneValueSemantics(vm.evalExpr(callerFp, callerClosure, fn.params[i].defaultExpr))
       if fn.params[i].isVar and i < argExprs.len:
-        writeBacks.add((paramOffset + i, argExprs[i], argVal))
+        # `orig` is only compared by `sameInstance`, which is false for every other kind: do not copy a string for it
+        writeBacks.add((paramOffset + i, argExprs[i],
+                        if argVal.kind in {vkSeq, vkTable, vkTuple, vkObject}: argVal else: Val(kind: vkVoid)))
       # NOTE(design): `move` avoids a second copy of a string argument. The slot still owns its own copy, because the
       # body may change the caller's variable. `argVal` must not be read after this line.
       vm.regs[newFp + paramOffset + i] = move(argVal)
@@ -176,6 +190,13 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
     vm.frames.add(ActiveFrame(procId: fn.procId, fp: newFp, localCount: fn.localCount))
     framePushed = true
     for st in fn.body:
+      # (27, R5) `return a + b` directly in the body. Other expressions keep the execStmt path.
+      if st.kind == skReturn and not st.retIsYield and not st.retExpr.isNil:
+        let e = st.retExpr
+        if e.kind == ekBinary and e.wrapBits == 0 and e.fastOp in {fboAddInt, fboSubInt, fboMulInt}:
+          let n = vm.evalInt(newFp, fn, e)
+          result = Val(kind: vkInt, vInt: n)
+          return
       let sig = vm.execStmt(newFp, fn, st)
       if sig.kind == sigReturn:
         if sig.hasRetVal:
@@ -194,15 +215,22 @@ proc callProc(vm: VM, callerFp: int, callerClosure: ProcRef, fn: ProcRef, argExp
     var wbVals: seq[Val]
     if framePushed:
       for wi in 0 ..< writeBacks.len:
-        let curVal = vm.regs[newFp + writeBacks[wi].paramSlot]
-        if not sameInstance(curVal, writeBacks[wi].orig):
+        let slot = newFp + writeBacks[wi].paramSlot
+        if not sameInstance(vm.regs[slot], writeBacks[wi].orig):
           wbIdx.add(wi)
-          wbVals.add(curVal)
+          wbVals.add(move(vm.regs[slot]))     # the frame is released below
       discard vm.frames.pop()
     vm.sp = newFp
     vm.releaseFrame(newFp, fn.localCount)
     for j in 0 ..< wbIdx.len:
-      vm.assignLVal(callerFp, callerClosure, writeBacks[wbIdx[j]].targetExpr, "=", wbVals[j], line)
+      let target = writeBacks[wbIdx[j]].targetExpr
+      # a string into a local or global: what `assignLVal` with "=" does, without its copy
+      if wbVals[j].kind == vkStr and target.kind == ekIdent and target.vaKind == vaLocal:
+        vm.regs[callerFp + target.vaSlot] = move(wbVals[j])
+      elif wbVals[j].kind == vkStr and target.kind == ekIdent and target.vaKind == vaGlobal:
+        vm.globals[target.vaSlot] = move(wbVals[j])
+      else:
+        vm.assignLVal(callerFp, callerClosure, target, "=", wbVals[j], line)
 
 proc callProcVals(vm: VM, fn: ProcRef, vals: seq[Val]): Val =
   checkStackDepth(0)

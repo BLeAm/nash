@@ -1,0 +1,38 @@
+var g = "x"
+var xs: seq[string] = @["a"]
+
+proc up(t: var string) =
+  t &= "!"
+
+proc two(a: var string, b: var string) =
+  a &= "1"
+  b &= "2"
+
+proc peek(a: var string, b: string) =
+  a = "new"
+  echo b, " ", g
+
+proc bad(t: var string) =
+  t = "changed"
+  raise newException(ValueError, "boom")
+
+up(g)
+echo g
+up(xs[0])
+echo xs[0]
+two(g, g)
+echo g
+peek(g, g)
+echo g
+
+proc run() =
+  var s = "loc"
+  up(s)
+  up(s)
+  echo s
+  try:
+    bad(s)
+  except ValueError:
+    echo s
+
+run()
