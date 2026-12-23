@@ -34,6 +34,9 @@ case cmd
       &'--passL:"-O3 -march=native -flto -fprofile-use=app.profdata -s {ltarget}"'
     ])
     !nim c {params.join(' ')} nash
+  of "run":
+    !python3 run_tests.py --nash /repos/nsh/nash_zig_pgo
+    !python3 tools/bench_kit/bench.py --runs 15 --nash /repos/nsh/nash_zig_pgo
   else:
     echo """cmd:
       - gen
