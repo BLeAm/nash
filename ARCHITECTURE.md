@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 198** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 199** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).

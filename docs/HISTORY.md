@@ -223,3 +223,5 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `proc_calls` with and without R7; R7 kept (27.18).
 - **Rev 198** (2026-12-23) `docs-perf-vm-r7-tests` (docs only): R7 green: 636 tests, 34 REPL tests, `check_sync.py`
   in sync.
+- **Rev 199** (2026-12-23) `docs-perf-vm-close` (docs only): final probe, PGO training run green (636), R2 dropped,
+  roadmap 27 closed (27.19).

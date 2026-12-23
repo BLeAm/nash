@@ -97,6 +97,8 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 | R6c | closed, kept | 27.15; R6 is closed with it |
 | R3 | closed at its gate, no code | 27.17 |
 | R7 | closed, kept | 27.18; test n722 |
+| R2 | dropped | 27.19: the `evalExpr` frame is still 640 bytes |
+| roadmap | CLOSED (rev 199) | 27.19 |
 
 ## 27.14 R6c: what the `objects` profile showed, the design, the plan
 
@@ -232,6 +234,26 @@ layout or noise: keep. More instructions from a patch: find that code before clo
 Same instructions, about 12% more cycles: R7 adds no work here; code layout is the likely reason (NOT proven). R6c itself
 is at the 0.042 s from before R6c. R7 is kept as an exception to the 5% limit of 27.4, for `seq_ops` -27%. If a later
 build still shows it, compare `perf stat` front-end and branch events first.
+
+## 27.19 Final state (roadmap closed)
+
+`tools/perf_probe.sh` after R7 (maintainer, Nim 2.4.5, gcc 15.2.0); Nash / Python in brackets.
+
+| case | base s | PGO s | target (27.6) |
+|---|---|---|---|
+| `loop_math` | 0.125 (0.86) | 0.097 (0.68) | 1.2, met |
+| `proc_calls` | 0.047 (1.90) | 0.038 (1.58) | 2.0, met |
+| `seq_ops` | 0.113 (1.51) | 0.098 (1.30) | 1.5, met with PGO; base varies 1.28 - 1.51 with the Python time |
+| `objects` | 0.201 (2.89) | 0.189 (2.78) | 2.2, not met; RSS 48-49 MB meets 50 MB |
+| `text_words` | 0.057 (2.98) | 0.052 (2.72) | 2.0, not met |
+
+PGO training run: 636 passed, 0 failed (the unnamed failure of 27.11 / 27.12 did not show up; cause never found).
+Frames (bytes): `evalBuiltin` 2152, `execStmt` 704, `evalExpr` 640, `assignLVal` 472, `callProc` 368.
+
+**If someone reopens it.** One candidate is visible: on `objects`, name lookup and object construction (`memcmp`,
+`[]=`, `[]`, `internField`, `hashFarm`, `contains`) sum to about 15% self time. The report has no call graph, so how
+much of it belongs to construction (14: temporary `provided` map, `internField` per field) is NOT known: take a call
+graph first. It would not reach 2.2 alone. `text_words` shows no single cost.
 
 ## 27.13 R6b design: entries without a key (not implemented)
 
