@@ -1,0 +1,5 @@
+# expect-error: Value of type string is not used
+let f = proc(n: int): string =
+  if n == 1:
+    "one"
+echo f(1)

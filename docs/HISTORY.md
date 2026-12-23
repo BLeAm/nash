@@ -231,3 +231,11 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 202** (2026-12-23) `docs-str-share-s0-result` (docs only): S0 green (637 tests); a `var string` argument costs
   the same as a value argument (before: about 4 times).
 - **Rev 203** (2026-12-23) `docs-lsp-roadmap` (docs only): roadmap 28, the built-in language server. No source change.
+- **Rev 204** (2026-12-24) `lsp-0-positions` (base `1aaf4e2`; NOT yet run by the maintainer): source ranges on tokens and
+  AST nodes, `NashCompileError.span` (28.12); test n724. No behaviour change.
+- **Rev 205** (2026-12-24) `docs-lsp-0-close` (docs only): L0 green (638 tests, 34 REPL tests, `check_sync.py` in sync);
+  binary 3138336 bytes and the benchmark baseline recorded (28.13).
+- **Rev 206** (2026-12-24) `claude-tail-value` (base `1aaf4e2`; NOT yet run by the maintainer): a value in a trailing
+  `if` / `case` / `try` that would be silently dropped is a `TypeError`; tests n725-n729.
+- **Rev 207** (2026-12-24) `docs-tail-value-green` (docs only): rev 206 green (643 tests, 34 REPL tests,
+  `check_sync.py` in sync); decision recorded: other unused values stay silent on purpose (17).

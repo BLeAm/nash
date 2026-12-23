@@ -814,7 +814,10 @@ proc tailValueKind(st: Stmt, retT: NType): int =
   of skGroup:
     return tailValueKindSeq(st.grpStmts, retT)
   of skExpr:
-    let t = st.exprStmt.typ
+    let x = st.exprStmt
+    if x.kind == ekCall and not x.callUser and x.callTarget.kind == ekIdent and x.callTarget.identName == "quit":
+      return 2                             # never comes back, like `raise`
+    let t = x.typ
     if t.isNil or t.kind == tkVoid: return 0
     if sameType(retT, t): return 1
     return 0
@@ -927,6 +930,57 @@ proc tailMismatch(st: Stmt, retT: NType): NType =
     return nil
   else:
     return nil
+
+# ---- a tail value that would be dropped ----
+# The first value leaf of a tail statement, or nil. Only meaningful when tailValueKind is 0: convertTailValue then
+# rewrites nothing, so every such value would be lost. A shell statement that gives an exit code is not counted.
+proc droppedTailValue(st: Stmt): Expr
+proc droppedTailValueSeq(stmts: seq[Stmt]): Expr =
+  if stmts.len == 0: return nil
+  droppedTailValue(stmts[^1])
+
+proc droppedTailValue(st: Stmt): Expr =
+  case st.kind
+  of skGroup:
+    return droppedTailValueSeq(st.grpStmts)
+  of skExpr:
+    let x = st.exprStmt
+    if x.typ.isNil or x.typ.kind in {tkVoid, tkNil}: return nil
+    if x.kind == ekShell and x.shMode == smExitCode: return nil
+    return x
+  of skIf:
+    for br in st.ifBranches:
+      let r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return droppedTailValueSeq(st.ifElse)
+  of skCase:
+    for br in st.caseBranches:
+      let r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return droppedTailValueSeq(st.caseElse)
+  of skTry:
+    var r = droppedTailValueSeq(st.tryBody)
+    if not r.isNil: return r
+    if st.hasExcept:
+      r = droppedTailValueSeq(st.exceptBody)
+      if not r.isNil: return r
+    for br in st.excMore:
+      r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return nil
+  else:
+    return nil
+
+# RULE(dropped tail value): in a proc / lambda with a result type, a value in tail position is either returned or an
+# error (as in Nim). Call it before convertTailValue.
+proc checkTailNotDropped(tc: TypeChecker, stmts: seq[Stmt], retT: NType) =
+  if stmts.len == 0 or tailValueKind(stmts[^1], retT) != 0: return
+  let x = droppedTailValue(stmts[^1])
+  if x.isNil: return
+  if not sameType(retT, x.typ):
+    cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $x.typ, x.line, tc.curFile)
+  cfail("TypeError", "Value of type " & $x.typ & " is not used: the trailing 'if' / 'case' / 'try' does not give a value " &
+        "on every path (add 'else', or use 'return', 'result =' or 'discard')", x.line, tc.curFile)
 
 # ---- exceptions: built-in hierarchy (child, parent); parents are listed before children ----
 const builtinExcDefs = [
@@ -3148,6 +3202,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             continue
         tc.checkStmt(e.lamBody[i])
         if i == e.lamBody.len - 1 and retT.kind != tkVoid:
+          tc.checkTailNotDropped(e.lamBody, retT)
           convertTailValue(e.lamBody, retT)
     e.lamLocalCount = tc.curLocalCount
     e.lamUsesUp = tc.fnStack[^1].usesUp

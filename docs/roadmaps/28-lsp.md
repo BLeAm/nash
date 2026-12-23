@@ -111,7 +111,7 @@ clients are checked against `nashKeywordList` by a new `check_sync.py` check (L1
 ## 28.8 Size and speed (every round)
 
 Report: size in bytes of the release binary (same build command each time, `tools/build_release.sh` if that is the
-usual one), and for L0 also `tools/bench.py` against the base, because L0 makes `Expr` and `Stmt` larger.
+usual one), and for L0 also `tools/bench_kit/bench.py` against the base, because L0 makes `Expr` and `Stmt` larger.
 The assistant raises it when a round adds more than 200 KB, or the binary passes 4.5 MB.
 
 ## 28.9 Rounds (one fresh chat each, branch `feat/lsp`)
@@ -140,8 +140,45 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 
 | Round | State | Binary size (bytes) | Notes |
 |---|---|---|---|
-| L0 | not started | | |
+| L0 | done (rev 204, confirmed rev 205) | 3138336 | 28.12; baseline in 28.13 |
 | L1 – L8 | not started | | |
+
+## 28.12 L0 notes: positions
+
+* `Span` (01) = `sLine, sCol, eLine, eCol: int32`; 1-based, byte columns, exclusive end; `sLine == 0` = unknown.
+  It is a field of `Token`, `Expr`, `Stmt`, `TypeNode`, `ParamDecl`; `Stmt.nameSpan` covers the declared name of a proc,
+  type or single variable; `NashCompileError.span` replaces the planned `col`. `line` keeps its old meaning and
+  error message text is unchanged.
+* Spans count real source lines. `line` can differ after a multi-line `r"..."` (the lexer does not count its
+  line breaks; not changed here).
+* Errors with a span: every LexerError, `expect`, unexpected token, pragma name, `ptr` / `array`. Other parser
+  errors have `line` only.
+* Template body tokens have no span, so nodes made from them have none; L3 (10) gives them the span of the call.
+  Also for 10 / 11: a node replaced by `e[] = other[]` takes `other`'s span, and template defaults re-tokenized from
+  `defaultSrc` get positions relative to that text.
+* No span: the hidden loop variable of `for (a, b)`. No `nameSpan`: loop variables, object fields, enum members,
+  tuple unpacking (find them in `srcTokens` or add them in L3).
+* Measured by the assistant (Nim 2.2.16, lexer and parser only, 25,600 generated lines): tokenize 12 -> 26 ms,
+  `parseProgram` 33 -> 54 ms, `Token` 40 -> 64 bytes, `Expr` 144 -> 160, `Stmt` 280 -> 312.
+
+## 28.13 Baseline after L0 (maintainer, rev 205)
+
+`nash_latest` with L0 applied: 3138336 bytes. Compare later rounds with these figures, built the same way.
+L0 itself has no before / after comparison: the binary before it was a PGO build.
+
+`python3 tools/bench_kit/bench.py --nash <binary> --c` (seconds, max RSS):
+
+| Case | Time | RSS | Case | Time | RSS |
+|---|---|---|---|---|---|
+| startup | 0.001 | 16MB | str_slice | 0.021 | 17MB |
+| loop_math | 0.130 | 16MB | str_while_len | 0.013 | 17MB |
+| proc_calls | 0.045 | 16MB | str_for | 0.020 | 17MB |
+| seq_ops | 0.118 | 30MB | str_param | 0.086 | 17MB |
+| seq_pass | 0.012 | 16MB | str_field | 0.021 | 17MB |
+| string_read | 0.019 | 17MB | str_elem | 0.021 | 17MB |
+| text_words | 0.059 | 17MB | str_find | 0.022 | 17MB |
+| objects | 0.202 | 49MB | str_append | 0.015 | 17MB |
+| str_index | 0.020 | 17MB | | | |
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

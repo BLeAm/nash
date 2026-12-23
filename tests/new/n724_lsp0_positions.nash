@@ -1,0 +1,15 @@
+# roadmap 28, L0: forms whose parsing records source ranges; behaviour must not change
+var a, b = 2
+echo &"ก a={a + b}"
+let s = if a > 5: "x" elif a > 1: "y" else: "z"
+echo s
+let xs = @[1, 2, 3].filter((e) => e > 1).map(x => x * 2)
+echo xs.len
+echo xs[0]
+for (k, v) in @[(1, "one")]:
+  echo &"{k}:{v}"
+template twice(body: untyped) =
+  body
+  body
+twice:
+  echo &"t {a}"

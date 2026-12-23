@@ -1,0 +1,26 @@
+proc early(s: string): string =
+  if s == "a":
+    return "A"
+  elif s == "b":
+    return "B"
+
+proc viaResult(s: string): string =
+  if s == "a":
+    result = "A"
+
+proc dropped(s: string): string =
+  result = "kept"
+  if s == "a":
+    discard "A"
+
+proc leaves(s: string): string =
+  if s == "a":
+    "A"
+  else:
+    quit(1)
+
+echo early("b")
+echo early("z") & "."
+echo viaResult("a")
+echo dropped("a")
+echo leaves("a")

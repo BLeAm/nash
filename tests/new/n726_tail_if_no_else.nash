@@ -1,0 +1,7 @@
+# expect-error: Value of type string is not used
+proc runtime(s: string): string =
+  if s == "py":
+    "python3"
+  elif s == "js":
+    return "node"
+echo runtime("py")

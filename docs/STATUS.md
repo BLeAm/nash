@@ -14,7 +14,11 @@ S1 `stats-1-seq` (rev 126): `run_tests.py` 444 passed, 0 failed, 0 skipped; `che
 
 P1 `perf-1-range-in-case` (rev 130, test fix rev 131): `run_tests.py` 460 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
 
-`perf-vm-7-int-sort` (rev 195, confirmed rev 198), latest verified state: `run_tests.py` 636 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
+`claude-tail-value` (rev 206, confirmed rev 207), latest verified state: `run_tests.py` 643 passed, 0 failed, 0 skipped (638 + n725-n729); `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
+
+`lsp-0-positions` (rev 204, confirmed rev 205), earlier verified state: `run_tests.py` 638 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
+
+`perf-vm-7-int-sort` (rev 195, confirmed rev 198), earlier verified state: `run_tests.py` 636 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
 
 `perf-vm-6c-borrow-field` (rev 192, confirmed rev 193), earlier verified state: `run_tests.py` 635 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed.
 

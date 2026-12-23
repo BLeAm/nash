@@ -1,0 +1,6 @@
+# expect-error: Value of type string is not used
+proc name(n: int): string =
+  case n
+  of 1:
+    "one"
+echo name(1)

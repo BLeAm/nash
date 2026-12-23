@@ -1202,6 +1202,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         if not badTail.isNil:
           cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $badTail,
                 s.procBody[i].line, tc.curFile)
+        tc.checkTailNotDropped(s.procBody, retT)
         convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp

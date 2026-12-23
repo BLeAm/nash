@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 203** (2026-12-23). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 207** (2026-12-24). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -256,7 +256,9 @@ replaces an identical signature — REPL redefinition), then checks the body wit
 `curIsFunc` set. Generic procs (`procGenericNames`) are only stored as templates. The value of the body must
 fit the declared return type: an implicit last expression (or the value leaves of a trailing complete `if` /
 exhaustive `case` / `try`, see `tailMismatch` in 10) of any other non-void type is a `TypeError`
-("Return type mismatch"); a void last expression is allowed when `result` was assigned earlier. A converter is
+("Return type mismatch"); a void last expression is allowed when `result` was assigned earlier. A value in a trailing
+`if` / `case` / `try` that cannot be returned (a missing `else`, a branch without a value) is also a `TypeError`
+(`checkTailNotDropped`, 10), for procs and lambdas; a trailing `quit` counts as leaving. A converter is
 added to `tc.convs` only after its body has been checked (section 10, item 10). `skTypeDecl` handles enum /
 object (with `object of Parent`, inherited fields flattened) / aliases; generic types are stored as templates.
 Enum members may carry explicit integer values (`tnCat = 3`; later members continue from the previous value, values
