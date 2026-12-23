@@ -1,0 +1,176 @@
+{
+ "files": {
+  "helper.nash": "let y: int = 1\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "import helper\necho y\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/helper.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let y: int = 1\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/helper.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didChange",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/helper.nash",
+      "version": 2
+     },
+     "contentChanges": [
+      {
+       "text": "let y: int = \"b\"\n"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/helper.nash",
+     "diagnostics": [
+      {
+       "range": {
+        "start": {
+         "line": 0
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": [
+      {
+       "range": {
+        "start": {
+         "line": 0
+        }
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didClose",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/helper.nash"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/helper.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

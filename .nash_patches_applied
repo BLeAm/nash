@@ -253,3 +253,8 @@ lsp-0-positions
 docs-lsp-0-close
 claude-tail-value
 docs-tail-value-green
+claude-lsp-1-server
+claude-lsp-1b-ned
+claude-lsp-2a-recovery
+claude-lsp-2b-overlay-merge
+claude-docs-lsp-2-close

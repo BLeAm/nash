@@ -1,0 +1,11 @@
+{
+  "scopeName": "source.nash",
+  "patterns": [
+    { "name": "comment.line.number-sign.nash", "match": "#.*$" },
+    { "name": "string.quoted.triple.nash", "begin": "\"\"\"", "end": "\"\"\"(?!\")" },
+    { "name": "string.quoted.single.nash", "begin": "'", "end": "'|$", "patterns": [{ "name": "constant.character.escape.nash", "match": "\\\\." }] },
+    { "name": "string.quoted.double.nash", "begin": "\"", "end": "\"|$", "patterns": [{ "name": "constant.character.escape.nash", "match": "\\\\." }] },
+    { "name": "constant.numeric.nash", "match": "\\b[0-9][0-9_]*(\\.[0-9]+)?\\b" },
+    { "name": "keyword.control.nash", "match": "\\b(?:var|let|const|type|enum|tuple|object|case|of|if|elif|else|while|for|in|notin|proc|iterator|func|converter|template|return|yield|break|continue|discard|echo|block|nil|defer|try|except|finally|raise|import|from|include|export|and|or|not|div|mod|xor|shl|shr|ashr|true|false)\\b" }
+  ]
+}

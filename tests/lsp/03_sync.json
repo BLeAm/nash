@@ -1,0 +1,154 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "positionEncoding": "utf-16"
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "type Color = enum\n  red, green\nlet c = red\necho c\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didChange",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "version": 2
+     },
+     "contentChanges": [
+      {
+       "text": "type Color = enum\n  red, green\nlet c = red\necho c\nlet x: int = \"a\"\n"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": [
+      {
+       "range": {
+        "start": {
+         "line": 4,
+         "character": 0
+        },
+        "end": {
+         "line": 4,
+         "character": 16
+        }
+       },
+       "severity": 1,
+       "message": {
+        "$contains": "TypeError"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didChange",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "version": 2
+     },
+     "contentChanges": [
+      {
+       "text": "type Color = enum\n  red, green\nlet c = red\necho c\n"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didClose",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

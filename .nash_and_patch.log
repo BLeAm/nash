@@ -1,2 +1,6 @@
 nash_dev-lsp_241226_0324 = patch_lsp0
 nash_dev-lsp_241226_0408 = patch_tail_value
+nash_dev-lsp_241226_0426 = patch_lsp_1_server
+nash_dev-lsp_241226_0440 = patch_lsp_1b_ned
+nash_dev-lsp_241226_0535 = patch_lsp_2a_recovery
+nash_dev-lsp_241226_0549 = patch_lsp_2b_overlay_merge

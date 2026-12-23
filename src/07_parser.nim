@@ -1532,6 +1532,48 @@ proc parseProgram(src: string, file = ""): seq[Stmt] =
   srcTokens[p.srcId] = move(p.toks)
   result = applyDefers(result)
 
+# Error recovery for the language server (roadmap 28, L2). `parseProgram` keeps failing at the first error.
+type ParseDiag = tuple[file: string, line: int, span: Span, msg: string]
+
+# Skips to the next token that starts a line in column 1 and can begin a statement. Always moves past `start`.
+proc resyncTopLevel(p: var Parser, start: int) =
+  let startLine = p.toks[start].span.sLine
+  while p.cur.kind != tokEof:
+    if p.pos > start and p.cur.span.sCol == 1 and p.cur.span.sLine > startLine and
+       p.cur.kind notin {tokNewline, tokIndent, tokDedent, tokElif, tokElse, tokExcept, tokFinally, tokOf,
+                         tokRParen, tokRBracket, tokRBrace}:
+      return
+    discard p.advance()
+
+# The name a statement starting at token `i` would declare ("" when there is none).
+proc declaredNameAt(p: Parser, i: int): string =
+  var j = i
+  let t = p.toks[i]
+  if t.kind in {tokVar, tokLet, tokConst, tokProc, tokType} or
+     (t.kind == tokIdent and t.lexeme in ["func", "iterator", "converter", "template"]):
+    inc j
+    while j < p.toks.len - 1 and p.toks[j].kind in {tokNewline, tokIndent}: inc j
+    if p.toks[j].kind == tokIdent: return p.toks[j].lexeme
+
+# A LexerError is still raised: without tokens there is nothing to resume from.
+proc parseProgramRecover(src, file: string, errs: var seq[ParseDiag], dropped: var seq[string],
+                         maxErrs: int): seq[Stmt] =
+  var p = Parser(toks: tokenize(src, file), pos: 0, file: file, srcId: reserveSrc())
+  while p.cur.kind != tokEof and errs.len < maxErrs:
+    if p.cur.kind in {tokNewline, tokDedent}:
+      discard p.advance()
+      continue
+    let start = p.pos
+    try:
+      result.add(p.parseStmt())
+    except NashCompileError as e:
+      errs.add((e.file, e.line, e.span, e.msg))
+      let name = p.declaredNameAt(start)
+      if name.len > 0: dropped.add(name)
+      p.resyncTopLevel(start)
+  srcTokens[p.srcId] = move(p.toks)
+  result = applyDefers(result)
+
 # CONTRACT(07->10): section 25, T2b (template expansion, 10). Both procs parse a token list that the checker built (the argument of a
 # template call, or the body of a template with the arguments pasted in). The tokens become a stream of `srcTokens` of their own, so
 # a call inside keeps a valid span and a nested template call can be expanded. Every error points at `line`, the line of the call.

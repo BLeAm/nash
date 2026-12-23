@@ -124,7 +124,7 @@ A round that does not fit in one chat is split (a, b) with a hand-off note (14.1
 | L0 `lsp-0-positions` | columns and end positions in 04, 06, 07; `col` in `NashCompileError` | 01, 04, 06, 07; current binary size | all tests green unchanged; size and bench reported |
 | L1 `lsp-1-server` | RPC, lifecycle, sync, first diagnostic, three clients, test runner | `nash.nim`, 05, 16, 25, `check_sync.py`, the ned `dart` plugin | an error is underlined at the right place in all three editors, including after Thai text |
 | L2 `lsp-2-recovery` | several errors, overlay, state reset, message merging | 07, 08, 11, 21, 24c | two independent errors give two diagnostics; memory is stable after 1,000 changes |
-| L3 `lsp-3-navigate` | index, hover, definition, outline | 04, 08, 10, 11, 16, 24c, 24d | works for locals, globals, procs, overloads, types, fields, modules |
+| L3 `lsp-3-navigate` | index, hover, definition, outline | 04, 08, 10, 11, 16, 24b, 24c, 24d (new) | works for locals, globals, procs, overloads, types, fields, modules |
 | L4 `lsp-4-completion` | completion, signature help | 08b, 09, 16, 19, 24c, 24d | `x.`, `module.`, `import `, named arguments |
 | L5 `lsp-5-references` | references, highlight, rename, workspace symbols | 11, 24c, 24d | rename across two files keeps the program valid |
 | L6 `lsp-6-extras` | semantic tokens, folding, selection, hints, code actions | 06, 17, 24c, 24d | code actions include adding a missing `import` |
@@ -141,7 +141,9 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | Round | State | Binary size (bytes) | Notes |
 |---|---|---|---|
 | L0 | done (rev 204, confirmed rev 205) | 3138336 | 28.12; baseline in 28.13 |
-| L1 – L8 | not started | | |
+| L1 | tests green (rev 208); check in the three editors pending | 3175200 | 28.14 |
+| L2 | done (rev 210, confirmed rev 211) | not reported | 28.15, 28.16 |
+| L3 – L8 | not started | | |
 
 ## 28.12 L0 notes: positions
 
@@ -179,6 +181,41 @@ L0 itself has no before / after comparison: the binary before it was a PGO build
 | text_words | 0.059 | 17MB | str_find | 0.022 | 17MB |
 | objects | 0.202 | 49MB | str_append | 0.015 | 17MB |
 | str_index | 0.020 | 17MB | | | |
+
+## 28.14 L1 notes: server
+
+* 24b: framing, lifecycle, full document sync. 24c: checks a document as `checkScript` does (16). On POSIX fd 1 is
+  redirected to stderr and the protocol uses a private copy of it.
+* One diagnostic: the first error. An error in an imported file is shown on the `import` line. An error without a
+  span (most type errors) marks its whole line.
+* `editors/vscode`, `editors/neovim`; keyword lists come from `tools/gen_editor_keywords.py` (check 10 of
+  `check_sync.py`). Tests: `tools/run_lsp_tests.py`, `tests/lsp/*.json`.
+* `editors/ned/nash.nims`, modelled on ned's `dart` plugin, which names completion, hover, go to definition and
+  problems for its server; what else ned asks for is not known. Not run in ned yet.
+* Rev 208: `run_tests.py` 643, REPL 34, LSP 7, all passed; `check_sync.py` in sync. Binary 3175200 bytes
+  (+36864 over the L0 baseline).
+* Open: the editor check (underline at the right place, also after Thai text).
+  `shellCompletionAllowed` is not set yet (no completion before L4).
+
+## 28.15 L2a notes: recovery
+
+* `parseProgramRecover` (07) resumes at the next line that starts in column 1. A lexer error still ends the
+  analysis. `parseProgram` is unchanged.
+* 24c checks each top-level statement on its own: one error per statement, so two errors inside one proc show
+  one at a time. `defer` at top level puts the statements after it into one `try`, hence one error for them.
+* A failed declaration is not declared as `any` (28.4). Instead later `Undeclared identifier` / `Unknown type`
+  errors for its name are dropped.
+* `srcTokens`, `genericSources`, `templateSources` are cut back before each analysis.
+* L2b: overlay for unsaved imports and merging of `didChange` (both touch 24b).
+
+## 28.16 L2b notes: unsaved imports, merging
+
+* `sourceOverlay` (11) holds open documents; a change also re-analyses the open documents that read that file.
+  A file that does not exist on disk yet is still `Module not found`.
+* 24b analyses when `poll` shows no waiting input (POSIX; elsewhere after every message). stdin is unbuffered.
+* Memory: without a collect, RSS went from 5504 to 12304 KB over 1000 changes (rev 209). With `GC_fullCollect`
+  after each analysis it stays level (about 4.3 MB over 2000 changes of each kind of document): the growth was
+  garbage waiting for the cycle collector. The cost of the collect on a large document is not measured.
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

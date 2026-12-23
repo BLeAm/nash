@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 207** (2026-12-24). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 211** (2026-12-24). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -109,6 +109,8 @@ src/21_repl_engine.nim        # REPL evaluation, TcSnapshot/rollback    (REPL)
 src/22_pager_manual.nim       # pager and :full_help manual             (REPL)
 src/23_block_editor.nim       # multi-line block editor                 (REPL)
 src/24_repl_loop.nim          # main REPL loop                          (REPL)
+src/24b_lsp_rpc.nim           # language server: JSON-RPC, lifecycle     (roadmap 28)
+src/24c_lsp_analysis.nim      # language server: check a document, positions
 src/25_cli_main.nim           # command line entry point
 interfaces.txt                # proc signatures of every file (regenerate after API changes)
 tests/baseline/               # regression snapshots (.golden, recorded from the pre-change binary)

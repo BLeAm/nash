@@ -61,6 +61,15 @@ proc knownPath(tc: TypeChecker, path: string): string =
     if realFileOf(k) == real: return k
   path
 
+# Roadmap 28 (L2): the language server puts its open documents here (24b), so that an import of a file with
+# unsaved changes is checked as the editor shows it. Empty outside the server. Keys are normalised absolute paths.
+var sourceOverlay: Table[string, string]
+var sourceReads: seq[string]      # files read for imports since the server last cleared it
+
+proc readSource(path: string): string =
+  if path notin sourceReads: sourceReads.add(path)
+  if path in sourceOverlay: sourceOverlay[path] else: readFile(path)
+
 # CONTRACT(11->importers): `import`, `include`, `export` and the `*` pre-scan all resolve through here. The result is
 # normalised (no `..`, no `./`) because the absolute path is the key of tc.modules / tc.loadedModules / tc.loadingStack.
 # `./x` and `../x` are looked up only relative to the importing file; an absolute path is used as is.
@@ -514,7 +523,7 @@ proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[str
         let absPath = tc.resolveImportPath(imp.path, st.line)
         if absPath in seen: continue      # a cycle is reported by includeFile when the statement is checked
         seen.add(absPath)
-        let sub = parseProgram(readFile(absPath), absPath)
+        let sub = parseProgram(readSource(absPath), absPath)
         tc.dirStack.add(parentDir(realFileOf(absPath)))
         try:
           if moduleHasStarExports(sub) or tc.includedHasStarExports(sub, seen): return true
@@ -532,7 +541,7 @@ proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
   let absPath = tc.resolveImportPath(raw, line)
   if absPath in tc.loadingStack:
     cfail("ImportError", "Circular include detected: " & absPath, line, tc.curFile)
-  let subStmts = parseProgram(readFile(absPath), absPath)
+  let subStmts = parseProgram(readSource(absPath), absPath)
   tc.loadingStack.add(absPath)
   tc.dirStack.add(parentDir(realFileOf(absPath)))
   try:
@@ -628,7 +637,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       tc.globalScope = m.scope
       tc.scope = m.scope
       try:
-        let subStmts = parseProgram(readFile(absPath), absPath)
+        let subStmts = parseProgram(readSource(absPath), absPath)
         m.hasStarExports = moduleHasStarExports(subStmts)
         if not m.hasStarExports:
           var seenIncludes: seq[string]

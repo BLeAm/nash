@@ -239,3 +239,14 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `if` / `case` / `try` that would be silently dropped is a `TypeError`; tests n725-n729.
 - **Rev 207** (2026-12-24) `docs-tail-value-green` (docs only): rev 206 green (643 tests, 34 REPL tests,
   `check_sync.py` in sync); decision recorded: other unused values stay silent on purpose (17).
+- **Rev 208** (2026-12-24) `lsp-1-server` (roadmap 28, L1): `nash --lsp` (24b, 24c), VSCode, Neovim and ned
+  clients, `run_lsp_tests.py`. Green: 643 tests, 34 REPL tests, 7 LSP scenarios; the ned client and the editors
+  are not checked by hand yet.
+- **Rev 209** (2026-12-24) `lsp-2a-recovery` (roadmap 28, base `0ee5874`; NOT yet run by the maintainer): several
+  diagnostics per document, parser state reset (28.15); test `tools/check_lsp_recovery.py`.
+- **Rev 210** (2026-12-24) `lsp-2b-overlay-merge` (NOT yet run by the maintainer): rev 209 run by the maintainer: 643
+  tests, 34 REPL tests, 7 LSP scenarios and `check_sync.py` green; the memory check of `check_lsp_recovery.py` failed
+  (5504 -> 12304 KB over 1000 changes). Adds unsaved imports, merged changes, a full collect after each analysis
+  (28.16); scenarios 08-09.
+- **Rev 211** (2026-12-24) `docs-lsp-2-close` (docs only): L2 (revs 209-210) green: 643 tests, 34 REPL tests,
+  9 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync.
