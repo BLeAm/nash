@@ -225,3 +225,4 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   in sync.
 - **Rev 199** (2026-12-23) `docs-perf-vm-close` (docs only): final probe, PGO training run green (636), R2 dropped,
   roadmap 27 closed (27.19).
+- **Rev 200** (2026-12-23) `docs-str-share-plan` (docs only): roadmap 28, string copies at proc calls (measured, planned).
