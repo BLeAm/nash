@@ -1,0 +1,150 @@
+# Nash — Roadmap 28: built-in language server (`lsp`) — roadmap and status
+
+> Part of the Nash documentation set; the section map is in [../../ARCHITECTURE.md](../../ARCHITECTURE.md).
+> Planned from master `30b22c7`. Design based on the documents and on PARTS of 01, 04–08, 08b, 10, 11, 16, 17, 19, 21, 25 and `nash.nim`.
+> Not read: 02, 03*, 04b, 09, 12–15, 18, 20, 22–24. Nothing here has been built or measured.
+
+## 28.1 Goal and non-goals
+
+`nash --lsp` is a full language server over stdio, inside the one `nash` binary, used from VSCode, Neovim and ned.
+It uses the lexer, parser and type checker of the interpreter; there is no second front end.
+
+Not in this roadmap: debugger (DAP, a later roadmap of its own), macro support, type hierarchy, code lens,
+publishing to an extension marketplace.
+
+## 28.2 Decisions (maintainer, 2026-12-23)
+
+* The formatter is included and comes last.
+* DAP is a separate roadmap.
+* Binary size: under 5 MB stays the intention but does not block. Every round reports the size; the assistant says so
+  early when a design choice costs a lot or the limit is likely to be passed, and suggests options. The maintainer decides.
+
+## 28.3 Findings that shape the design
+
+| Finding | Consequence |
+|---|---|
+| `Token`, `Expr`, `Stmt` carry a line only | ranges first (L0) |
+| `cfail` raises at the first error | recovery at top-level statements (L2) |
+| The checker rewrites the AST in place (6.2) | a semantic index is recorded DURING checking (L3) |
+| `srcTokens`, `genericSources`, `templateSources` grow with every parse | reset before each analysis (L2) |
+| Imports are read with `readFile` (11) | an overlay for unsaved buffers (L2) |
+| LSP counts UTF-16 code units by default, Nash counts bytes | convert at the protocol boundary |
+| Bodies of uninstantiated generics and templates are not checked | syntax-level results only inside them |
+| Completion (19) can start `bash` | the server sets `shellCompletionAllowed = false` |
+| `run_tests.py` runs every `*.nash` under `tests/` except `lib/` and `bench/` | LSP fixtures are not `.nash` files |
+
+## 28.4 Design
+
+**Entry.** `main` (25) handles `--lsp` and ignores a following `--stdio` (some clients add it).
+
+**Files** (included in `nash.nim` after 24, before 25, so they can use 19 and 21):
+
+| File | Contents |
+|---|---|
+| `src/24b_lsp_rpc.nim` | `Content-Length` framing, JSON-RPC, lifecycle, dispatch |
+| `src/24c_lsp_analysis.nim` | open documents, positions, running parse + check, the index |
+| `src/24d_lsp_features.nim` | one handler per request |
+| `src/24e_format.nim` | formatter |
+
+**JSON.** Reuse `parseJsonFast` / `jsonNodeToStr` (05). No new dependency. A malformed message must not end the server.
+
+**Rules.**
+1. The server never runs user code: it parses and checks, and never creates a `VM`.
+2. Stdout carries protocol messages only; logs go to stderr.
+3. A failed request returns a JSON-RPC error and the server keeps running.
+4. Without `--lsp`, behaviour and CLI error text stay the same (goldens and `expect-error` depend on the text).
+
+**Analysis model.** One fresh `TypeChecker` per analysis of a whole document; global parser state is reset first.
+No incremental checking unless measurements ask for it. From L2, queued `didChange` messages are merged before analysing.
+
+**Positions.** 1-based line and byte column, stored as `int32` to keep `Expr` small; converted to the negotiated
+encoding (`utf-8` if the client offers it, else `utf-16`). Interpolated `{expr}` needs a column offset as well as
+`firstLine`. Nodes made by template expansion point at the call.
+
+**Semantic index.** An optional object on `TypeChecker`, `nil` outside the server. It records
+(range, declaration file and range, kind, type, doc) and the ranges of scopes. It is written only for the CHOSEN
+overload (next to `bindIdent`), never while candidates are tried. A new `TypeChecker` field must be listed in `TcSnapshot`.
+
+**Recovery.** Parser: on an error, record it and continue at the next line in column 0. Checker: catch per top-level
+statement, reset the per-statement state, and declare the names of a failed declaration as `any` so that one error
+does not cause many. Do not take a `TcSnapshot` per statement (it copies tables each time).
+
+**Completion on unfinished code.** If the document does not parse, analyse a copy with the cursor line blanked,
+keeping its indentation, and look up the scope at the cursor.
+
+**Builtins** have no source file: hover, signature help and completion use `BuiltinDocs` and the module lists of 08b
+(so `import` rules are respected); go to definition returns nothing.
+
+**Formatter.** Token based, not an AST printer. The lexer optionally keeps comments. It fixes indentation (2 spaces),
+spacing and blank lines, and keeps the author's line breaks. Safety: the formatted text must give the same tokens
+(ignoring layout) and the same comments, else the input is returned unchanged. Formatting twice equals formatting once.
+
+## 28.5 Features by round
+
+| Feature | Round |
+|---|---|
+| `publishDiagnostics` (first error), document sync | L1 |
+| all diagnostics, unsaved imports | L2 |
+| hover, definition, declaration, typeDefinition, documentSymbol, documentLink | L3 |
+| completion + resolve, signatureHelp | L4 |
+| references, documentHighlight, prepareRename, rename, workspaceSymbol, callHierarchy | L5 |
+| semanticTokens, foldingRange, selectionRange, inlayHint, codeAction | L6 |
+| formatting, rangeFormatting, onTypeFormatting, `nash --fmt` | L7 |
+
+## 28.6 Editors (`editors/`)
+
+* `vscode/`: `package.json`, `extension.js` (plain JavaScript, `vscode-languageclient`), TextMate grammar,
+  language configuration, setting `nash.path`.
+* `neovim/`: filetype detection, basic syntax, LSP start in Lua.
+* `ned/nash.nims`: `language("nash", LangSpec(...))`, `languageServer("nash", @[nashBin, "--lsp"])`,
+  `languageServerMissing` when `nash` is not found. Modelled on the `dart` plugin.
+
+Which requests ned supports is not known here: check in L1 and record it in 28.10. The keyword lists of the three
+clients are checked against `nashKeywordList` by a new `check_sync.py` check (L1).
+
+## 28.7 Testing
+
+`python3 tools/run_lsp_tests.py --nash <binary>` (new in L1) starts `nash --lsp`, plays the JSON scenarios in
+`tests/lsp/` (source text inside the JSON) and compares the answers. Every round adds scenarios. `run_tests.py`,
+`run_repl_tests.py` and `check_sync.py` stay green.
+
+## 28.8 Size and speed (every round)
+
+Report: size in bytes of the release binary (same build command each time, `tools/build_release.sh` if that is the
+usual one), and for L0 also `tools/bench.py` against the base, because L0 makes `Expr` and `Stmt` larger.
+The assistant raises it when a round adds more than 200 KB, or the binary passes 4.5 MB.
+
+## 28.9 Rounds (one fresh chat each, branch `feat/lsp`)
+
+Always send: `ARCHITECTURE.md`, `docs/COLLABORATION.md`, this file, `interfaces.txt`, `tools.txt`.
+A round that does not fit in one chat is split (a, b) with a hand-off note (14.10).
+
+| Round | Contents | Also send | Done when |
+|---|---|---|---|
+| L0 `lsp-0-positions` | columns and end positions in 04, 06, 07; `col` in `NashCompileError` | 01, 04, 06, 07; current binary size | all tests green unchanged; size and bench reported |
+| L1 `lsp-1-server` | RPC, lifecycle, sync, first diagnostic, three clients, test runner | `nash.nim`, 05, 16, 25, `check_sync.py`, the ned `dart` plugin | an error is underlined at the right place in all three editors, including after Thai text |
+| L2 `lsp-2-recovery` | several errors, overlay, state reset, message merging | 07, 08, 11, 21, 24c | two independent errors give two diagnostics; memory is stable after 1,000 changes |
+| L3 `lsp-3-navigate` | index, hover, definition, outline | 04, 08, 10, 11, 16, 24c, 24d | works for locals, globals, procs, overloads, types, fields, modules |
+| L4 `lsp-4-completion` | completion, signature help | 08b, 09, 16, 19, 24c, 24d | `x.`, `module.`, `import `, named arguments |
+| L5 `lsp-5-references` | references, highlight, rename, workspace symbols | 11, 24c, 24d | rename across two files keeps the program valid |
+| L6 `lsp-6-extras` | semantic tokens, folding, selection, hints, code actions | 06, 17, 24c, 24d | code actions include adding a missing `import` |
+| L7 `lsp-7-format` | formatter and requests (likely L7a, L7b) | 06, 07, 24d, 25 | every `tests/**/*.nash` that parses passes the safety and twice-equals-once checks |
+| L8 `lsp-8-polish` | gaps, manual, docs, latency | 22, 24b–24e, `check_sync.py` | manual and documents describe the server |
+
+After L1 the server is used daily; bugs found that way go to the next round.
+
+**Keeping it in step later:** a change that adds syntax or a builtin also updates the index hooks, the client keyword
+lists and the formatter, with an LSP scenario. Add this to the recipes (section 11) in L8.
+
+## 28.10 Status board and notes
+
+| Round | State | Binary size (bytes) | Notes |
+|---|---|---|---|
+| L0 | not started | | |
+| L1 – L8 | not started | | |
+
+## 28.11 Questions for the maintainer (unanswered = default)
+
+1. Windows? (default: build and test on the current system first; keep POSIX-only code behind `when defined(posix)`)
+2. Formatter line wrapping? (default: none, line breaks are the author's)
+3. Diagnostics while typing or on save? (default: while typing, from L1)

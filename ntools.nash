@@ -55,7 +55,8 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
       echo res.output
       echo "build is not completed".acColor(acRed)
       return
-  appendFile(".nash_and_patch.log", fmt"{new_nash_name} = {patch}\n")
+    appendFile(".nash_and_patch.log", fmt"{new_nash_name} = {patch}\n")
+    
   echo &"Testing - {new_nash_name}".acColor(acYellow)
   let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
   runTest(&"/repos/nsh/{nash_bin}")

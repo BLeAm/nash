@@ -230,3 +230,4 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `var string` argument (12); test n723. No behaviour change.
 - **Rev 202** (2026-12-23) `docs-str-share-s0-result` (docs only): S0 green (637 tests); a `var string` argument costs
   the same as a value argument (before: about 4 times).
+- **Rev 203** (2026-12-23) `docs-lsp-roadmap` (docs only): roadmap 28, the built-in language server. No source change.
