@@ -319,6 +319,18 @@ proc addAppends(args: seq[Expr]): bool =
 
 # CONTRACT(evalBuiltin): no closure inside `evalBuiltin`. A closure that captures one of its parameters or locals makes Nim
 # allocate the environment on the heap at EVERY builtin call; put it in a proc of its own, like this one (24, P5).
+# `sort` without a compare proc. 27 R7: plain ints (no uint64 flag) are sorted as an int array; equal ints cannot be
+# told apart, so the result is the same as the stable sort with `cmpVals`.
+proc sortDefault(items: var seq[Val]) =
+  for i in 0 ..< items.len:
+    if items[i].kind != vkInt or items[i].vUns:
+      items.sort(cmpVals)
+      return
+  var keys = newSeq[int](items.len)
+  for i in 0 ..< items.len: keys[i] = items[i].vInt
+  keys.sort()
+  for i in 0 ..< items.len: items[i].vInt = keys[i]
+
 proc sortByProc(vm: VM, items: var seq[Val], sortFn: ProcRef) =
   items.sort(proc (x, y: Val): int = vm.callProcVals(sortFn, @[x, y]).vInt)
 
@@ -1354,7 +1366,7 @@ proc evalBuiltin(vm: VM, fp: int, curClosure: ProcRef, name: string, args: seq[E
       if args.len == 2:
         vm.sortByProc(sortItems, av(1).vProc)
       else:
-        sortItems.sort(cmpVals)
+        sortItems.sortDefault()
       if name == "sorted":
         return (true, newSeqVal(cloneElems(sortItems)))
       if sortSrc.kind == vkTable:

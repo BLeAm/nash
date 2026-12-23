@@ -95,7 +95,8 @@ Peak RSS of `objects`: 50 MB (much lower probably needs shared strings).
 | R6a | measured, reverted | a position hint from the checker on `ekDot`: `objects` -6% (0.267 s after), RSS 60 MB; below 27.4 rule 3 |
 | R6b | design only (27.13) | removes the key from `FieldEntry`; needs the maintainer's yes |
 | R6c | closed, kept | 27.15; R6 is closed with it |
-| R3 | planned, at its gate (R3-0) | 27.16: profile `text_words` first |
+| R3 | closed at its gate, no code | 27.17 |
+| R7 | closed, kept | 27.18; test n722 |
 
 ## 27.14 R6c: what the `objects` profile showed, the design, the plan
 
@@ -180,6 +181,57 @@ perf report -i /tmp/w.data --stdio --no-children -G -S <top symbols> > w_callers
 **Give the new chat:** `ARCHITECTURE.md`, `docs/COLLABORATION.md`, this file, `docs/roadmaps/24-perf-tune.md`,
 `interfaces.txt`, `tools.txt`, `src/04`, `05`, `09`, `10`, `12`, `13`, `14`, `15` (pack with the commit hash), the
 two scripts, `w_flat.txt`, `w_callers.txt`. First message: "Do R3 of roadmap 27, start at 27.16."
+
+## 27.17 R3-0 results and R7
+
+**Profiles** (maintainer, build after R6c; self time, rounded).
+
+| symbols | `text_words` (1K samples) | `seq_ops` (3K samples) |
+|---|---|---|
+| `sort` + `cmpVals` | - | 21%, plus part of `=sink` 12% |
+| `evalExpr` / `evalInt` / `execStmt` | 15 / 3 / 6% | 11 / 8 / 8% |
+| `evalBuiltin` | 10% | 6% |
+| `hashString` | 2% | below 1% |
+| memset (all symbols) | 7% | 6% |
+
+* R3 closed: all of `evalBuiltin` plus string hashing is about 12% of `text_words`, and resolving the builtin once
+  removes only the dispatch part of it. The zeroing seen inside `evalBuiltin` is about 1%. No single technique is
+  visible that gives 10% on `text_words`. Do not reopen without a new profile (this agrees with gate H of roadmap 24).
+* R7: `seq_ops` spends about a quarter to a third of its time in the default sort (`mergeAlt`, `cmpVals`, moving
+  `Val`s). Plain ints are now sorted as an int array (`sortDefault`, 13). ASSUMPTION: the script of `seq_ops` was not
+  seen; the gain needs its sort to be on ints.
+* Keep R7 if `seq_ops` is at least 10% faster and no case is more than 5% slower (27.4).
+* After R7 nothing else is planned: `text_words` and `objects` stay above their targets until a profile shows a
+  single cost worth a patch.
+
+## 27.18 R7 results (maintainer, `bench.py --runs 15 --ratio`)
+
+| case | R7 | against after-R6c | against before-R6c | Nash / Python | target |
+|---|---|---|---|---|---|
+| `seq_ops` | 0.115 s | -25% | -26% | 1.28 | 1.5, met |
+| `proc_calls` | 0.047 s | **+7%** | **+12%** | 1.91 | 2.0, met |
+| `objects` | 0.204 s | +5% | -21% | 3.03 | 2.2, not met |
+| `text_words` | 0.057 s | 0% | 0% | 2.99 | 2.0, not met |
+| `loop_math` | 0.127 s | +2% | +1% | 0.91 | 1.2, met |
+
+`seq_pass` (11-12 ms, "small") reads +6% against after-R6c. R7 build: `run_tests.py` 636 passed, 0 failed, 0 skipped; `run_repl_tests.py` 34 passed; `check_sync.py` in sync
+(49 / 384 / 390).
+
+**Open: `proc_calls`.** 0.042 s before R6c, 0.044 s with R6c, 0.047 s with R7. R7 changes only the default sort, so noise
+or code layout is possible (NOT checked); R6c added code to `evalExpr`, so a real cost is possible too. Check with
+`perf stat -r 50` on the three binaries: compare `instructions` (stable) and `cycles`. Same instructions, other cycles =
+layout or noise: keep. More instructions from a patch: find that code before closing.
+
+**Checked** (maintainer, `perf stat -r 50`, `proc_calls`):
+
+| binary | instructions | cycles | time |
+|---|---|---|---|
+| R6c | 686,535,700 | 182,774,951 | 42.1 ms |
+| R7 | 686,534,169 | 205,017,110 | 46.9 ms |
+
+Same instructions, about 12% more cycles: R7 adds no work here; code layout is the likely reason (NOT proven). R6c itself
+is at the 0.042 s from before R6c. R7 is kept as an exception to the 5% limit of 27.4, for `seq_ops` -27%. If a later
+build still shows it, compare `perf stat` front-end and branch events first.
 
 ## 27.13 R6b design: entries without a key (not implemented)
 

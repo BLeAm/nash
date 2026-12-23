@@ -240,3 +240,7 @@ docs-perf-vm-r6a-result
 perf-vm-6c-borrow-field
 docs-perf-vm-r6c-close
 docs-perf-vm-r3-plan
+perf-vm-7-int-sort
+docs-perf-vm-r7-result
+docs-perf-vm-r7-close
+docs-perf-vm-r7-tests

@@ -215,3 +215,11 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `objects` -24%, peak RSS 60 -> 49 MB (27.15). R6 closed.
 - **Rev 194** (2026-12-23) `docs-perf-vm-r3-plan` (docs only): plan and handoff of round R3 (27.16); `seq_ops` (1.92,
   target 1.5) is also still above its target, which 27.15 did not say.
+- **Rev 195** (2026-12-23) `perf-vm-7-int-sort` (NOT yet run by the maintainer): R3 closed at its gate (27.17); the
+  default sort of plain ints uses an int array (13); test n722. No behaviour change intended.
+- **Rev 196** (2026-12-23) `docs-perf-vm-r7-result` (docs only): `seq_ops` -25% with R7 (1.28 x Python); `proc_calls`
+  +7% against after-R6c, +12% against before-R6c, to be checked (27.18).
+- **Rev 197** (2026-12-23) `docs-perf-vm-r7-close` (docs only): `perf stat` shows equal instruction counts for
+  `proc_calls` with and without R7; R7 kept (27.18).
+- **Rev 198** (2026-12-23) `docs-perf-vm-r7-tests` (docs only): R7 green: 636 tests, 34 REPL tests, `check_sync.py`
+  in sync.

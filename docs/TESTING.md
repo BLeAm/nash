@@ -46,6 +46,8 @@ python3 run_tests.py --nash <binary> --record   # (re)create .golden snapshots â
 * n704 (`str-concat-inplace`; green at 616): in-place `&=` on strings: self-append, copies, elements, table values, fields, `var` parameters, captured variables, operand order.
 * n710-n712 (`perf-vm-4-typed-eval`; green at 629): int operators, conditions, range bounds and assignments; evaluation order and
   short circuit; division by zero.
+* n722 (`perf-vm-7-int-sort`): default `sort` / `sorted` on plain ints (value semantics, empty, set), and `uint64` and
+  `seq[byte]` beside them.
 * n719-n721 (`perf-vm-6c-borrow-field`): field reads and assignments on `obj` and `xs[i]`, value copies and `ref object`
   aliases; case objects (general path); index out of bounds.
 * n713-n715 (`perf-vm-5a-calls`, `perf-vm-5b-callee`; green at 632): argument kinds, `var` parameters, return paths, calls
