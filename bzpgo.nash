@@ -1,6 +1,10 @@
 #!/usr/bin/env nash
 putEnv('LLVM_PROFILE_FILE',"app.profraw")
-
+if fileExists('config.nims'):
+  !mv config.nims config.nims.bak
+defer:
+  if 'config.nims.bak'.fileExists:
+    !mv config.nims.bak config.nims
 var
   argv = parseArgs()
   cmd = try: argv.rest[0] except: ""
@@ -12,14 +16,12 @@ var
 
     &"-o:./{oName}"
   ]
+
 let ltarget = "-target x86_64-linux-musl"
 
 case cmd
   of "gen":
-    let libPath = '/usr/lib/llvm-21/lib/clang/21/lib/linux/libclang_rt.profile-x86_64.a'
     params = params.concat([
-      # &'--passC:"-O3 -march=native -flto -fprofile-generate {ltarget}"',
-      # &'--passL:"-O3 -march=native -flto -fprofile-generate {ltarget}"'
       &'--passC:"-O3 -march=native -flto -fprofile-generate"',
       &'--passL:"-O3 -march=native -flto -fprofile-generate"'
     ])
@@ -40,6 +42,7 @@ case cmd
   else:
     echo """cmd:
       - gen
+      - run
       - convert
       - apply
     """

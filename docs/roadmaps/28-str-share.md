@@ -16,7 +16,19 @@ Both parameter forms are linear in the length; `var` costs about 4 times more. W
 
 * Value param: reading a local or global `string` to pass it returns a `Val` with a copy of the whole string
   (14, `ekIdent`; 26 S3b removed the second copy).
-* `var` param: NOT read yet. Several copies per call are the likely cause.
+* `var` param (read in 12, `callProc`): about four copies per call: the argument, `writeBacks.orig`, the value taken
+  from the callee slot, and `assignLVal`. S0 (`str-share-s0-var-copies`, delivered, not measured) leaves the first
+  one for a plain local or global; other targets (field, element) still copy in `assignLVal`. Test n723.
+
+**S0 result** (maintainer, non-PGO build; 637 tests, 34 REPL tests, `check_sync.py` in sync). Kept.
+
+| string length | value param | `var` param after S0 |
+|---|---|---|
+| 131072 | 0.060 s | 0.056 s |
+| 262144 | 0.105 s | 0.107 s |
+| 524288 | 0.213 s | 0.230 s |
+
+Both are still linear in the length (the one copy of the argument). Next: S1.
 
 ## 28.3 Steps
 

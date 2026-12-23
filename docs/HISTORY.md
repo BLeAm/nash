@@ -226,3 +226,7 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 199** (2026-12-23) `docs-perf-vm-close` (docs only): final probe, PGO training run green (636), R2 dropped,
   roadmap 27 closed (27.19).
 - **Rev 200** (2026-12-23) `docs-str-share-plan` (docs only): roadmap 28, string copies at proc calls (measured, planned).
+- **Rev 201** (2026-12-23) `str-share-s0-var-copies` (base `e36d711`; NOT yet run by the maintainer): fewer copies of a
+  `var string` argument (12); test n723. No behaviour change.
+- **Rev 202** (2026-12-23) `docs-str-share-s0-result` (docs only): S0 green (637 tests); a `var string` argument costs
+  the same as a value argument (before: about 4 times).
