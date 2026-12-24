@@ -14,7 +14,9 @@ S1 `stats-1-seq` (rev 126): `run_tests.py` 444 passed, 0 failed, 0 skipped; `che
 
 P1 `perf-1-range-in-case` (rev 130, test fix rev 131): `run_tests.py` 460 passed, 0 failed, 0 skipped; `check_sync.py` in sync (48 lexer words, 384 builtins typed, 390 documented rows).
 
-`lsp-2b-overlay-merge` (rev 210), latest verified state: `run_tests.py` 643 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed; `run_lsp_tests.py` 9 passed, 0 failed; `check_lsp_recovery.py` 0 failed.
+`lsp-3-navigate` (rev 212, confirmed rev 213), latest verified state: `run_tests.py` 643 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed; `run_lsp_tests.py` 13 passed, 0 failed; `check_lsp_recovery.py` 0 failed. The language server works in VSCode and ned.
+
+`lsp-2b-overlay-merge` (rev 210), earlier verified state: `run_tests.py` 643 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed; `run_lsp_tests.py` 9 passed, 0 failed; `check_lsp_recovery.py` 0 failed.
 
 `lsp-1-server` (rev 208), earlier verified state: `run_tests.py` 643 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed; `run_lsp_tests.py` 7 passed, 0 failed.
 

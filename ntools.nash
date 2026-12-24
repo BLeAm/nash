@@ -27,7 +27,7 @@ proc runTest(n:string="/repos/nsh/nash_latest") =
   !python3 tools/check_lsp_recovery.py --nash {n}
 
 proc checkSync() =
-  echo "check_sync:"
+  echo "--------- check_sync -----------"
   !python3 {nashPath}/tools/check_sync.py
 
 proc applyPatch(patch: string, skipBuild:bool=false) =

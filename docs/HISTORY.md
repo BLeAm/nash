@@ -252,3 +252,6 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   9 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync.
 - **Rev 212** (2026-12-24) `lsp-3-navigate` (roadmap 28, L3, base `8288701`; NOT yet run by the maintainer): semantic
   index, hover, definition, declaration, typeDefinition, documentSymbol, documentLink (28.17); scenarios 10-13.
+- **Rev 213** (2026-12-24) `docs-lsp-3-close` (docs only): L3 (rev 212) green: 643 tests, 34 REPL tests, 13 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3273592 bytes. The server works in VSCode
+  and ned; in ned the plugin file must not be a symlink, and it now declares its "shell" permission (28.18).

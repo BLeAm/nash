@@ -7,6 +7,7 @@ import std/strutils
 
 requiresNed(">= 6.57")
 pluginInfo(version = "0.1.0")
+permission("shell", "runs nash: the language server, --check and F5")
 
 settingDef("path", "", "The nash program: empty for the nash on PATH, \"off\" for no language server. " &
            "Plugins: reload after a change")

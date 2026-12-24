@@ -141,9 +141,9 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | Round | State | Binary size (bytes) | Notes |
 |---|---|---|---|
 | L0 | done (rev 204, confirmed rev 205) | 3138336 | 28.12; baseline in 28.13 |
-| L1 | tests green (rev 208); check in the three editors pending | 3175200 | 28.14 |
+| L1 | tests green (rev 208); works in VSCode and ned (rev 213); Neovim not reported | 3175200 | 28.14 |
 | L2 | done (rev 210, confirmed rev 211) | not reported | 28.15, 28.16 |
-| L3 | patch `lsp-3-navigate` (rev 212), not yet run | to report | 28.17 |
+| L3 | done (rev 212, confirmed rev 213) | 3273592 | 28.17, 28.18 |
 | L4 – L8 | not started | | |
 
 ## 28.12 L0 notes: positions
@@ -195,7 +195,7 @@ L0 itself has no before / after comparison: the binary before it was a PGO build
   problems for its server; what else ned asks for is not known. Not run in ned yet.
 * Rev 208: `run_tests.py` 643, REPL 34, LSP 7, all passed; `check_sync.py` in sync. Binary 3175200 bytes
   (+36864 over the L0 baseline).
-* Open: the editor check (underline at the right place, also after Thai text).
+* Editors (rev 213): the server works in VSCode and ned (28.18). Open: Neovim; the underline after Thai text.
   `shellCompletionAllowed` is not set yet (no completion before L4).
 
 ## 28.15 L2a notes: recovery
@@ -227,6 +227,21 @@ L0 itself has no before / after comparison: the binary before it was a PGO build
 * Not covered: names inside template bodies; bodies of generic procs that are never instantiated; `case` object branch
   tags; type names in `except`; the alias of `import m as a` on the import line; `mod.T` in a type position links the
   type name only. Scenarios 10-13.
+
+Rev 213: `run_tests.py` 643, REPL 34, LSP 13, all passed; recovery check 0 failed, RSS level (about 4.4 MB);
+`check_sync.py` in sync. Binary 3273592 bytes (+98392 over L1; L2 was not reported).
+
+## 28.18 Editors in practice (rev 213)
+
+* ned asks before a plugin may run programs (permission "shell"): the server, `--check` and F5 all need it. The plugin
+  says why with `permission("shell", "runs nash: the language server, --check and F5")`, on one line at top level.
+* **Install `plugin.nims` as a regular file, not a symlink** (`~/.config/ned/plugins/nash/plugin.nims`). ned (seen in
+  source commit `b7473a0`) loads a symlinked file, but its permission scan walks the folder with `walkDirRec`, which
+  does not yield symlinked files: nothing is asked, nash is missing from *Plugins: permissions…*, and the plugin log
+  says `refused its language server`.
+* Trying a development build without installing it: a symlink named `nash` in a directory of its own, put first on
+  PATH for that editor process only; or the plugin setting `plugins.nash.path` (ned), `nash.path` (VSCode).
+  On Linux, `readlink /proc/<pid>/exe` of the `nash --lsp` process shows which binary is running.
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 
