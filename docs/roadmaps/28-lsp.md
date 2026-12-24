@@ -125,7 +125,7 @@ A round that does not fit in one chat is split (a, b) with a hand-off note (14.1
 | L1 `lsp-1-server` | RPC, lifecycle, sync, first diagnostic, three clients, test runner | `nash.nim`, 05, 16, 25, `check_sync.py`, the ned `dart` plugin | an error is underlined at the right place in all three editors, including after Thai text |
 | L2 `lsp-2-recovery` | several errors, overlay, state reset, message merging | 07, 08, 11, 21, 24c | two independent errors give two diagnostics; memory is stable after 1,000 changes |
 | L3 `lsp-3-navigate` | index, hover, definition, outline | 04, 08, 10, 11, 16, 24b, 24c, 24d (new) | works for locals, globals, procs, overloads, types, fields, modules |
-| L4 `lsp-4-completion` | completion, signature help | 08b, 09, 16, 19, 24c, 24d | `x.`, `module.`, `import `, named arguments |
+| L4 `lsp-4-completion` | completion, signature help | 04, 08, 08b, 09, 10, 16, 19, 24b, 24c, 24d, `run_lsp_tests.py`, `tests/lsp/` | `x.`, `module.`, `import `, named arguments |
 | L5 `lsp-5-references` | references, highlight, rename, workspace symbols | 11, 24c, 24d | rename across two files keeps the program valid |
 | L6 `lsp-6-extras` | semantic tokens, folding, selection, hints, code actions | 06, 17, 24c, 24d | code actions include adding a missing `import` |
 | L7 `lsp-7-format` | formatter and requests (likely L7a, L7b) | 06, 07, 24d, 25 | every `tests/**/*.nash` that parses passes the safety and twice-equals-once checks |
@@ -144,7 +144,8 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | L1 | tests green (rev 208); works in VSCode and ned (rev 213); Neovim not reported | 3175200 | 28.14 |
 | L2 | done (rev 210, confirmed rev 211) | not reported | 28.15, 28.16 |
 | L3 | done (rev 212, confirmed rev 213) | 3273592 | 28.17, 28.18 |
-| L4 – L8 | not started | | |
+| L4 | done (rev 214, confirmed rev 215) | 3347320 | 28.19; editors not reported |
+| L5 – L8 | not started | | |
 
 ## 28.12 L0 notes: positions
 
@@ -242,6 +243,17 @@ Rev 213: `run_tests.py` 643, REPL 34, LSP 13, all passed; recovery check 0 faile
 * Trying a development build without installing it: a symlink named `nash` in a directory of its own, put first on
   PATH for that editor process only; or the plugin setting `plugins.nash.path` (ned), `nash.path` (VSCode).
   On Linux, `readlink /proc/<pid>/exe` of the `nash --lsp` process shows which binary is running.
+
+## 28.19 L4 notes: completion and signature help (rev 214)
+
+* Each completion / signatureHelp request checks a copy of the document with the cursor line replaced (`discard`,
+  `if true:`, `else:`, or `import M` for `from M import`), so half-typed code does not matter. Cost: one analysis per
+  request. 24c hands the checker over through `lspWantTc` / `lspTcOut`; `completionItem/resolve` needs no analysis.
+* General names come from `getCompletions` (19); `shellCompletionAllowed` is now false in the server.
+* Locals are gone after a check: they come from the semantic index and are scoped by indentation (`lspVisible`).
+* Member completion follows `a.b`, `f(x).`, `xs[0].` and `"text".`; a builtin call in the chain gives nothing.
+* Gaps: the body of a generic proc is not checked without an instance, so its locals are missing; `result` is not
+  offered as a local; a multi-line string around the cursor is not detected; templates have no signature help.
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

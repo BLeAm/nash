@@ -5,3 +5,4 @@ nash_dev-lsp_241226_0440 = patch_lsp_1b_ned
 nash_dev-lsp_241226_0535 = patch_lsp_2a_recovery
 nash_dev-lsp_241226_0549 = patch_lsp_2b_overlay_merge
 nash_dev-lsp_241226_0616 = patch_lsp-3-navigate
+nash_dev-lsp_241226_2240 = patch_lsp_completion

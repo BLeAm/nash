@@ -24,6 +24,7 @@ proc runTest(n:string="/repos/nsh/nash_latest") =
   operTest "run lsp tests":
     res = !?python3 tools/run_lsp_tests.py --nash {n}
 
+  echo "--------- check_lsp_recovery ----------"
   !python3 tools/check_lsp_recovery.py --nash {n}
 
 proc checkSync() =

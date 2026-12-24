@@ -255,3 +255,7 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 213** (2026-12-24) `docs-lsp-3-close` (docs only): L3 (rev 212) green: 643 tests, 34 REPL tests, 13 LSP
   scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3273592 bytes. The server works in VSCode
   and ned; in ned the plugin file must not be a symlink, and it now declares its "shell" permission (28.18).
+- **Rev 214** (2026-12-24) `lsp-4-completion` (roadmap 28, L4, base `7b8119f`; NOT yet run by the maintainer):
+  completion, completionItem/resolve, signatureHelp (28.19); scenarios 14-15.
+- **Rev 215** (2026-12-24) `docs-lsp-4-close` (docs only): L4 (rev 214) green: 643 tests, 34 REPL tests, 15 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3347320 bytes.

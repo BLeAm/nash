@@ -20,6 +20,8 @@ const LspMaxMessage = 64 * 1024 * 1024
 
 proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): JsonNode   # 24c
 proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode)   # 24d
+proc lspAssist(path, text: string, last: SemIndex, meth: string, params: JsonNode, utf8: bool): JsonNode   # 24d
+proc lspResolve(item: JsonNode): JsonNode   # 24d
 
 proc lspReadMessage(body: var string): bool =
   var length = -1
@@ -155,6 +157,8 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
       "capabilities": {
         "positionEncoding": (if srv.utf8: "utf-8" else: "utf-16"),
         "textDocumentSync": {"openClose": true, "change": 1, "save": true},
+        "completionProvider": {"triggerCharacters": ["."], "resolveProvider": true},
+        "signatureHelpProvider": {"triggerCharacters": ["(", ","]},
         "hoverProvider": true,
         "definitionProvider": true,
         "declarationProvider": true,
@@ -167,6 +171,16 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
   elif meth == "shutdown":
     srv.shuttingDown = true
     srv.lspReply(id, newJNull())
+  elif meth == "completionItem/resolve":
+    srv.lspReply(id, lspResolve(params))
+  elif meth in ["textDocument/completion", "textDocument/signatureHelp"]:
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    if not srv.docs.hasKey(uri):
+      srv.lspReply(id, newJNull())
+      return
+    let doc = srv.docs[uri]
+    srv.lspReply(id, lspAssist(doc.path, doc.text, doc.index, meth, params, srv.utf8))
+    when declared(GC_fullCollect): GC_fullCollect()
   else:
     let uri = params{"textDocument"}{"uri"}.getStr("")
     let index = if srv.docs.hasKey(uri): srv.docs[uri].index else: nil
@@ -211,6 +225,7 @@ proc lspInputPending(): bool =
 
 proc lspMain(): int =
   var srv = LspServer(output: stdout)
+  shellCompletionAllowed = false   # completion must never start bash
   when defined(posix):
     # anything else that writes to fd 1 goes to stderr and cannot break the protocol
     discard lspSetVBuf(stdin, nil, lspUnbuffered, 0)

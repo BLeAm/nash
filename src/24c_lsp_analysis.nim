@@ -171,6 +171,9 @@ proc lspCheckTop(tc: TypeChecker, st: Stmt, lines: seq[string], here: string, ut
 
 proc lspSymbols(lines: seq[string], file: string, stmts: seq[Stmt], utf8: bool, into: JsonNode)   # 24d
 
+var lspWantTc = false          # completion asks for the checker of the next analysis
+var lspTcOut: TypeChecker
+
 # Every parse error, then one error per failing top-level statement. A lexer error stops the analysis.
 proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): JsonNode =
   result = newJArray()
@@ -185,6 +188,7 @@ proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): Json
       elif fileExists(here): parentDir(realFileOf(here))
       else: parentDir(here)
     let tc = newTypeChecker(baseDir)
+    if lspWantTc: lspTcOut = tc
     if here.len > 0:
       tc.loadedModules[here] = true
       tc.loadingStack.add(here)

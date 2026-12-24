@@ -1,0 +1,181 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "completionProvider": {
+       "resolveProvider": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "type Point = object\n  x: int\n  y: int\nproc area(p: Point): int =\n  p.x * p.y\nproc box(width: int, height: int = 1): int =\n  width * height\nproc f(n: int) =\n  let zzcount = n\n  echo zz\nlet pt = Point(x: 1, y: 2)\necho pt.\necho box(2, hei)\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics"
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/completion",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 11,
+      "character": 8
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": {
+     "items": [
+      {
+       "label": "area"
+      },
+      {
+       "label": "x"
+      },
+      {
+       "label": "y"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/completion",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 9,
+      "character": 9
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": {
+     "items": [
+      {
+       "label": "zzcount"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "textDocument/completion",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 12,
+      "character": 15
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": {
+     "items": [
+      {
+       "label": "height ="
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 13,
+    "method": "textDocument/signatureHelp",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 12,
+      "character": 12
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 13,
+    "result": {
+     "activeParameter": 1,
+     "signatures": [
+      {
+       "label": "box(width: int, height: int = 1): int"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}
