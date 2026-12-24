@@ -1040,6 +1040,7 @@ proc bindIdent(tc: TypeChecker, e: Expr, info: SymInfo) =
     cfail("TypeError", "a 'func' cannot use the mutable variable '" & e.identName &
           "' from outside (side effect)", e.line, tc.curFile)
   e.typ = info.typ
+  if not semIndex.isNil: semBind(tc, e, info)
 
 # Wraps expression `e` (in place) into a call of converter number `ci`.
 proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
@@ -2445,6 +2446,7 @@ proc expandTemplate(tc: TypeChecker, e: Expr, cands: seq[Stmt], name: string, ar
   let ln = e.line
   let explicit = tc.tmplExplicitTypes(e)
   let t = tc.pickTemplate(cands, name, args, ln, explicit)
+  if not semIndex.isNil: semUseTemplate(tc, e, t)
   inc tc.tmplDepth
   var gen: TmplGen
   try:
@@ -2591,6 +2593,7 @@ proc tryExpandTemplateStmt(tc: TypeChecker, s: Stmt): bool =
   let t = tc.pickTemplate(cands, name, args, ln, explicit)
   if tc.tmplDepth >= MaxTemplateDepth:
     cfail("TypeError", "template expansion too deep (recursive template '" & name & "'?)", ln, tc.curFile)
+  if not semIndex.isNil: semUseTemplate(tc, e, t)
   inc tc.tmplDepth
   var gen: TmplGen
   try:
@@ -2620,7 +2623,7 @@ proc tryExpandTemplateStmt(tc: TypeChecker, s: Stmt): bool =
     dec tc.tmplDepth
   true
 
-proc checkExpr(tc: TypeChecker, e: Expr): NType =
+proc checkExprRaw(tc: TypeChecker, e: Expr): NType =
   if e.lowered: return e.typ
   case e.kind
   of ekInt: e.typ = tInt

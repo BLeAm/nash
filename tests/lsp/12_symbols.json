@@ -1,0 +1,103 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "type Point = object\n  x: int\nproc f(n: int): int =\n  n\nlet a = 1\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/documentSymbol",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": [
+     {
+      "name": "Point",
+      "kind": 23,
+      "children": [
+       {
+        "name": "x",
+        "kind": 8,
+        "children": []
+       }
+      ]
+     },
+     {
+      "name": "f",
+      "kind": 12,
+      "children": []
+     },
+     {
+      "name": "a",
+      "kind": 14,
+      "children": []
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

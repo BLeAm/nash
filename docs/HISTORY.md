@@ -250,3 +250,5 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   (28.16); scenarios 08-09.
 - **Rev 211** (2026-12-24) `docs-lsp-2-close` (docs only): L2 (revs 209-210) green: 643 tests, 34 REPL tests,
   9 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync.
+- **Rev 212** (2026-12-24) `lsp-3-navigate` (roadmap 28, L3, base `8288701`; NOT yet run by the maintainer): semantic
+  index, hover, definition, declaration, typeDefinition, documentSymbol, documentLink (28.17); scenarios 10-13.

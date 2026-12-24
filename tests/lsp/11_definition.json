@@ -1,0 +1,415 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "type Point = object\n  x: int\ntype Color = enum\n  red, green\nproc area(p: Point, k: int = 2): int =\n  \"Area of p.\"\n  p.x * k\nproc area(s: string): int =\n  len(s)\nlet pt = Point(x: 3)\necho area(pt)\necho area(\"ab\")\necho pt.x\nlet c = Color.red\necho pt.area(4)\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 10,
+      "character": 5
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 4,
+       "character": 5
+      },
+      "end": {
+       "line": 4,
+       "character": 9
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 11,
+      "character": 5
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 7,
+       "character": 5
+      },
+      "end": {
+       "line": 7,
+       "character": 9
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 14,
+      "character": 8
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 4,
+       "character": 5
+      },
+      "end": {
+       "line": 4,
+       "character": 9
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 13,
+    "method": "textDocument/declaration",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 10,
+      "character": 10
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 13,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 9,
+       "character": 4
+      },
+      "end": {
+       "line": 9,
+       "character": 6
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 14,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 6,
+      "character": 2
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 14,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 4,
+       "character": 10
+      },
+      "end": {
+       "line": 4,
+       "character": 11
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 15,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 12,
+      "character": 8
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 15,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 1,
+       "character": 2
+      },
+      "end": {
+       "line": 1,
+       "character": 3
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 16,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 9,
+      "character": 15
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 16,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 1,
+       "character": 2
+      },
+      "end": {
+       "line": 1,
+       "character": 3
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 17,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 4,
+      "character": 13
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 17,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 5
+      },
+      "end": {
+       "line": 0,
+       "character": 10
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 18,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 13,
+      "character": 14
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 18,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 3,
+       "character": 2
+      },
+      "end": {
+       "line": 3,
+       "character": 5
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 19,
+    "method": "textDocument/typeDefinition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 10,
+      "character": 10
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 19,
+    "result": {
+     "uri": "${DIR}/main.nash",
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 5
+      },
+      "end": {
+       "line": 0,
+       "character": 10
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 20,
+    "method": "textDocument/definition",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 8,
+      "character": 2
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 20,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

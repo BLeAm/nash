@@ -7,6 +7,7 @@ type
     path: string          # "" when the URI is not a file: URI
     text: string
     deps: seq[string]     # files its last analysis read
+    index: SemIndex       # of the last analysis
 
   LspServer = object
     output: File
@@ -17,7 +18,8 @@ type
 
 const LspMaxMessage = 64 * 1024 * 1024
 
-proc lspDiagnostics(path, text: string, utf8: bool): JsonNode   # 24c
+proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): JsonNode   # 24c
+proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode)   # 24d
 
 proc lspReadMessage(body: var string): bool =
   var length = -1
@@ -77,7 +79,9 @@ proc lspAnalyze(srv: var LspServer, uri: string) =
   if not srv.docs.hasKey(uri): return
   let doc = srv.docs[uri]
   sourceReads.setLen(0)
-  let diagnostics = lspDiagnostics(doc.path, doc.text, srv.utf8)
+  let index = SemIndex()
+  let diagnostics = lspDiagnostics(doc.path, doc.text, srv.utf8, index)
+  srv.docs[uri].index = index
   srv.docs[uri].deps = sourceReads
   srv.lspPublish(uri, diagnostics)
 
@@ -150,7 +154,13 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
     srv.lspReply(id, %*{
       "capabilities": {
         "positionEncoding": (if srv.utf8: "utf-8" else: "utf-16"),
-        "textDocumentSync": {"openClose": true, "change": 1, "save": true}},
+        "textDocumentSync": {"openClose": true, "change": 1, "save": true},
+        "hoverProvider": true,
+        "definitionProvider": true,
+        "declarationProvider": true,
+        "typeDefinitionProvider": true,
+        "documentSymbolProvider": true,
+        "documentLinkProvider": {"resolveProvider": false}},
       "serverInfo": {"name": "nash", "version": NashVersion}})
   elif not srv.initialized:
     srv.lspError(id, -32002, "Server not initialized")
@@ -158,7 +168,11 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
     srv.shuttingDown = true
     srv.lspReply(id, newJNull())
   else:
-    srv.lspError(id, -32601, "Method not found: " & meth)
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let index = if srv.docs.hasKey(uri): srv.docs[uri].index else: nil
+    let (known, value) = lspFeature(index, meth, params, srv.utf8)
+    if known: srv.lspReply(id, value)
+    else: srv.lspError(id, -32601, "Method not found: " & meth)
 
 proc lspHandle(srv: var LspServer, body: string) =
   var msg: JsonNode

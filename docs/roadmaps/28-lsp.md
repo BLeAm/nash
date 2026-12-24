@@ -143,7 +143,8 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | L0 | done (rev 204, confirmed rev 205) | 3138336 | 28.12; baseline in 28.13 |
 | L1 | tests green (rev 208); check in the three editors pending | 3175200 | 28.14 |
 | L2 | done (rev 210, confirmed rev 211) | not reported | 28.15, 28.16 |
-| L3 – L8 | not started | | |
+| L3 | patch `lsp-3-navigate` (rev 212), not yet run | to report | 28.17 |
+| L4 – L8 | not started | | |
 
 ## 28.12 L0 notes: positions
 
@@ -216,6 +217,16 @@ L0 itself has no before / after comparison: the binary before it was a PGO build
 * Memory: without a collect, RSS went from 5504 to 12304 KB over 1000 changes (rev 209). With `GC_fullCollect`
   after each analysis it stays level (about 4.3 MB over 2000 changes of each kind of document): the growth was
   garbage waiting for the cycle collector. The cost of the collect on a large document is not measured.
+
+## 28.17 L3 notes: navigation
+
+* The index is `var semIndex` (08), not a `TypeChecker` field, so `TcSnapshot` is unchanged. It is nil outside `--lsp`.
+* Hooks: `allocVarSlot`, `resolveTypeBase` (08); `bindIdent`, template expansion (10); `checkExpr` (now a wrapper in 11
+  around `checkExprRaw`), `checkStmt`, proc / template / import branches (11). Requests are answered by 24d.
+* A position is stored only when the source text there is that name, so template expansions record nothing.
+* Not covered: names inside template bodies; bodies of generic procs that are never instantiated; `case` object branch
+  tags; type names in `except`; the alias of `import m as a` on the import line; `mod.T` in a type position links the
+  type name only. Scenarios 10-13.
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

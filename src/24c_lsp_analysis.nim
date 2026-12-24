@@ -169,8 +169,10 @@ proc lspCheckTop(tc: TypeChecker, st: Stmt, lines: seq[string], here: string, ut
     tc.exprBlockStack = exprBlockStack
     tc.fnStack = fnStack
 
+proc lspSymbols(lines: seq[string], file: string, stmts: seq[Stmt], utf8: bool, into: JsonNode)   # 24d
+
 # Every parse error, then one error per failing top-level statement. A lexer error stops the analysis.
-proc lspDiagnostics(path, text: string, utf8: bool): JsonNode =
+proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): JsonNode =
   result = newJArray()
   var lines = text.split('\n')
   for l in lines.mitems: l.removeSuffix('\r')
@@ -188,14 +190,22 @@ proc lspDiagnostics(path, text: string, utf8: bool): JsonNode =
       tc.loadingStack.add(here)
     tc.registerMainModule(here)
     tc.curFile = here
+    if not index.isNil:
+      index.file = here
+      index.lines[here] = lines
+      index.symbols = newJArray()
+      semIndex = index
     var parseErrs: seq[ParseDiag]
     var dropped: seq[string]
     let stmts = parseProgramRecover(text, here, parseErrs, dropped, lspMaxDiagnostics)
     for e in parseErrs:
       result.add(lspErrorDiag(lines, here, e.file, e.line, e.span, e.msg, utf8))
+    if not index.isNil: lspSymbols(lines, here, stmts, utf8, index.symbols)   # 24d
     for st in stmts:
       lspCheckTop(tc, st, lines, here, utf8, dropped, result)
   except NashCompileError as ex:
     result.add(lspErrorDiag(lines, here, ex.file, ex.line, ex.span, ex.msg, utf8))
   except Exception as ex:
     result.add(lspDiagnostic(lspLineRange(lines, 0, utf8), "[" & $ex.name & "] " & ex.msg))
+  finally:
+    semIndex = nil

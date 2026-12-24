@@ -1,3 +1,20 @@
+# Every expression goes through here; outside the language server it only forwards to checkExprRaw (10).
+proc checkExpr(tc: TypeChecker, e: Expr): NType =
+  if semIndex.isNil or e.isNil or e.lowered: return tc.checkExprRaw(e)
+  let pre = semEnter(tc, e)
+  let lambda = e.kind == ekLambda
+  if lambda: semIndex.owners.add(SemOwner(span: e.span, params: e.lamParams))
+  semIndex.sites.add(SemSite(name: pre.name, span: pre.span))
+  let depth = semIndex.sites.len
+  var used = false
+  try:
+    result = tc.checkExprRaw(e)
+  finally:
+    used = semIndex.sites[depth - 1].used
+    semIndex.sites.setLen(depth - 1)
+    if lambda: discard semIndex.owners.pop()
+  semLeave(tc, pre, used, result)
+
 proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
   let saved = tc.scope
   tc.scope = newScope(saved)
@@ -497,10 +514,22 @@ proc buildModuleExports(m: ModuleInfo) =
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
   inc tc.stmtDepth
+  var owned = false
+  if not semIndex.isNil:
+    var o = SemOwner(span: s.span, nameSpan: s.nameSpan)
+    if s.kind == skProc: o.params = s.procParams
+    if s.kind == skTry: o.prefix = "except"
+    owned = s.kind in {skVar, skFor, skTry, skProc}
+    if owned: semIndex.owners.add(o)
+  let kind = s.kind
   try:
     tc.checkStmtInner(s)
+    if not semIndex.isNil:
+      if kind == skTypeDecl: semTypeDecl(tc, s)
+      elif kind == skImport: semImport(tc, s)
   finally:
     dec tc.stmtDepth
+    if owned: discard semIndex.owners.pop()
   if tc.stmtDepth == 0 and tc.pendingInst.len > 0:
     # generic procs instantiated while checking this top-level statement are defined right before it
     let orig = Stmt()
@@ -544,11 +573,14 @@ proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
   let subStmts = parseProgram(readSource(absPath), absPath)
   tc.loadingStack.add(absPath)
   tc.dirStack.add(parentDir(realFileOf(absPath)))
+  let savedInc = if semIndex.isNil: "" else: semIndex.incFile
+  if not semIndex.isNil: semIndex.incFile = absPath
   try:
     for st in subStmts: tc.checkStmt(st)
   finally:
     discard tc.dirStack.pop()
     discard tc.loadingStack.pop()
+    if not semIndex.isNil: semIndex.incFile = savedInc
   s.impCompiled.add((absPath, subStmts))
 
 # `export M [except a, b]`: M must already be imported by the current module (as an alias, a short name or a path).
@@ -632,6 +664,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       let savedModule = tc.curModule
       let savedGlobal = tc.globalScope
       let savedScope = tc.scope
+      let savedInc = if semIndex.isNil: "" else: semIndex.incFile
+      if not semIndex.isNil: semIndex.incFile = ""
       tc.curFile = absPath
       tc.curModule = m
       tc.globalScope = m.scope
@@ -650,6 +684,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         tc.globalScope = savedGlobal
         tc.curModule = savedModule
         tc.curFile = savedFile
+        if not semIndex.isNil: semIndex.incFile = savedInc
       discard tc.dirStack.pop()
       discard tc.loadingStack.pop()
       tc.bindImportItem(m, item, s.line)
@@ -1109,6 +1144,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
           gList.add(old)
       gList.add(s)
       tc.templates[s.procName] = gList
+      if not semIndex.isNil:
+        var ps: seq[string]
+        for pd in s.procParams: ps.add(pd.name)
+        semAddDecl(tc, s.nameSpan, semTmplKey(s), s.procName, "template", nil,
+                   "template " & s.procName & "(" & ps.join(", ") & ")")
       return
     if s.procGenericNames.len > 0:
       if tc.curProcId != 0 or tc.scope != tc.globalScope:
@@ -1118,6 +1158,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       for old in tc.takeSameSigTemplates(tmplList, s): tc.dropGenericInstances(old)
       tmplList.add(s)
       tc.genericProcs[s.procName] = tmplList
+      if not semIndex.isNil:
+        semProcDecl(tc, s, "gp:" & s.procName & ":" & $s.nameSpan.sLine)
       if not tc.curModule.isNil and tc.shouldExport(s.procExported):
         var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
         discard tc.takeSameSigTemplates(mList, s)
@@ -1157,6 +1199,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.procIsGlobal = isG
     s.procSlot = pSlot
     tc.markSymbolExported(s.procName, tc.shouldExport(s.procExported))
+    if not semIndex.isNil: semProcDecl(tc, s, semKey(tc.scope.syms[s.procName], s.procName))
     # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
     # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
     let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())

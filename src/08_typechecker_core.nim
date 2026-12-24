@@ -54,6 +54,39 @@ type
     overloads: Table[string, seq[SymInfo]]   # every proc of that name declared in THIS scope
     parent: TypeScope
 
+  # Semantic index of the language server (roadmap 28, L3).
+  SemDecl = object
+    file: string
+    span: Span                 # the declared name
+    name, kind: string
+    typ: NType
+    note: string               # doc string of a proc, header of a template
+
+  SemRef = object
+    span: Span
+    key, name: string          # key: the identity of the symbol (see semKey)
+    typ: NType
+
+  SemOwner = object            # the statement or lambda whose declarations are being made
+    span, nameSpan: Span
+    params: seq[ParamDecl]
+    prefix: string             # "except" for the variable of a `try`
+
+  SemSite = object             # a name as written, for bindIdent on a node without a span
+    name: string
+    span: Span
+    used: bool
+
+  SemIndex = ref object
+    file, incFile: string      # the document; the file being `include`d
+    decls: Table[string, SemDecl]
+    refs: seq[SemRef]          # of the document only
+    lines: Table[string, seq[string]]
+    links: seq[tuple[span: Span, path: string]]
+    symbols: JsonNode          # the outline
+    owners: seq[SemOwner]
+    sites: seq[SemSite]
+
   TypeChecker = ref object
     types: Table[string, NType]
     scope: TypeScope
@@ -235,7 +268,11 @@ proc newTypeChecker(baseDir = getCurrentDir()): TypeChecker =
       g.syms[m] = SymInfo(typ: tt, mutable: false, isGlobal: true, isEnumConst: true, slot: idx)
   result.types["Rune"] = tStr         # a Rune is a string holding exactly one code point (no char type in Nash)
 
+# Declared here because allocVarSlot reports to the index; the rest of the index follows lookupModuleAlias.
+proc semNoteVar(tc: TypeChecker, name: string, typ: NType, mutable: bool)
+
 proc allocVarSlot(tc: TypeChecker, name: string, typ: NType, mutable: bool): (bool, int) =
+  defer: semNoteVar(tc, name, typ, mutable)
   if tc.curProcId == 0:
     if name in tc.globalScope.syms and not tc.globalScope.syms[name].isEnumConst:
       # Allow re-binding in REPL / top-level with new type/slot or reuse slot
@@ -394,6 +431,278 @@ proc sameType(a, b: NType): bool =
 
 proc resolveType(tc: TypeChecker, tn: TypeNode): NType
 
+# ---- semantic index for the language server (roadmap 28, L3) ----
+# NOTE(design): a global like `sourceOverlay` (11), not a TypeChecker field: it is nil outside the language server, so
+# TcSnapshot has nothing to mirror. Every span is compared with the source text before it is stored, so a node without
+# a real position (template expansion, a synthesized callee) records nothing instead of a wrong place.
+var semIndex: SemIndex
+
+proc readSource(path: string): string   # 11
+
+# The file whose text the spans of the current statement refer to.
+proc semFile(tc: TypeChecker): string =
+  if semIndex.incFile.len > 0: semIndex.incFile else: tc.curFile
+
+proc semInDoc(tc: TypeChecker): bool = semFile(tc) == semIndex.file
+
+proc semLoad(file: string) =
+  if file in semIndex.lines: return
+  var ls: seq[string]
+  if file.len > 0:
+    try: ls = readSource(file).split('\n')
+    except CatchableError: discard
+    for l in ls.mitems: l.removeSuffix('\r')
+  semIndex.lines[file] = ls
+
+proc semSpan(line, col0, len: int): Span =
+  Span(sLine: int32(line), sCol: int32(col0 + 1), eLine: int32(line), eCol: int32(col0 + 1 + len))
+
+proc semTextAt(file: string, sp: Span, name: string): bool =
+  if sp.sLine <= 0 or name.len == 0: return false
+  semLoad(file)
+  let l = sp.sLine.int - 1
+  let c = sp.sCol.int - 1
+  if l >= semIndex.lines[file].len or c < 0 or c + name.len > semIndex.lines[file][l].len: return false
+  semIndex.lines[file][l][c ..< c + name.len] == name
+
+# The first whole word `name` from line / column of `within` to its last line, outside comments and string literals.
+# `prefix`: only lines that start with it (after blanks). Unknown span when there is none.
+proc semFind(file: string, within: Span, name: string, prefix = ""): Span =
+  if within.sLine <= 0 or name.len == 0: return
+  semLoad(file)
+  const word = {'a'..'z', 'A'..'Z', '0'..'9', '_', '\128'..'\255'}
+  for l in within.sLine.int - 1 ..< min(within.eLine.int, semIndex.lines[file].len):
+    let text = semIndex.lines[file][l]
+    if prefix.len > 0 and not text.strip().startsWith(prefix): continue
+    var i = if l == within.sLine.int - 1: within.sCol.int - 1 else: 0
+    var quoted = false
+    while i < text.len:
+      if quoted:
+        if text[i] == '\\': inc i
+        elif text[i] == '"': quoted = false
+      elif text[i] == '"': quoted = true
+      elif text[i] == '#': break
+      elif text[i] in word:
+        var j = i
+        while j < text.len and text[j] in word: inc j
+        if j - i == name.len and text[i ..< j] == name: return semSpan(l + 1, i, name.len)
+        i = j
+        continue
+      inc i
+
+# The span of `name` when it is the last token of `sp` (the field of `x.name`).
+proc semTail(sp: Span, name: string): Span =
+  if sp.sLine <= 0: return
+  semSpan(sp.eLine.int, sp.eCol.int - 1 - name.len, name.len)
+
+proc semAddRef(tc: TypeChecker, sp: Span, key, name: string, typ: NType) =
+  if not semInDoc(tc) or not semTextAt(semIndex.file, sp, name): return
+  semIndex.refs.add(SemRef(span: sp, key: key, name: name, typ: typ))
+
+proc semAddDecl(tc: TypeChecker, sp: Span, key, name, kind: string, typ: NType, note = "") =
+  let file = semFile(tc)
+  if not semTextAt(file, sp, name): return
+  semIndex.decls[key] = SemDecl(file: file, span: sp, name: name, kind: kind, typ: typ, note: note)
+  semAddRef(tc, sp, key, name, typ)
+
+proc semKey(info: SymInfo, name: string): string =
+  if info.isEnumConst: "e:" & info.typ.enumName & "." & name
+  elif info.isGlobal: "g:" & $info.slot
+  else: "l:" & $info.ownerProcId & ":" & $info.slot
+
+# Called by allocVarSlot: the declaration is found in the statement (or lambda) that is being checked.
+proc semDeclVar(tc: TypeChecker, name: string, typ: NType, mutable: bool) =
+  if semIndex.owners.len == 0 or name notin tc.scope.syms: return
+  let o = semIndex.owners[^1]
+  let file = semFile(tc)
+  var sp: Span
+  var kind = if mutable: "var" else: "let"
+  for p in o.params:
+    if p.name == name:
+      sp = p.span
+      kind = "param"
+  if sp.sLine == 0:
+    if name == "result": return
+    if o.nameSpan.sLine > 0 and semTextAt(file, o.nameSpan, name): sp = o.nameSpan
+    else: sp = semFind(file, o.span, name, o.prefix)
+  semAddDecl(tc, sp, semKey(tc.scope.syms[name], name), name, kind, typ)
+
+proc semNoteVar(tc: TypeChecker, name: string, typ: NType, mutable: bool) =
+  if not semIndex.isNil: semDeclVar(tc, name, typ, mutable)
+
+# Called by bindIdent, so only for the CHOSEN symbol. A rewritten or synthesized node has no span of its own: the
+# position then comes from the innermost expression under check that wrote this name.
+proc semBind(tc: TypeChecker, e: Expr, info: SymInfo) =
+  var sp = e.span
+  for i in countdown(semIndex.sites.high, 0):
+    if semIndex.sites[i].name == e.identName:
+      semIndex.sites[i].used = true
+      if sp.sLine == 0: sp = semIndex.sites[i].span
+      break
+  semAddRef(tc, sp, semKey(info, e.identName), e.identName, info.typ)
+
+proc semTypeRef(tc: TypeChecker, tn: TypeNode) =
+  if not semInDoc(tc): return
+  let sp = semFind(semIndex.file, tn.span, tn.tnName)
+  semAddRef(tc, sp, "t:" & tn.tnName, tn.tnName, tc.types.getOrDefault(tn.tnName))
+
+proc semTmplKey(t: Stmt): string =
+  "tm:" & t.procName & ":" & $t.nameSpan.sLine & ":" & $t.nameSpan.sCol
+
+# A call `e` of template `t`, before the node is replaced by the expansion.
+proc semUseTemplate(tc: TypeChecker, e: Expr, t: Stmt) =
+  let target = if e.kind == ekCall: e.callTarget else: e
+  var sp: Span
+  if target.kind == ekIdent: sp = target.span
+  elif target.kind == ekDot: sp = semTail(target.span, t.procName)
+  if sp.sLine == 0: sp = semFind(semFile(tc), e.span, t.procName)
+  semAddRef(tc, sp, semTmplKey(t), t.procName, nil)
+
+proc semProcDecl(tc: TypeChecker, s: Stmt, key: string) =
+  semAddDecl(tc, s.nameSpan, key, s.procName, "proc", s.procResolvedType, s.procDoc)
+
+# A module name written before a dot: `helper.f`.
+proc semModuleAlias(tc: TypeChecker, e: Expr) =
+  if e.kind != ekIdent: return
+  let mods = tc.lookupModuleAlias(e.identName)
+  if mods.len > 0:
+    semAddRef(tc, e.span, "m:" & mods[^1].absPath, e.identName, nil)
+  elif e.identName in tc.types and not tc.scope.lookupSym(e.identName)[0]:
+    semAddRef(tc, e.span, "t:" & e.identName, e.identName, tc.types[e.identName])
+
+type
+  SemPre = object
+    name: string
+    span: Span
+    target: Expr                                  # `target.name`
+    named: seq[tuple[name: string, val: Span]]    # `T(name: val)`
+
+# What the node looked like as written: the checker rewrites it in place.
+proc semEnter(tc: TypeChecker, e: Expr): SemPre =
+  case e.kind
+  of ekIdent:
+    result.name = e.identName
+    result.span = e.span
+  of ekDot:
+    result.name = e.dotField
+    result.span = semTail(e.span, e.dotField)
+    result.target = e.dotTarget
+  of ekCall:
+    var f = e.callTarget
+    if f.kind == ekIndex: f = f.idxTarget      # `first[int](xs)`, `Box[int](...)`
+    if f.kind == ekIdent:
+      result.name = f.identName
+      result.span = f.span
+    elif f.kind == ekDot:
+      result.name = f.dotField
+      result.span = semTail(f.span, f.dotField)
+      result.target = f.dotTarget
+    for na in e.callNamed: result.named.add((na.name, na.val.span))
+  else: discard
+  if not result.target.isNil: semModuleAlias(tc, result.target)
+
+# Names that bindIdent never saw: fields, enum members, type names, builtins.
+proc semLeave(tc: TypeChecker, pre: SemPre, used: bool, typ: NType) =
+  if pre.name.len == 0: return
+  if not used:
+    let tgt = if pre.target.isNil: NType(nil) else: pre.target.typ
+    var done = false
+    if not tgt.isNil and tgt.kind == tkObject:
+      for fd in tgt.objFields:
+        if fd.name == pre.name:
+          semAddRef(tc, pre.span, "f:" & tgt.objName.split('[')[0] & "." & pre.name, pre.name, fd.typ)
+          done = true
+          break
+    elif not tgt.isNil and tgt.kind == tkTuple:
+      for fd in tgt.tupFields:
+        if fd.name == pre.name:
+          semAddRef(tc, pre.span, "tf:" & pre.name, pre.name, fd.typ)
+          done = true
+    if not done and not typ.isNil and typ.kind == tkEnum and pre.name in typ.enumMembers:
+      semAddRef(tc, pre.span, "e:" & typ.enumName & "." & pre.name, pre.name, typ)
+      done = true
+    if not done:
+      let (ok, info) = tc.scope.lookupSym(pre.name)
+      if ok:
+        semAddRef(tc, pre.span, semKey(info, pre.name), pre.name, info.typ)
+      elif pre.name in tc.types and tc.types[pre.name].kind in {tkObject, tkEnum}:
+        semAddRef(tc, pre.span, "t:" & pre.name, pre.name, tc.types[pre.name])
+      else:
+        semAddRef(tc, pre.span, "b:" & pre.name, pre.name, typ)
+  if pre.named.len > 0 and not typ.isNil and typ.kind == tkObject:
+    for na in pre.named:
+      for fd in typ.objFields:
+        if fd.name != na.name or na.val.sLine <= 0: continue
+        semLoad(semFile(tc))
+        let l = na.val.sLine.int - 1
+        if l >= semIndex.lines[semFile(tc)].len: continue
+        let text = semIndex.lines[semFile(tc)][l]
+        let at = text.rfind(na.name, last = min(text.high, na.val.sCol.int - 2))
+        if at >= 0:
+          semAddRef(tc, semSpan(l + 1, at, na.name.len),
+                    "f:" & typ.objName.split('[')[0] & "." & na.name, na.name, fd.typ)
+
+# A `type` statement after it was checked: the type, its fields and its enum members.
+proc semTypeDecl(tc: TypeChecker, s: Stmt) =
+  let name = s.tdName.split('[')[0]
+  let t = tc.types.getOrDefault(s.tdName)
+  semAddDecl(tc, s.nameSpan, "t:" & name, name, "type", t)
+  let file = semFile(tc)
+  var rest = s.span
+  if s.nameSpan.sLine > 0:
+    rest.sLine = s.nameSpan.eLine
+    rest.sCol = s.nameSpan.eCol
+  # members are declared in source order, so each search starts after the previous name
+  proc nextAt(n: string): Span =
+    result = semFind(file, rest, n)
+    if result.sLine > 0:
+      rest.sLine = result.eLine
+      rest.sCol = result.eCol
+  if s.tdBody.kind == tnEnum:
+    for m in s.tdBody.tnEnumMembers:
+      semAddDecl(tc, nextAt(m), "e:" & name & "." & m, m, "member", t)
+  elif s.tdBody.kind == tnObject:
+    var names: seq[string]
+    for f in s.tdBody.tnCommonFields: names.add(f.name)
+    if s.tdBody.tnDiscName.len > 0: names.add(s.tdBody.tnDiscName)
+    for br in s.tdBody.tnBranches:
+      for f in br.fields: names.add(f.name)
+    for n in names:
+      var ft: NType = nil
+      if not t.isNil and t.kind == tkObject:
+        for fd in t.objFields:
+          if fd.name == n: ft = fd.typ
+      semAddDecl(tc, nextAt(n), "f:" & name & "." & n, n, "field", ft)
+
+# An import statement after it was checked: the module paths, and the names of `from M import a, b`.
+proc semImport(tc: TypeChecker, s: Stmt) =
+  if not semInDoc(tc): return
+  for idx, raw in s.impRawPaths:
+    let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
+    var stem = raw.split('/')[^1]
+    stem.removeSuffix(".nash")
+    stem.removeSuffix(".nsh")
+    let sp = semFind(semIndex.file, s.span, stem)
+    var m: ModuleInfo = nil
+    if item.kind == 4:
+      for done in s.impCompiled:
+        if splitFile(done.path).name == stem:
+          semIndex.decls["m:" & done.path] = SemDecl(file: done.path, span: semSpan(1, 0, 0), name: stem, kind: "module")
+          semAddRef(tc, sp, "m:" & done.path, stem, nil)
+          if sp.sLine > 0: semIndex.links.add((sp, done.path))
+      continue
+    for b in tc.curModule.activeImports:
+      if b.modInfo.shortName == stem or (item.alias.len > 0 and b.alias == item.alias): m = b.modInfo
+    if m.isNil or m.isNative: continue
+    semIndex.decls["m:" & m.absPath] = SemDecl(file: m.absPath, span: semSpan(1, 0, 0), name: stem, kind: "module")
+    semAddRef(tc, sp, "m:" & m.absPath, stem, nil)
+    if sp.sLine > 0: semIndex.links.add((sp, m.absPath))
+    if item.kind == 2:
+      let es = m.exportScope()
+      for n in item.names:
+        if n in es.syms:
+          semAddRef(tc, semFind(semIndex.file, s.span, n), semKey(es.syms[n], n), n, es.syms[n].typ)
+
 # Defined in 08b (section 20): an error for a native stdlib type used without its import.
 proc requireNativeType(tc: TypeChecker, name: string, line: int)
 
@@ -444,6 +753,7 @@ proc resolveTypeBase(tc: TypeChecker, tn: TypeNode): NType =
   if tn.isNil: return tVoid
   case tn.kind
   of tnNamed:
+    if not semIndex.isNil: semTypeRef(tc, tn)
     if tn.tnModule.len > 0:
       var qargs: seq[NType]
       for a in tn.tnArgs: qargs.add(tc.resolveType(a))
