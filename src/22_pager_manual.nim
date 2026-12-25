@@ -265,7 +265,8 @@ const ManualSource = """
   newRef(x) give reference semantics; int is 64-bit (sized types: 4).
   This manual: the shell (2), the language (3-9), the builtin reference
   (10, generated from the same table as `?name`), shell commands (11),
-  the REPL (12), limits (13). Press q to leave. Search like vim: /text
+  the REPL (12), limits (13), editors and formatter (14). Press q to
+  leave. Search like vim: /text
   Enter (? searches backwards), then n / N for the next / previous match;
   Esc clears the highlight.
 
@@ -273,6 +274,9 @@ const ManualSource = """
   nash                       start the REPL (stdin is a terminal)
   nash script.nash [args]    run a script; args() returns the arguments
   nash --check script.nash   type-check a script and its imports, no run
+  nash --lsp                 language server on stdin / stdout (14)
+  nash --fmt file.nash ...   format files in place (-: stdin to stdout) (14)
+  nash --fmt-check file...   exit 1 if --fmt would change a file
   nash -e 'code' [args]      run code from the command line (-c is the same)
   nash -i script.nash        run a script, then stay in the REPL
   nash -                     read the script from stdin
@@ -1141,6 +1145,37 @@ let (output, status) = $$?"ls /nope"   # merged stdout+stderr and exit code
   template. A varargs[untyped] list is pasted, it is not a seq (no a.len,
   no `for x in a`; write @[a] for that), and an argument written
   name = value is a named argument, not a list element.
+
+## 14. EDITORS AND FORMATTER
+
+### Language server
+  `nash --lsp` is a language server inside the nash binary. It parses and
+  type-checks your files and never runs them. It offers diagnostics while
+  you type (also with unsaved imports), completion, signature help, hover,
+  go to definition / declaration / type, outline, links, references,
+  highlight, rename, workspace symbols, call hierarchy, semantic tokens,
+  folding, selection ranges, inlay hints, a quick fix that adds a missing
+  `import`, and formatting (whole file, range, on Enter).
+
+### Editors
+  Clients are in the editors/ directory of the sources.
+  VSCode        editors/vscode; setting nash.path. On-type formatting
+                needs editor.formatOnType.
+  Neovim        editors/neovim: filetype, syntax and server start.
+  ned           editors/ned/nash.nims; setting plugins.nash.path. Install
+                it as a regular file (not a symlink) and grant the "shell"
+                permission when ned asks.
+  Any other LSP client can start `nash --lsp` over stdio.
+
+### Formatter
+  Indents blocks by 2 spaces (whatever the editor's tab size), normalises
+  spacing and keeps your line breaks and comments. At most one blank line
+  in a row. It returns a file unchanged when it cannot keep the meaning.
+
+### Limits of the server
+  Bodies of templates, and of generic procs that are never instantiated,
+  have no hover, references or local completion. Only the first error of a
+  top-level statement is shown. Templates have no signature help.
 """
 
 # Splits `text` into lines that fit `width` columns when printed after `indent` spaces.

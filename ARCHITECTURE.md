@@ -1,6 +1,6 @@
 # Nash — Architecture
 
-**Revision 225** (2026-12-25). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
+**Revision 227** (2026-12-25). The history of every revision is in `docs/HISTORY.md`; this number and the last entry there must agree.
 
 > Audience: the human maintainer and AI chat assistants working on Nash: Claude, in many independent sessions
 > (Gemini or others only if the maintainer brings them back).
@@ -441,6 +441,10 @@ Prefer lowering to existing nodes during type checking.
 
 **Add a compile error:** `cfail("TypeError", msg, line, tc.curFile)`; add an `# expect-error:` test whose
 text appears in the message.
+
+**Keep the language server in step (new syntax or builtin):** (1) index hooks (`semIndex`, 08 / 10 / 11) so that a new
+name is found, (2) `python3 tools/gen_editor_keywords.py` for a new keyword, (3) the formatter (24e) and a pair in
+`tests/fmt/`, (4) a scenario in `tests/lsp/`, (5) manual section 14 if users see a difference.
 
 ---
 

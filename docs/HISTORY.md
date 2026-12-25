@@ -284,3 +284,9 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   `textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` (28.24); 24e is included before 24b; scenarios 26-30.
 - **Rev 225** (2026-12-25) `docs-lsp-7b-close` (docs only): rev 224 confirmed green by the maintainer: 643 tests,
   34 REPL tests, 30 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync, `check_fmt.py` OK.
+- **Rev 226** (2026-12-25) `lsp-8-polish` (roadmap 28, L8, base `be610c5`; NOT yet run by the maintainer): completion
+  of `result`, none inside triple-quoted strings, manual section 14, recipe in 11, `tools/check_lsp_polish.py`,
+  `tools/bench_lsp.py` (28.25).
+- **Rev 227** (2026-12-25) `docs-lsp-8-close` (docs only): rev 226 confirmed green by the maintainer (build
+  `nash_dev-lsp_251226_1639`): 643 tests, 34 REPL tests, 30 LSP scenarios, recovery 0 failed, `check_fmt.py` OK,
+  `check_lsp_polish.py` 9 cases; binary 3576768 bytes; latency in 28.26.

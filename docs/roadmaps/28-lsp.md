@@ -151,7 +151,7 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | L6 | done (rev 218, confirmed rev 219) | 3523448 | 28.21 |
 | L7a | done (rev 222, confirmed rev 223) | 3552192 | 28.22, 28.23 |
 | L7b | done (rev 224, confirmed rev 225) | not reported | 28.24 |
-| L8 | not started | | |
+| L8 | done (rev 226, confirmed rev 227) | 3576768 | 28.25, 28.26 |
 
 ## 28.12 L0 notes: positions
 
@@ -397,6 +397,36 @@ formatted of which 7 changed, 9 refused because they do not parse). Binary 35521
 Rev 225 (maintainer, rev 224 built): `run_tests.py` 643, REPL 34, LSP 30, all passed; `check_lsp_recovery.py` 0 failed,
 RSS level (~4.3 MB); `check_sync.py` in sync (49 / 384 / 390); `check_fmt.py` OK (7 pairs; 745 corpus files, 736
 formatted of which 7 changed, 9 refused because they do not parse). Binary size not reported.
+
+## 28.25 L8 notes: polish (rev 226)
+
+* Gaps closed: completion offers `result` inside a `proc` / `func` that returns a value; no completion inside a
+  triple-quoted string.
+* Manual: section 14 and the command line lines in 22. Recipe for new syntax and builtins in section 11.
+* Latency: `python3 tools/bench_lsp.py --nash <binary>` measures it. No figures yet, and no optimisation made.
+* Tests: `python3 tools/check_lsp_polish.py --nash <binary>` (not part of `tests/lsp/`).
+* Still open: templates have no signature help; bodies of templates and uninstantiated generics are not indexed; a
+  one-line `proc f(): int = res` does not offer `result`; editors not tried for L4, L6 and L7b features.
+
+## 28.26 L8 results (rev 227)
+
+`run_tests.py` 643 passed, 0 failed, 0 skipped; `check_sync.py` in sync (49 lexer words, 384 builtins typed, 390 documented rows); `run_repl_tests.py` 34 tests, 0 failed; `run_lsp_tests.py` 30 passed, 0 failed; `check_lsp_recovery.py` 0 failed; `check_fmt.py` OK; `check_lsp_polish.py` 9 cases, 0 failed; binary 3576768 bytes.
+
+`bench_lsp.py`, median ms:
+
+| Case | 303 lines | 1203 lines | 4803 lines |
+|---|---|---|---|
+| change -> diagnostics | 1.5 | 12.8 | 177.7 |
+| change + completion | 3.0 | 26.2 | 373.2 |
+| completion | 1.6 | 13.1 | 193.4 |
+| hover | 0.1 | 0.1 | 0.3 |
+| semanticTokens/full | 0.3 | 0.8 | 4.0 |
+| formatting | 0.5 | 1.9 | 8.2 |
+
+* Analysis grows faster than the file: 4 times the lines take about 14 times as long. Cause not profiled.
+* A change followed at once by completion costs two analyses.
+* Open: Neovim not reported; underline after Thai text not reported; L4, L6 and L7b features not reported as tried in
+  an editor.
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

@@ -625,6 +625,64 @@ proc lspCompletionItems(tc: TypeChecker, index: SemIndex, lines: seq[string], li
     else:
       result.items.add(lspNameItem(tc, index, locals, name))
 
+# True when byte `col` of `line` is inside a triple-quoted string. lspMask sees one line only.
+proc lspInLongString(lines: seq[string], line, col: int): bool =
+  for l in 0 .. line:
+    let s = lines[l]
+    let stop = if l == line: col else: s.len
+    var i = 0
+    var quoted = false
+    var raw = false
+    while i < stop:
+      if result:
+        if s.continuesWith("\"\"\"", i) and not s.continuesWith("\"", i + 3):
+          result = false
+          i += 3
+        else: inc i
+      elif quoted:
+        if s[i] == '\\' and not raw: i += 2
+        else:
+          if s[i] == '"': quoted = false
+          inc i
+      elif s[i] == '#': break
+      elif s.continuesWith("\"\"\"", i):
+        result = true
+        i += 3
+      elif s[i] == '"':
+        quoted = true
+        raw = i > 0 and s[i - 1] in LspWordChars      # r"..", fmt"..": no escapes
+        inc i
+      elif s[i] == '\'' and (i == 0 or s[i - 1] notin LspWordChars):
+        inc i                                          # a character literal, not the suffix of 1'u8
+        while i < s.len and s[i] != '\'': i += (if s[i] == '\\': 2 else: 1)
+        inc i
+      else: inc i
+
+# `result` has no declaration in the source, so it is taken from the header of the enclosing proc.
+proc lspAddResult(index: SemIndex, lines: seq[string], cur, curIndent: int,
+                  locals: var Table[string, SemDecl]) =
+  if "result" in locals: return
+  var need = curIndent
+  for l in countdown(cur - 1, 0):
+    let s = lines[l].strip()
+    if s.len == 0 or s[0] in {'#', ')'}: continue
+    let ind = lspIndent(lines[l])
+    if ind >= need: continue
+    need = ind
+    if s.lspStartsAny(["proc ", "func "]):
+      for key, d in index.decls:
+        if d.kind == "proc" and d.file == index.file and d.span.sLine.int - 1 == l:
+          if not d.typ.isNil and d.typ.kind == tkProc and not d.typ.procRet.isNil and
+             d.typ.procRet.kind != tkVoid:
+            locals["result"] = SemDecl(name: "result", kind: "var", typ: d.typ.procRet,
+                                       file: d.file, span: d.span)
+          return
+      return
+    # an anonymous proc or another routine: the outer `result` is not the one meant here
+    if s.startsWith("iterator ") or s.startsWith("template ") or s.startsWith("converter ") or
+       ((" proc(" in s or " proc (" in s) and s.endsWith("=")): return
+    if ind == 0: return
+
 # The document with the cursor line replaced by something that parses.
 proc lspProbe(lines: seq[string], line, col: int): string =
   var copy = lines
@@ -650,6 +708,8 @@ proc lspAssist(path, text: string, last: SemIndex, meth: string, params: JsonNod
   let line = params{"position"}{"line"}.getInt(-1)
   if line < 0 or line >= lines.len: return newJNull()
   let col = lspByteCol(lines[line], params{"position"}{"character"}.getInt(0), utf8)
+  if meth == "textDocument/completion" and lspInLongString(lines, line, col):
+    return %*{"isIncomplete": false, "items": []}
   let index = SemIndex()
   lspWantTc = true
   try: discard lspDiagnostics(path, lspProbe(lines, line, col), utf8, index)
@@ -664,7 +724,8 @@ proc lspAssist(path, text: string, last: SemIndex, meth: string, params: JsonNod
         index.decls[key] = d
         if d.file notin index.lines: index.lines[d.file] = lspFileLines(last, d.file)
   let curIndent = if lines[line].strip().len == 0: col else: lspIndent(lines[line])
-  let locals = lspLocals(index, lines, line, curIndent)
+  var locals = lspLocals(index, lines, line, curIndent)
+  lspAddResult(index, lines, line, curIndent, locals)
   let scope = newScope(tc.globalScope)
   for name, d in locals:
     scope.syms[name] = SymInfo(typ: d.typ, mutable: d.kind == "var")
