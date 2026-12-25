@@ -1,0 +1,285 @@
+{
+ "files": {
+  "helper.nash": "proc twice*(n: int): int =\n  n * 2\n",
+  "other.nash": "from helper import twice\necho twice(7)\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "rootUri": "${DIR}",
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "import helper\necho twice(4)\necho len(\"ab\")\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/prepareRename",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 6
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": {
+     "range": {
+      "start": {
+       "line": 1,
+       "character": 5
+      },
+      "end": {
+       "line": 1,
+       "character": 10
+      }
+     },
+     "placeholder": "twice"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/prepareRename",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 2,
+      "character": 6
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "textDocument/rename",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 6
+     },
+     "newName": "while"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "error": {
+     "code": -32602
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 13,
+    "method": "textDocument/rename",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 6
+     },
+     "newName": "doubled"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 13,
+    "result": {
+     "changes": {
+      "${DIR}/helper.nash": [
+       {
+        "range": {
+         "start": {
+          "line": 0,
+          "character": 5
+         },
+         "end": {
+          "line": 0,
+          "character": 10
+         }
+        },
+        "newText": "doubled"
+       }
+      ],
+      "${DIR}/main.nash": [
+       {
+        "range": {
+         "start": {
+          "line": 1,
+          "character": 5
+         },
+         "end": {
+          "line": 1,
+          "character": 10
+         }
+        },
+        "newText": "doubled"
+       }
+      ],
+      "${DIR}/other.nash": [
+       {
+        "range": {
+         "start": {
+          "line": 0,
+          "character": 19
+         },
+         "end": {
+          "line": 0,
+          "character": 24
+         }
+        },
+        "newText": "doubled"
+       },
+       {
+        "range": {
+         "start": {
+          "line": 1,
+          "character": 5
+         },
+         "end": {
+          "line": 1,
+          "character": 10
+         }
+        },
+        "newText": "doubled"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/helper.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "proc doubled*(n: int): int =\n  n * 2\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/helper.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didChange",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "version": 2
+     },
+     "contentChanges": [
+      {
+       "text": "import helper\necho doubled(4)\necho len(\"ab\")\n"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

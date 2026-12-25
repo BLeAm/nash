@@ -1,0 +1,142 @@
+{
+ "files": {
+  "helper.nash": "proc twice*(n: int): int =\n  n * 2\n",
+  "other.nash": "proc twice(n: int): int =\n  n\n\nproc unused*() =\n  discard\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "echo twice(4)\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": [
+      {
+       "message": {
+        "$contains": "Undeclared identifier 'twice'"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/codeAction",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 0
+      },
+      "end": {
+       "line": 0,
+       "character": 1
+      }
+     },
+     "context": {
+      "diagnostics": [
+       {
+        "range": {
+         "start": {
+          "line": 0,
+          "character": 0
+         },
+         "end": {
+          "line": 0,
+          "character": 1
+         }
+        },
+        "message": "Undeclared identifier 'twice'"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": [
+     {
+      "title": "Add 'import helper'",
+      "kind": "quickfix",
+      "edit": {
+       "changes": {
+        "${DIR}/main.nash": [
+         {
+          "range": {
+           "start": {
+            "line": 0,
+            "character": 0
+           },
+           "end": {
+            "line": 0,
+            "character": 0
+           }
+          },
+          "newText": "import helper\n"
+         }
+        ]
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

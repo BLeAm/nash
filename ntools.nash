@@ -7,24 +7,34 @@ let
   py3 = "python3"
   trepl = &"{nashPath}/tools/run_repl_tests.py"
 
-template operTest(body:untyped) =
+template operTest(name: string, body: untyped) =
   block:
-    var res {.inject.}:tuple[output:string, code:int]
+    echo &"---- {name} ----"
+    var res {.inject.}:tuple[output: string, code: int]
     body
     if res.code != 0:
       echo res.output
     else:
       echo res.output.splitLines[^1]
-proc runTest(n:string="/repos/nsh/nash_latest") =
-  operTest:
+proc runTest(n: string = "/repos/nsh/nash_latest") =
+  operTest "normal tests":
     res = !?python3 run_tests.py --nash {n}
-  operTest:
+  operTest "repl tests":
     res = !?python3 tools/run_repl_tests.py --nash {n}
+  operTest "run lsp tests":
+    res = !?python3 tools/run_lsp_tests.py --nash {n}
+
+  echo "--------- check_lsp_recovery ----------"
+  !python3 tools/check_lsp_recovery.py --nash {n}
+
+  echo "--------- check fmt ------------"
+  !python3 tools/check_fmt.py --nash {n}
 
 proc checkSync() =
+  echo "--------- check_sync -----------"
   !python3 {nashPath}/tools/check_sync.py
 
-proc applyPatch(patch: string, skipBuild:bool=false) =
+proc applyPatch(patch: string, skipBuild: bool = false) =
   """
   เครื่องมือช่วย patch โดยจะเริ่มจาก --dry-run ก่อน แล้วค่อย patch
   จากนั้น build ในชื่อของ git branch และ timestamp (สามารถข้ามได้ด้วย skipBuild)
@@ -34,35 +44,35 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
   var res = !?python3 {nashPath}/tools/{p} --dry-run
   if res.code != 0:
     echo res.output
-    echo "The patch is not matched.".acColor(acRed)
+    echo "The patch is not matched.".cRed
     return
-  echo "Patch Matched and anchor".acColor(acGreen)
+  echo "Patch Matched and anchor".cGreen
   !python3 {nashPath}/tools/{p}
-  echo "Patched".acColor(acGreen)
+  echo "Patched".cGreen
   let new_nash_name = block:
     var branch = shOut("git branch --show-current").strip
     var n = now()
     &"nash_{branch}_{n.format('ddMMyy_HHmm')}"
   block build:
     if skipBuild:
-      echo "Skip build".acColor(acYellow)
+      echo "Skip build".cYellow
       break build
     #!cp {nashPath}/nash {nashPath}/nash_backup
-    echo "Building ...".acColor(acCyan)
+    echo "Building ...".cCyan
 
     res = !?{nashPath}/buildNash {new_nash_name}
     if res.code != 0 or res.output.contains(') Error:'):
       echo res.output
-      echo "build is not completed".acColor(acRed)
+      echo "build is not completed".cRed
       return
     appendFile(".nash_and_patch.log", fmt"{new_nash_name} = {patch}\n")
-    
-  echo &"Testing - {new_nash_name}".acColor(acYellow)
+
+  echo &"Testing - {new_nash_name}".cYellow
   let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
   runTest(&"/repos/nsh/{nash_bin}")
   checkSync()
 
-proc genCode(files:string) =
+proc genCode(files: string) =
   if files.len == 0: return
   !rm code*.txt
   var
@@ -70,7 +80,7 @@ proc genCode(files:string) =
     res = !pack.nash src/{{{flist}}}_*.nim -o:./code.txt --size-limit:200
   echo res
 
-proc genAll(files:string="") =
+proc genAll(files: string = "") =
   !./genInterface
   !pack.nash -c:tools-pack.json
   !pack.nash -c:arch-pack.json
@@ -78,4 +88,3 @@ proc genAll(files:string="") =
     !pack.nash -c:./all-pack.json
   else:
     genCode(files)
-

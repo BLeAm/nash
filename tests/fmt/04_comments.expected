@@ -1,0 +1,10 @@
+# head
+if a:
+  # inside
+  b()      # trailing, alignment kept
+  # still inside
+# outside
+let xs = [
+    1,   # one
+    2
+]

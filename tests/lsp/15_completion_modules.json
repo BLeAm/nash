@@ -1,0 +1,146 @@
+{
+ "files": {
+  "helper.nash": "proc greet*(n: string): string =\n  \"hi \" & n\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "completionProvider": {
+       "resolveProvider": true
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "import helper\necho helper.\nimport hel\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics"
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/completion",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 12
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": {
+     "items": [
+      {
+       "label": "greet"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/completion",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 2,
+      "character": 10
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": {
+     "items": [
+      {
+       "label": "helper"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "completionItem/resolve",
+    "params": {
+     "label": "len",
+     "data": {
+      "builtin": "len"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": {
+     "label": "len",
+     "documentation": {
+      "kind": "markdown"
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

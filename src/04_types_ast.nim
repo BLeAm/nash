@@ -80,6 +80,7 @@ type
 
   TypeNode = ref object
     line: int
+    span: Span
     isRef: bool
     case kind: TypeNodeKind
     of tnNamed:
@@ -109,6 +110,7 @@ type
 
   ParamDecl = object
     name: string
+    span: Span                  # the parameter name
     typ: TypeNode
     isVar: bool
     defaultExpr: Expr
@@ -123,7 +125,8 @@ type
     ekIndex, ekSlice, ekDot, ekCall, ekShell, ekLambda, ekFromJson, ekBlock, ekNil
 
   Expr = ref object
-    line: int
+    line: int                   # the line error messages use (for some nodes the line of the operator or bracket)
+    span: Span                  # the whole expression as written, without surrounding parentheses
     typ: NType
     # 21.8 round B: set by `wrapSized` (10) on an ekUnary / ekBinary node of a sized type, applied by the VM (14).
     wrapBits: int8              # 0 = no wrap; 8, 16, 32 = integer width; 64 = uint64 (flag only); -32 = float32
@@ -253,6 +256,8 @@ type
 
   Stmt = ref object
     line: int
+    span: Span           # first to last token of the statement, its blocks included
+    nameSpan: Span       # the declared name of an skProc, skTypeDecl or single-name skVar; unknown otherwise
     isValue: bool        # tail expression whose value feeds a block expression (if/case/try)
     whenMain: bool       # CONTRACT(07->11): an skGroup made from `when isMainModule:`; 11 empties it unless tc.curModule.isMain (22, D8)
     case kind: StmtKind

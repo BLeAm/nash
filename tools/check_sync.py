@@ -222,6 +222,16 @@ def main():
         for n in sorted(fs_methods - doc_names):
             problems.append("FileStreamMethods (19) lists '%s' which has no row in BuiltinDocs" % n)
 
+    # 10: the editor grammars (tools/gen_editor_keywords.py writes them)
+    keywords = set(re.findall(r'"([^"]+)"', m2.group(1))) if m2 else set()
+    for path, pat, sep, skip in (("editors/vscode/syntaxes/nash.tmLanguage.json", r"\\\\b\(\?:([A-Za-z_|]+)\)\\\\b", "|", set()),
+                           ("editors/neovim/syntax/nash.vim", r"(?m)^syn keyword nashKeyword (.*)$", " ", set()),
+                           ("editors/ned/nash.nims", r'keywords: @\["([A-Za-z_", ]+)"\]', '", "',
+                            {"true", "false", "nil"})):
+        found = re.search(pat, read(path))
+        if not found or set(found.group(1).split(sep)) | (skip & keywords) != keywords:
+            problems.append("%s: keywords differ from nashKeywordList (run tools/gen_editor_keywords.py)" % path)
+
     repl_problems, repl_notes = repl_list_problems(lex_words, docs, comp, read("src/07_parser.nim"))
     problems += repl_problems
     for note in repl_notes:

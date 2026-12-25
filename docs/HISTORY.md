@@ -231,3 +231,62 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
 - **Rev 202** (2026-12-23) `docs-str-share-s0-result` (docs only): S0 green (637 tests); a `var string` argument costs
   the same as a value argument (before: about 4 times).
 - **Rev 203** (2026-12-23) `docs-lsp-roadmap` (docs only): roadmap 28, the built-in language server. No source change.
+- **Rev 204** (2026-12-24) `lsp-0-positions` (base `1aaf4e2`; NOT yet run by the maintainer): source ranges on tokens and
+  AST nodes, `NashCompileError.span` (28.12); test n724. No behaviour change.
+- **Rev 205** (2026-12-24) `docs-lsp-0-close` (docs only): L0 green (638 tests, 34 REPL tests, `check_sync.py` in sync);
+  binary 3138336 bytes and the benchmark baseline recorded (28.13).
+- **Rev 206** (2026-12-24) `claude-tail-value` (base `1aaf4e2`; NOT yet run by the maintainer): a value in a trailing
+  `if` / `case` / `try` that would be silently dropped is a `TypeError`; tests n725-n729.
+- **Rev 207** (2026-12-24) `docs-tail-value-green` (docs only): rev 206 green (643 tests, 34 REPL tests,
+  `check_sync.py` in sync); decision recorded: other unused values stay silent on purpose (17).
+- **Rev 208** (2026-12-24) `lsp-1-server` (roadmap 28, L1): `nash --lsp` (24b, 24c), VSCode, Neovim and ned
+  clients, `run_lsp_tests.py`. Green: 643 tests, 34 REPL tests, 7 LSP scenarios; the ned client and the editors
+  are not checked by hand yet.
+- **Rev 209** (2026-12-24) `lsp-2a-recovery` (roadmap 28, base `0ee5874`; NOT yet run by the maintainer): several
+  diagnostics per document, parser state reset (28.15); test `tools/check_lsp_recovery.py`.
+- **Rev 210** (2026-12-24) `lsp-2b-overlay-merge` (NOT yet run by the maintainer): rev 209 run by the maintainer: 643
+  tests, 34 REPL tests, 7 LSP scenarios and `check_sync.py` green; the memory check of `check_lsp_recovery.py` failed
+  (5504 -> 12304 KB over 1000 changes). Adds unsaved imports, merged changes, a full collect after each analysis
+  (28.16); scenarios 08-09.
+- **Rev 211** (2026-12-24) `docs-lsp-2-close` (docs only): L2 (revs 209-210) green: 643 tests, 34 REPL tests,
+  9 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync.
+- **Rev 212** (2026-12-24) `lsp-3-navigate` (roadmap 28, L3, base `8288701`; NOT yet run by the maintainer): semantic
+  index, hover, definition, declaration, typeDefinition, documentSymbol, documentLink (28.17); scenarios 10-13.
+- **Rev 213** (2026-12-24) `docs-lsp-3-close` (docs only): L3 (rev 212) green: 643 tests, 34 REPL tests, 13 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3273592 bytes. The server works in VSCode
+  and ned; in ned the plugin file must not be a symlink, and it now declares its "shell" permission (28.18).
+- **Rev 214** (2026-12-24) `lsp-4-completion` (roadmap 28, L4, base `7b8119f`; NOT yet run by the maintainer):
+  completion, completionItem/resolve, signatureHelp (28.19); scenarios 14-15.
+- **Rev 215** (2026-12-24) `docs-lsp-4-close` (docs only): L4 (rev 214) green: 643 tests, 34 REPL tests, 15 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3347320 bytes.
+- **Rev 216** (2026-12-24) `lsp-5-references` (roadmap 28, L5, base `7b8119f`/`ec16d05`; NOT yet run by the maintainer):
+  workspace root discovery in `initialize`, cross-file `references`, `documentHighlight`, `prepareRename`, `rename`,
+  `workspace/symbol`, and `callHierarchy` (`prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`) (28.20); scenarios
+  16-18.
+- **Rev 217** (2026-12-24) `docs-lsp-5-close` (docs only, after test-runner fix `lsp-5b-subst-keys` in
+  `tools/run_lsp_tests.py`): L5 (rev 216) confirmed green by the maintainer: 643 tests, 34 REPL tests, 18 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed (RSS ~4.6 MB), `check_sync.py` in sync (49 / 384 / 390).
+- **Rev 218** (2026-12-25) `lsp-6-extras` (roadmap 28, L6, base `ec16d05`; NOT yet run by the maintainer): semantic
+  tokens, folding and selection ranges, inlay hints, code action that adds a missing `import` (28.21); LSP scenarios 19-23.
+- **Rev 219** (2026-12-25) `lsp-6b-symbols-nil`: L6 (rev 218) confirmed green by the maintainer: 643 tests, 34 REPL
+  tests, 23 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3523448 bytes. Fix (NOT yet
+  run): `lspSymbols` read through a nil `semIndex` for files that are only parsed; scenarios 24-25.
+- **Rev 220** (2026-12-25) `docs-lsp-6-close` (docs only): rev 219 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 25 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3523448 bytes.
+- **Rev 221** (2026-12-25) `docs-lsp-7-plan` (docs only): L7 split into L7a (formatter, `nash --fmt`) and L7b (LSP
+  requests), with a work protocol (28.22).
+- **Rev 222** (2026-12-25) `lsp-7a-format-core` (roadmap 28, L7a, base `be610c5`; NOT yet run by the maintainer):
+  token-based formatter `src/24e_format.nim`, `nash --fmt` / `--fmt-check`, `tools/check_fmt.py`, `tests/fmt/` (28.23).
+- **Rev 223** (2026-12-25) `docs-lsp-7a-close` (docs only): rev 222 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 25 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync, `check_fmt.py` OK;
+  binary 3552192 bytes.
+- **Rev 224** (2026-12-25) `lsp-7b-format-lsp` (roadmap 28, L7b, base `be610c5`; NOT yet run by the maintainer):
+  `textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` (28.24); 24e is included before 24b; scenarios 26-30.
+- **Rev 225** (2026-12-25) `docs-lsp-7b-close` (docs only): rev 224 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 30 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync, `check_fmt.py` OK.
+- **Rev 226** (2026-12-25) `lsp-8-polish` (roadmap 28, L8, base `be610c5`; NOT yet run by the maintainer): completion
+  of `result`, none inside triple-quoted strings, manual section 14, recipe in 11, `tools/check_lsp_polish.py`,
+  `tools/bench_lsp.py` (28.25).
+- **Rev 227** (2026-12-25) `docs-lsp-8-close` (docs only): rev 226 confirmed green by the maintainer (build
+  `nash_dev-lsp_251226_1639`): 643 tests, 34 REPL tests, 30 LSP scenarios, recovery 0 failed, `check_fmt.py` OK,
+  `check_lsp_polish.py` 9 cases; binary 3576768 bytes; latency in 28.26.

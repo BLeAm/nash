@@ -1,0 +1,9 @@
+var i = 0; i += 1; echo i
+if i > 0: i = 1; i = 2
+let r = (
+  var t = 2
+  if t > 1:
+    t = t - 1
+  t * 2
+)
+let q = (var u = 1; u + 1)

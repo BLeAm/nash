@@ -1,0 +1,10 @@
+type
+  P* = object
+    x*,y* : int
+proc   add*( a:int,b : int=1 ):int=a+b
+var v=add( 2 ,b=3 )*-1
+let s=@ [1,2]
+echo s[ ^ 1 ],s[0 ..< 2],-v,not(v>0)
+let t={"a" : 1,"b":2}
+let n:seq [int]=@[]
+let g=(x)=>x*2

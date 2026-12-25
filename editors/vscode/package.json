@@ -1,0 +1,25 @@
+{
+  "name": "nash",
+  "displayName": "Nash",
+  "description": "Nash language support through nash --lsp",
+  "version": "0.1.0",
+  "publisher": "nash",
+  "engines": { "vscode": "^1.82.0" },
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      { "id": "nash", "aliases": ["Nash"], "extensions": [".nash", ".nsh"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [
+      { "language": "nash", "scopeName": "source.nash", "path": "./syntaxes/nash.tmLanguage.json" }
+    ],
+    "configuration": {
+      "title": "Nash",
+      "properties": {
+        "nash.path": { "type": "string", "default": "nash", "description": "Path of the nash binary" }
+      }
+    }
+  },
+  "dependencies": { "vscode-languageclient": "^9.0.1" }
+}

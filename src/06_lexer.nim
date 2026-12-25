@@ -14,11 +14,20 @@ type
     tokOp, tokAssign, tokArrow, tokColon, tokComma, tokDot, tokCaret, tokAt, tokDollar,
     tokLParen, tokRParen, tokLBracket, tokRBracket, tokLBrace, tokRBrace
 
+  # For an interpolated string or shell token that holds a '{': the source (line, column) of every byte of `lexeme`.
+  InnerMap = ref object
+    at: seq[tuple[line, col: int32]]
+
+  LexCursor = object   # turns byte offsets into (line, column); only moves forward
+    k, line, lineStart: int
+
   Token = object
     kind: TokKind
     lexeme: string
     line: int
     spBefore: bool    # whitespace (or a line break) directly before the token; used by command-call syntax (07)
+    span: Span        # newline / indent / dedent / eof tokens have an empty range
+    inner: InnerMap   # nil except as described at InnerMap
 
 # CONTRACT(06->17,19): single source of truth for highlighting/completion. nashKeywordList must contain EXACTLY the
 # words that `tokenize` (below) turns into a keyword/operator token; `python3 tools/check_sync.py` verifies it.
@@ -49,7 +58,8 @@ proc isCustomOpRun(run: string): bool =
     if run[ci] notin {'-', '+', '~', '$', '@', '^', '&'}: return true
   false
 
-proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'): string =
+proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"', offs: ptr seq[int] = nil): string =
+  # `offs`: receives, for every byte of the result, its offset in `src`
   if q == '"' and i + 2 < src.len and src[i] == '"' and src[i+1] == '"' and src[i+2] == '"':
     i += 3
     while i < src.len:
@@ -57,7 +67,9 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'):
         i += 3
         return
       if src[i] == '\n': inc line
-      if src[i] != '\r': result.add(src[i])
+      if src[i] != '\r':
+        result.add(src[i])
+        if offs != nil: offs[].add(i)
       inc i
     cfail("LexerError", "Unterminated triple-quoted string \"\"\"", line, file)
 
@@ -87,6 +99,8 @@ proc readEscapedStr(src: string, i: var int, line: var int, file = "", q = '"'):
       else: result.add(src[i])
     else:
       result.add(src[i])
+    if offs != nil:
+      while offs[].len < result.len: offs[].add(i)
     inc i
   if i >= src.len: cfail("LexerError", "Unterminated string literal", line, file)
   inc i
@@ -301,6 +315,7 @@ proc resolveParenBlocks(toks: var seq[Token]) =
   for idx in 0 ..< toks.len:
     let tk = toks[idx].kind
     let ln = toks[idx].line
+    let at = Span(sLine: toks[idx].span.sLine, sCol: toks[idx].span.sCol, eLine: toks[idx].span.sLine, eCol: toks[idx].span.sCol)
     if isSoftNl(toks[idx]):
       if frames.len == 0 or not frames[^1].stmtList: continue      # not a statement list: dropped, as before
       var nx = idx + 1
@@ -309,7 +324,7 @@ proc resolveParenBlocks(toks: var seq[Token]) =
       let atOpen = outp[^1].kind == tokLParen
       if toks[idx].lexeme == "s;":
         if not atOpen and outp[^1].kind notin {tokNewline, tokIndent}:
-          outp.add(Token(kind: tokNewline, line: ln))
+          outp.add(Token(kind: tokNewline, line: ln, span: at))
         continue
       let col = parseInt(toks[idx].lexeme[1 .. ^1])
       if frames[^1].base < 0:
@@ -318,16 +333,16 @@ proc resolveParenBlocks(toks: var seq[Token]) =
       if nextKind == tokRParen or atOpen: continue                  # the closing ')' flushes pending dedents
       let top = frames[^1].inds[^1]
       if col > top:
-        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
-        outp.add(Token(kind: tokIndent, line: ln))
+        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln, span: at))
+        outp.add(Token(kind: tokIndent, line: ln, span: at))
         frames[^1].inds.add(col)
       elif col < top and frames[^1].inds.len > 1:
-        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
+        if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln, span: at))
         while frames[^1].inds.len > 1 and col < frames[^1].inds[^1]:
           discard frames[^1].inds.pop()
-          outp.add(Token(kind: tokDedent, line: ln))
+          outp.add(Token(kind: tokDedent, line: ln, span: at))
       elif outp[^1].kind notin {tokNewline, tokIndent}:
-        outp.add(Token(kind: tokNewline, line: ln))
+        outp.add(Token(kind: tokNewline, line: ln, span: at))
       continue
     case tk
     of tokLParen, tokLBracket, tokLBrace:
@@ -343,14 +358,52 @@ proc resolveParenBlocks(toks: var seq[Token]) =
       if frames.len > 0:
         let fr = frames.pop()
         if fr.stmtList and fr.inds.len > 1:
-          if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln))
-          for _ in 1 ..< fr.inds.len: outp.add(Token(kind: tokDedent, line: ln))
+          if outp[^1].kind notin {tokNewline, tokIndent}: outp.add(Token(kind: tokNewline, line: ln, span: at))
+          for _ in 1 ..< fr.inds.len: outp.add(Token(kind: tokDedent, line: ln, span: at))
       outp.add(toks[idx])
     else:
       outp.add(toks[idx])
   toks = outp
 
-proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
+proc posAt(c: var LexCursor, src: string, k: int): tuple[line, col: int32] =
+  while c.k < k and c.k < src.len:
+    if src[c.k] == '\n':
+      inc c.line
+      c.lineStart = c.k + 1
+    inc c.k
+  (int32(c.line), int32(k - c.lineStart + 1))
+
+proc innerMap(src: string, file: string, start: int, startCur: LexCursor, t: Token): InnerMap =
+  var offs: seq[int]
+  var q = start
+  if t.kind in {tokBangOut, tokBangBoth}:
+    q += (if t.kind == tokBangBoth: 2 else: 1)
+    while q < src.len and src[q] in Whitespace: inc q
+    for k in 0 ..< t.lexeme.len: offs.add(q + k)
+  else:
+    while q < src.len and src[q] notin {'"', '\''}: inc q
+    if q >= src.len: return nil
+    var j = q
+    var ignored = 0
+    discard readEscapedStr(src, j, ignored, file, src[q], addr offs)
+  var c = startCur
+  result = InnerMap()
+  for o in offs: result.at.add(c.posAt(src, o))
+
+# Gives the tokens added since index `first` the range from `start` (cursor `startCur`) to offset `stop`.
+proc setSpans(toks: var seq[Token], first: int, src, file: string, start: int, startCur: LexCursor, stop: int) =
+  if first >= toks.len: return
+  var c = startCur
+  let s = c.posAt(src, start)
+  let e = c.posAt(src, stop)
+  for k in first ..< toks.len:
+    let empty = toks[k].kind in {tokNewline, tokIndent, tokDedent, tokEof}
+    toks[k].span = Span(sLine: s.line, sCol: s.col, eLine: (if empty: s.line else: e.line), eCol: (if empty: s.col else: e.col))
+    if toks[k].kind in {tokFmtStr, tokShellCode, tokShellOut, tokShellBoth, tokBangOut, tokBangBoth} and '{' in toks[k].lexeme:
+      toks[k].inner = innerMap(src, file, start, startCur, toks[k])
+
+# `errAt` / `errCur`: where the token being read starts, for the range of a LexerError.
+proc tokenizeRaw(src, file: string, firstLine: int, errAt: var int, errCur: var LexCursor): seq[Token] =
   var
     i = 0
     line = firstLine       # `firstLine` > 1 for the {expr} of an interpolated string (07), so its errors name the real line
@@ -360,6 +413,10 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
     atLineStart = true
     spMark = 0          # tokens before this index already carry their spBefore flag
     spCur = false       # whitespace before the character the current iteration starts at
+    cursor = LexCursor(line: firstLine)
+    tokStart = 0        # offset where the current token starts
+    tokCur = cursor     # `cursor` at that offset
+    tokFirst = 0        # index of the first token made from it
 
   while i < src.len:
     # NOTE(design): an iteration may add several tokens or none; the flag goes to the first token the previous
@@ -367,6 +424,13 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
     if result.len > spMark:
       result[spMark].spBefore = spCur
       spMark = result.len
+    setSpans(result, tokFirst, src, file, tokStart, tokCur, i)    # the tokens of the previous iteration
+    tokFirst = result.len
+    tokStart = i
+    discard cursor.posAt(src, i)
+    tokCur = cursor
+    errAt = i
+    errCur = cursor
     spCur = i > 0 and src[i - 1] in {' ', '\t', '\n', '\r'}
     if atLineStart and parenDepth == 0:
       var spaces = 0
@@ -392,6 +456,13 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
         if spaces != indentStack[^1]:
           cfail("LexerError", "Inconsistent indentation level", line, file)
 
+    setSpans(result, tokFirst, src, file, i, cursor, i)          # indent / dedent tokens
+    tokFirst = result.len
+    tokStart = i
+    discard cursor.posAt(src, i)
+    tokCur = cursor
+    errAt = i
+    errCur = cursor
     let ch = src[i]
     case ch
     of ' ', '\t', '\r': inc i
@@ -687,11 +758,27 @@ proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
 
   if result.len > spMark:
     result[spMark].spBefore = spCur
+  setSpans(result, tokFirst, src, file, tokStart, tokCur, min(i, src.len))
   resolveParenBlocks(result)
+  tokFirst = result.len
   if result.len > 0 and result[^1].kind != tokNewline:
     result.add(Token(kind: tokNewline, line: line))
   while indentStack.len > 1:
     discard indentStack.pop()
     result.add(Token(kind: tokDedent, line: line))
   result.add(Token(kind: tokEof, line: line))
+  setSpans(result, tokFirst, src, file, src.len, cursor, src.len)
+
+proc tokenize(src: string, file = "", firstLine = 1): seq[Token] =
+  var errAt = 0
+  var errCur = LexCursor(line: firstLine)
+  try:
+    result = tokenizeRaw(src, file, firstLine, errAt, errCur)
+  except NashCompileError as e:
+    var c = errCur
+    let s = c.posAt(src, errAt)
+    var width = 1'i32        # the whole UTF-8 character
+    while errAt + width < src.len and (ord(src[errAt + width]) and 0xC0) == 0x80: inc width
+    e.span = Span(sLine: s.line, sCol: s.col, eLine: s.line, eCol: s.col + width)
+    raise
 

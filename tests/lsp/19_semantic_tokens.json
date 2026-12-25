@@ -1,0 +1,109 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let n = 1\nvar m = n\necho m\necho \"ก\", m\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/semanticTokens/full",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": {
+     "data": [
+      0,
+      4,
+      1,
+      5,
+      3,
+      1,
+      4,
+      1,
+      5,
+      1,
+      0,
+      4,
+      1,
+      5,
+      2,
+      1,
+      5,
+      1,
+      5,
+      0,
+      1,
+      10,
+      1,
+      5,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

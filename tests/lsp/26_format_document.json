@@ -1,0 +1,389 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "documentFormattingProvider": true,
+      "documentRangeFormattingProvider": true,
+      "documentOnTypeFormattingProvider": {
+       "firstTriggerCharacter": "\n"
+      }
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "\n\nlet   x=1\n\n\n\nif x>0 :\n    echo( x )   \n\n\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 2,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 2,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 0,
+        "character": 0
+       },
+       "end": {
+        "line": 2,
+        "character": 0
+       }
+      },
+      "newText": ""
+     },
+     {
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 0
+       },
+       "end": {
+        "line": 2,
+        "character": 9
+       }
+      },
+      "newText": "let x = 1"
+     },
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 0
+       },
+       "end": {
+        "line": 6,
+        "character": 0
+       }
+      },
+      "newText": ""
+     },
+     {
+      "range": {
+       "start": {
+        "line": 6,
+        "character": 0
+       },
+       "end": {
+        "line": 6,
+        "character": 8
+       }
+      },
+      "newText": "if x > 0:"
+     },
+     {
+      "range": {
+       "start": {
+        "line": 7,
+        "character": 0
+       },
+       "end": {
+        "line": 7,
+        "character": 16
+       }
+      },
+      "newText": "  echo(x)"
+     },
+     {
+      "range": {
+       "start": {
+        "line": 8,
+        "character": 0
+       },
+       "end": {
+        "line": 10,
+        "character": 0
+       }
+      },
+      "newText": ""
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/done.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let x = 1\n\nif x > 0:\n  echo(x)\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/done.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 3,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/done.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 3,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/noeol.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let y=2"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/noeol.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 4,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/noeol.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 4,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 0,
+        "character": 0
+       },
+       "end": {
+        "line": 0,
+        "character": 7
+       }
+      },
+      "newText": "let y = 2\n"
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bad.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let   x=1\nlet s = \"abc\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/bad.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 5,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bad.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 5,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "id": 6,
+    "method": "textDocument/rangeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bad.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 0
+      },
+      "end": {
+       "line": 0,
+       "character": 9
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 6,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "id": 7,
+    "method": "textDocument/onTypeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bad.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "position": {
+      "line": 1,
+      "character": 0
+     },
+     "ch": "\n"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 7,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "id": 8,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/never_opened.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 8,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

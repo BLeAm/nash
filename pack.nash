@@ -34,7 +34,7 @@ var
   config = try:
     fromJson(readFile(config_name), Config)
   except:
-    Config(output:"result.txt")
+    Config(output: "result.txt")
 let
   rfile = try:
     argv.opts["o"]
@@ -45,8 +45,8 @@ let
       "result.txt"
   files = block:
     var
-      masterResult:set[string]
-      exclList:set[string]
+      masterResult: set[string]
+      exclList: set[string]
     if argv.rest.len > 0:
       var pat = argv.rest.map (p) => if p.startsWith("./"): p else: fmt"./{p}"
       var all = walkDirRec('.')
@@ -56,7 +56,7 @@ let
       if config.`include`.len > 0:
         var
           all = walkDirRec('.')
-          pat =  config.`include`.map (f) => if f.startsWith "./": f else: &"./{f}"
+          pat = config.`include`.map (f) => if f.startsWith "./": f else: &"./{f}"
         masterResult = all.globFilter(pat).toHashSet
       else:
         masterResult = walkDirRec(".").filter((f) => not(
@@ -73,7 +73,7 @@ let
     p.wait
     p.readStdout.splitLines.map(f => f.strip).filter(f => f.len > 0)
 
-proc writeHeader(rfile:string, config:Config) =
+proc writeHeader(rfile: string, config: Config) =
   var
     branch = block:
       var res = !?git branch --show-current
@@ -88,7 +88,7 @@ proc writeHeader(rfile:string, config:Config) =
         res.output
       else:
         ""
-  writeFile(rfile,config.prelude & fmt"\nEach file's content separated by a #=========== (filename) ======== comment.\n\n#branch: {branch}\n#hash: {ghash}\n")
+  writeFile(rfile, config.prelude & fmt"\nEach file's content separated by a #=========== (filename) ======== comment.\n\n#branch: {branch}\n#hash: {ghash}\n")
 
 proc writeMainList(list: seq[FileModel]) =
   for i, fm in list:
@@ -98,19 +98,19 @@ proc writeMainList(list: seq[FileModel]) =
         let prefix = if tmp.dir.len > 0: &"{tmp.dir}/" else: ""
         &"{prefix}{tmp.name}_{i+1}of{list.len}{tmp.ext}"
 
-    writeHeader(rfile,config)
+    writeHeader(rfile, config)
     appendFile(rfile,
       &"\n#files: {fm.files.join(', ')}\n"
     )
     appendFile(rfile, fm.content)
     echo "Wrote: " & rfile
 let
-  total_size = files.map(proc(f:string): int =
+  total_size = files.map(proc(f: string): int =
     try:
       fileSize(f)
     except:
       0
-  ).foldl(0, (f,s) => f+s)
+  ).foldl(0, (f, s) => f + s)
   size_limit = (try: argv.opts['size-limit'].int except: 0) * 1024
   split_part = try: argv.opts['split-part'].int except: 0
 let mode = if 'check' in argv.flags:
@@ -135,7 +135,7 @@ case mode
       curr.content &= chunk
       curr.files.add(f)
 
-    if curr.content.len  > 0: mainList.add(curr)
+    if curr.content.len > 0: mainList.add(curr)
     mainList.writeMainList
   of rSplitPart: discard
   else:

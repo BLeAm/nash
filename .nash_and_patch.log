@@ -1,0 +1,14 @@
+nash_dev-lsp_241226_0324 = patch_lsp0
+nash_dev-lsp_241226_0408 = patch_tail_value
+nash_dev-lsp_241226_0426 = patch_lsp_1_server
+nash_dev-lsp_241226_0440 = patch_lsp_1b_ned
+nash_dev-lsp_241226_0535 = patch_lsp_2a_recovery
+nash_dev-lsp_241226_0549 = patch_lsp_2b_overlay_merge
+nash_dev-lsp_241226_0616 = patch_lsp-3-navigate
+nash_dev-lsp_241226_2240 = patch_lsp_completion
+nash_dev-lsp_241226_2326 = patch_lsp_5_references
+nash_dev-lsp_251226_1318 = patch_lsp_6_extras
+nash_dev-lsp_251226_1333 = patch_lsp_6b_symbols_nil
+nash_dev-lsp_251226_1437 = patch_lsp-7a-format-core
+nash_dev-lsp_251226_1617 = patch_lsp_7b_format_lsp
+nash_dev-lsp_251226_1639 = patch_lsp-8-polish

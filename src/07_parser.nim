@@ -32,10 +32,24 @@ proc match(p: var Parser, k: TokKind): bool =
     return true
   false
 
+# The range from token `lo` to the last consumed token that is not layout. Unknown when either of them is.
+proc spanFrom(p: Parser, lo: int): Span =
+  var j = (if p.pos == p.toks.len - 1: p.pos else: p.pos - 1)
+  while j > lo and p.toks[j].kind in {tokNewline, tokIndent, tokDedent, tokEof}: dec j
+  if j < lo: return
+  let a = p.toks[lo].span
+  let b = p.toks[j].span
+  if a.sLine == 0 or b.sLine == 0: return
+  Span(sLine: a.sLine, sCol: a.sCol, eLine: b.eLine, eCol: b.eCol)
+
+# Sets the range of a node that has none yet (a node passed through from a deeper parse keeps its own).
+proc stamp[T: Expr | Stmt | TypeNode](p: Parser, n: T, lo: int) =
+  if not n.isNil and n.span.sLine == 0: n.span = p.spanFrom(lo)
+
 proc expect(p: var Parser, k: TokKind, msg = ""): Token =
   if p.cur.kind != k:
     let m = if msg.len > 0: msg else: "Expected " & $k & ", got '" & p.cur.lexeme & "'"
-    cfail("ParseError", m, p.cur.line, p.file)
+    cfail("ParseError", m, p.cur.line, p.file, p.cur.span)
   p.advance()
 
 proc parseExpr(p: var Parser, minPrec = 0): Expr
@@ -66,7 +80,29 @@ proc splitFormatSpec(code: string, line: int, file: string): (string, int, int) 
     cfail("ParseError", "format spec precision must be 0..32, got " & digits, line, file)
   result = (code[0 ..< i-1].strip(), mode, parseInt(digits))
 
-proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool): seq[Expr] =
+# Moves the ranges of the tokens of a `{expr}` (positions inside `code`, first line `line`) to their place in the source.
+# `map` holds the source position of every byte of the string; `base` is the offset of `code` in it. Without a usable map
+# every token gets the range of the whole literal (`outer`).
+proc remapSpans(toks: var seq[Token], code: string, line, base: int, map: InnerMap, rawLen: int, outer: Span) =
+  var starts = @[0]
+  for k, c in code:
+    if c == '\n': starts.add(k + 1)
+  for t in toks.mitems:
+    let s = t.span
+    t.inner = nil
+    t.span = outer
+    if map.isNil or map.at.len != rawLen or s.sLine == 0: continue
+    let a = base + starts[min(int(s.sLine) - line, starts.high)] + int(s.sCol) - 1
+    let b = base + starts[min(int(s.eLine) - line, starts.high)] + int(s.eCol) - 1
+    if a >= rawLen or b > rawLen: continue
+    let first = map.at[a]
+    if b > a:
+      let last = map.at[b - 1]
+      t.span = Span(sLine: first.line, sCol: first.col, eLine: last.line, eCol: last.col + 1)
+    else:
+      t.span = Span(sLine: first.line, sCol: first.col, eLine: first.line, eCol: first.col)
+
+proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar: bool, src = Token()): seq[Expr] =
   var buf = ""
   var i = 0
   while i < raw.len:
@@ -79,7 +115,7 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
         if i < raw.len: buf.add('}'); inc i
         continue
       if buf.len > 0:
-        result.add(Expr(line: line, kind: ekStr, strVal: buf))
+        result.add(Expr(line: line, span: src.span, kind: ekStr, strVal: buf))
         buf = ""
       inc i
       let start = i
@@ -91,6 +127,8 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
       if depth != 0:
         cfail("ParseError", "Unclosed '{' in string interpolation", line, file)
       let innerCode = raw[start ..< i].strip()
+      var base = start
+      while base < i and raw[base] in Whitespace: inc base
       inc i
       # the tokens of `{expr}` carry the line of the string (plus the line breaks before the '{' in a multi-line string),
       # so a parse, type or run time error in it names the right line instead of always 1
@@ -98,17 +136,24 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
       # shell interpolation (keepBashDollar) has no format specs
       let (exprSrc, fmtMode, fmtPrec) = if keepBashDollar: (innerCode, -1, 0)
                                         else: splitFormatSpec(innerCode, innerLine, file)
-      var subParser = Parser(toks: tokenize(exprSrc, file, innerLine), pos: 0, file: file, srcId: reserveSrc())
+      var subToks: seq[Token]
+      try:
+        subToks = tokenize(exprSrc, file, innerLine)
+      except NashCompileError as e:
+        e.span = src.span
+        raise
+      remapSpans(subToks, exprSrc, innerLine, base, src.inner, raw.len, src.span)
+      var subParser = Parser(toks: subToks, pos: 0, file: file, srcId: reserveSrc())
       let subExpr = subParser.parseExpr()
       if not keepBashDollar and subParser.cur.kind == tokColon:
         cfail("ParseError", "Unsupported format spec in string interpolation (only {x:.Nf}, {x:.Ne}, {x:.Ng})",
               innerLine, file)
       srcTokens[subParser.srcId] = move(subParser.toks)
       if fmtMode < 0:
-        result.add(Expr(line: line, kind: ekUnary, unOp: "$", unExpr: subExpr))
+        result.add(Expr(line: line, span: subExpr.span, kind: ekUnary, unOp: "$", unExpr: subExpr))
       else:
         # CONTRACT(07->09,13): "fmt:float" is not a valid identifier, so no user proc can take its place
-        result.add(Expr(line: line, kind: ekCall, callTarget: Expr(line: line, kind: ekIdent, identName: "fmt:float"),
+        result.add(Expr(line: line, span: subExpr.span, kind: ekCall, callTarget: Expr(line: line, kind: ekIdent, identName: "fmt:float"),
                         callArgs: @[subExpr, Expr(line: line, kind: ekInt, intVal: fmtMode),
                                     Expr(line: line, kind: ekInt, intVal: fmtPrec)]))
     elif raw[i] == '}' and i + 1 < raw.len and raw[i+1] == '}':
@@ -116,7 +161,7 @@ proc parseInterpolatedParts(raw: string, line: int, file: string, keepBashDollar
     else:
       buf.add(raw[i]); inc i
   if buf.len > 0 or result.len == 0:
-    result.add(Expr(line: line, kind: ekStr, strVal: buf))
+    result.add(Expr(line: line, span: src.span, kind: ekStr, strVal: buf))
 
 proc isArrowAfterParen(p: Parser): bool =
   if p.cur.kind != tokLParen: return false
@@ -132,9 +177,9 @@ proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
   discard p.expect(tokLParen)
   if not p.match(tokRParen):
     while true:
-      var names = @[p.expect(tokIdent, "Expected parameter name").lexeme]
+      var nameToks = @[p.expect(tokIdent, "Expected parameter name")]
       while p.match(tokComma):
-        names.add(p.expect(tokIdent, "Expected parameter name").lexeme)
+        nameToks.add(p.expect(tokIdent, "Expected parameter name"))
       var isVar = false
       var t: TypeNode = nil
       var defExpr: Expr = nil
@@ -149,8 +194,8 @@ proc parseParamList(p: var Parser, allowUntyped = false): seq[ParamDecl] =
           discard p.advance()
           defExpr = p.parseExpr()
           defSrc = exprToSrc(defExpr)
-      for n in names:
-        result.add(ParamDecl(name: n, typ: t, isVar: isVar, defaultExpr: defExpr, defaultSrc: defSrc))
+      for n in nameToks:
+        result.add(ParamDecl(name: n.lexeme, span: n.span, typ: t, isVar: isVar, defaultExpr: defExpr, defaultSrc: defSrc))
       if not p.match(tokComma): break
     discard p.expect(tokRParen)
 
@@ -177,7 +222,7 @@ proc parseTupleFieldList(p: var Parser, closer: TokKind): seq[tuple[name: string
     if p.cur.kind == closer: break
   discard p.expect(closer)
 
-proc parseTypeNode(p: var Parser): TypeNode =
+proc parseTypeNodeRaw(p: var Parser): TypeNode =
   let ln = p.cur.line
   if p.match(tokTuple):
     discard p.expect(tokLBracket, "Expected '[' after 'tuple'")
@@ -211,13 +256,13 @@ proc parseTypeNode(p: var Parser): TypeNode =
   let nameTok = p.expect(tokIdent, "Expected type name")
   let name = nameTok.lexeme
   if name in ["ptr", "pointer"]:
-    cfail("TypeError", "'" & name & "' is not supported in Nash (use 'ref')", ln, p.file)
+    cfail("TypeError", "'" & name & "' is not supported in Nash (use 'ref')", ln, p.file, nameTok.span)
   if name == "ref":
     let inner = p.parseTypeNode()
     inner.isRef = true
     return inner
   if name == "array":
-    cfail("TypeError", "'array' is not supported; use 'seq[T]' instead", ln, p.file)
+    cfail("TypeError", "'array' is not supported; use 'seq[T]' instead", ln, p.file, nameTok.span)
   if name == "seq":
     discard p.expect(tokLBracket, "Expected '[T]' after 'seq'")
     let elem = p.parseTypeNode()
@@ -243,6 +288,11 @@ proc parseTypeNode(p: var Parser): TypeNode =
     discard p.expect(tokRBracket, "Expected ']' after the type arguments")
     return TypeNode(line: ln, kind: tnNamed, tnModule: modName, tnName: baseName, tnArgs: targs)
   TypeNode(line: ln, kind: tnNamed, tnModule: modName, tnName: baseName)
+
+proc parseTypeNode(p: var Parser): TypeNode =
+  let lo = p.pos
+  result = p.parseTypeNodeRaw()
+  p.stamp(result, lo)
 
 # The '(' at token index `j` follows whitespace and its matching ')' is followed by '=>' (the head of `(x) => ...`).
 # CONTRACT(06->07): relies on Token.spBefore. Used by command-call syntax and by the postfix loop of parsePrimary,
@@ -273,7 +323,7 @@ proc skipToElifElse(p: var Parser): int =
     return ind
   0
 
-proc parsePrimary(p: var Parser): Expr =
+proc parsePrimaryRaw(p: var Parser): Expr =
   let ln = p.cur.line
   let primStart = p.pos          # first token of the postfix chain: the start of a call `r.f(a)` (callLo)
   case p.cur.kind
@@ -301,30 +351,30 @@ proc parsePrimary(p: var Parser): Expr =
     return Expr(line: ln, kind: ekBlock, blkLabel: "", blkBody: @[p.parseStmt()])
   of tokFmtStr:
     let raw = p.advance().lexeme
-    let parts = parseInterpolatedParts(raw, ln, p.file, keepBashDollar = false)
+    let parts = parseInterpolatedParts(raw, ln, p.file, keepBashDollar = false, src = p.toks[p.pos - 1])
     result = parts[0]
     for k in 1 ..< parts.len:
-      result = Expr(line: ln, kind: ekBinary, binOp: "&", binLeft: result, binRight: parts[k])
+      result = Expr(line: ln, span: p.toks[p.pos - 1].span, kind: ekBinary, binOp: "&", binLeft: result, binRight: parts[k])
   of tokShellCode:
     let raw = p.advance().lexeme
     result = Expr(line: ln, kind: ekShell, shMode: smExitCode,
-                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = p.toks[p.pos - 1]))
   of tokShellOut:
     let raw = p.advance().lexeme
     result = Expr(line: ln, kind: ekShell, shMode: smOutput,
-                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = p.toks[p.pos - 1]))
   of tokShellBoth:
     let raw = p.advance().lexeme
     result = Expr(line: ln, kind: ekShell, shMode: smBoth,
-                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = p.toks[p.pos - 1]))
   of tokBangOut:
     let raw = p.advance().lexeme
     result = Expr(line: ln, kind: ekShell, shMode: smOutput,
-                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = p.toks[p.pos - 1]))
   of tokBangBoth:
     let raw = p.advance().lexeme
     result = Expr(line: ln, kind: ekShell, shMode: smBoth,
-                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true))
+                  shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = p.toks[p.pos - 1]))
   of tokIf:
     let ifStart = p.pos
     let ifPrev = p.prevLine
@@ -343,11 +393,13 @@ proc parsePrimary(p: var Parser): Expr =
     var openIndents = p.skipToElifElse()
     while p.cur.kind == tokElif:
       # `if a: x elif b: y else: z` is nested ekIfExpr nodes: the `elif` is the `else` of the one before
+      let elifAt = p.pos
       let eln = p.advance().line
       let c2 = p.parseExprOrCommand()
       discard p.expect(tokColon, "Expected ':' after 'elif' condition")
       let t2 = p.parseExpr()
       let node = Expr(line: eln, kind: ekIfExpr, ifeCond: c2, ifeThen: t2)
+      p.stamp(node, elifAt)
       tail.ifeElse = node
       tail = node
       openIndents += p.skipToElifElse()
@@ -377,7 +429,7 @@ proc parsePrimary(p: var Parser): Expr =
       let lamBodyExpr = p.parseExpr()
       result = Expr(line: ln, kind: ekLambda, lamInferRet: true,
                     lamParams: @[ParamDecl(name: pname, typ: nil)],
-                    lamBody: @[Stmt(line: ln, kind: skExpr, exprStmt: lamBodyExpr)])
+                    lamBody: @[Stmt(line: ln, span: lamBodyExpr.span, kind: skExpr, exprStmt: lamBodyExpr)])
     else:
       result = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
   of tokProc:
@@ -393,7 +445,7 @@ proc parsePrimary(p: var Parser): Expr =
       body = p.parseBlock()
     else:
       let e = p.parseExpr()
-      body = @[Stmt(line: ln, kind: skExpr, exprStmt: e)]
+      body = @[Stmt(line: ln, span: e.span, kind: skExpr, exprStmt: e)]
     result = Expr(line: ln, kind: ekLambda, lamInferRet: false, lamParams: params, lamRet: ret, lamBody: body)
   of tokLParen:
     if p.cur.lexeme == "(;":
@@ -414,7 +466,7 @@ proc parsePrimary(p: var Parser): Expr =
       discard p.expect(tokArrow, "Expected '=>' in arrow lambda")
       let bodyExpr = p.parseExpr()
       result = Expr(line: ln, kind: ekLambda, lamInferRet: true, lamParams: params,
-                    lamBody: @[Stmt(line: ln, kind: skExpr, exprStmt: bodyExpr)])
+                    lamBody: @[Stmt(line: ln, span: bodyExpr.span, kind: skExpr, exprStmt: bodyExpr)])
     else:
       discard p.advance()
       if p.cur.kind == tokIdent and p.peek().kind == tokColon:
@@ -479,10 +531,11 @@ proc parsePrimary(p: var Parser): Expr =
     discard p.expect(tokRBrace)
     result = Expr(line: ln, kind: ekTableLit, tabPairs: pairs)
   else:
-    cfail("ParseError", "Unexpected token '" & p.cur.lexeme & "' in expression", ln, p.file)
+    cfail("ParseError", "Unexpected token '" & p.cur.lexeme & "' in expression", ln, p.file, p.cur.span)
 
   # Postfix chain: .field, .fromJson(T), [idx], [a..b], (args)
   while true:
+    p.stamp(result, primStart)     # every link of the chain: `a`, `a.b`, `a.b(c)`
     if p.match(tokDot):
       let f = p.expect(tokIdent, "Expected field or method name after '.'")
       if f.lexeme == "fromJson" and p.cur.kind == tokLParen:
@@ -511,6 +564,8 @@ proc parsePrimary(p: var Parser): Expr =
           result = Expr(line: f.line, kind: ekCall,
                         callTarget: Expr(line: f.line, kind: ekDot, dotTarget: result, dotField: "fromJson"),
                         callArgs: @[fj])
+          p.stamp(fj, primStart)
+          p.stamp(result.callTarget, primStart)
       else:
         result = Expr(line: f.line, kind: ekDot, dotTarget: result, dotField: f.lexeme)
     elif p.cur.kind == tokLBracket and p.cur.line == p.prevLine:
@@ -560,6 +615,11 @@ proc parsePrimary(p: var Parser): Expr =
     else:
       break
 
+proc parsePrimary(p: var Parser): Expr =
+  let lo = p.pos
+  result = p.parsePrimaryRaw()
+  p.stamp(result, lo)
+
 # Precedence of a user-definable operator, decided by its FIRST character (as in Nim); -1 = not an operator.
 proc customOpPrec(lex: string): int =
   if lex.len == 0: return -1
@@ -583,12 +643,16 @@ proc isPrefixOpLexeme(lex: string): bool =
 
 proc parseUnary(p: var Parser): Expr =
   let ln = p.cur.line
+  let lo = p.pos
   if p.cur.kind == tokNot or p.cur.kind == tokDollar or (p.cur.kind == tokOp and isPrefixOpLexeme(p.cur.lexeme)):
     let op = p.advance().lexeme
     # NOTE(design): Nim accepts a command call as the operand of a prefix operator (`not w.endsWith "x"`).
     if p.isCommandCallStart(inOperand = true):
-      return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseCommandCall())
-    return Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseUnary())
+      result = Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseCommandCall())
+    else:
+      result = Expr(line: ln, kind: ekUnary, unOp: op, unExpr: p.parseUnary())
+    p.stamp(result, lo)
+    return
   p.parsePrimary()
 
 proc binPrec(t: Token): int =
@@ -611,6 +675,7 @@ proc binPrec(t: Token): int =
   else: -1
 
 proc parseExpr(p: var Parser, minPrec = 0): Expr =
+  let lo = p.pos
   result = p.parseUnary()
   while true:
     let prec = binPrec(p.cur)
@@ -620,6 +685,7 @@ proc parseExpr(p: var Parser, minPrec = 0): Expr =
     # end of the expression, so `1 + foo 2 + 3` is `1 + foo(2 + 3)`.
     let rhs = if p.isCommandCallStart(inOperand = true): p.parseCommandCall() else: p.parseExpr(prec + 1)
     result = Expr(line: opTok.line, kind: ekBinary, binOp: opTok.lexeme, binLeft: result, binRight: rhs)
+    p.stamp(result, lo)
 
 # ---- command-call syntax:  `foo a, b`  ==  `foo(a, b)` ----
 # Recognised at the start of a statement, as the right-hand side of `=` / var / let / return / yield / discard, as the condition of
@@ -670,15 +736,18 @@ proc parseCommandArgs(p: var Parser, target: Expr, ln: int, lo: int): Expr =    
     if not p.match(tokComma): break
   result = Expr(line: ln, kind: ekCall, callTarget: target, callArgs: args, callNamed: named,
                 callSrc: p.srcId, callLo: lo, callHi: p.pos, callArg: argLo)
+  p.stamp(result, lo)
 
 proc parseCommandCall(p: var Parser): Expr =
   let ln = p.cur.line
   let lo = p.pos
   var target = Expr(line: ln, kind: ekIdent, identName: p.advance().lexeme)
+  p.stamp(target, lo)
   while p.cur.kind == tokDot:
     discard p.advance()
     let f = p.expect(tokIdent, "Expected a method name after '.'")
     target = Expr(line: f.line, kind: ekDot, dotTarget: target, dotField: f.lexeme)
+    p.stamp(target, lo)
   result = p.parseCommandArgs(target, ln, lo)
 
 proc parseExprOrCommand(p: var Parser): Expr =
@@ -705,7 +774,7 @@ proc applyDefers(stmts: seq[Stmt]): seq[Stmt] =
   for i in 0 ..< stmts.len:
     if stmts[i].kind == skDefer:
       let rest = applyDefers(stmts[i + 1 .. ^1])
-      result.add(Stmt(line: stmts[i].line, kind: skTry, tryBody: rest, excVar: "",
+      result.add(Stmt(line: stmts[i].line, span: stmts[i].span, kind: skTry, tryBody: rest, excVar: "",
                       hasExcept: false, exceptBody: @[], finallyBody: stmts[i].deferBody))
       return
     result.add(stmts[i])
@@ -738,7 +807,7 @@ proc parsePragmaList(p: var Parser): seq[string] =
   while true:
     let nameTok = p.expect(tokIdent, "Expected a pragma name after '{.'")
     if nameTok.lexeme notin supportedPragmas:
-      cfail("ParseError", "unsupported pragma '" & nameTok.lexeme & "'", nameTok.line, p.file)
+      cfail("ParseError", "unsupported pragma '" & nameTok.lexeme & "'", nameTok.line, p.file, nameTok.span)
     result.add(nameTok.lexeme)
     if not p.match(tokComma): break
   if not (p.cur.kind == tokRBrace and p.cur.lexeme == ".}"):
@@ -924,6 +993,7 @@ proc attachTrailingBlock(p: var Parser, lhs: Expr, lo: int): Expr =
   discard p.parseBlock()           # validates syntax and advances past the closing DEDENT (or the single statement's newline)
   result.callBlkLo = blkLo
   result.callBlkHi = p.pos
+  p.stamp(result, lo)
 
 # The value after `=`, `return`, `yield` or `discard`: an expression or command call, optionally with a trailing block (as in Nim).
 # NOT used for `if` / `while` / `for` headers, where the `:` belongs to the statement.
@@ -932,7 +1002,7 @@ proc parseValue(p: var Parser): Expr =
   let e = p.parseExprOrCommand()
   result = p.attachTrailingBlock(e, lo)
 
-proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
+proc parseSingleVarRaw(p: var Parser, isLet: bool): Stmt =
   let ln = p.cur.line
   var names: seq[string]
   if p.match(tokLParen):
@@ -944,6 +1014,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: names, varInit: init)
 
+  var nameSpans = @[p.cur.span]
   names.add(p.expect(tokIdent, "Expected variable name").lexeme)
   var marks = @[p.parseExportMarker()]
   var prags = @[p.parsePragmaList()]
@@ -953,6 +1024,7 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
   # Nim also evaluates the value once per name. Several names -> one `skGroup` of single-name `skVar` statements
   # (like the indented `var` block); `varNames.len > 1` stays reserved for tuple unpacking `var (a, b) = t` above.
   while p.match(tokComma):
+    nameSpans.add(p.cur.span)
     names.add(p.expect(tokIdent, "Expected variable name after ','").lexeme)
     marks.add(p.parseExportMarker())
     prags.add(p.parsePragmaList())
@@ -966,11 +1038,18 @@ proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
     if p.match(tokAssign): init = p.parseValue()
     if tn.isNil and init.isNil:
       cfail("ParseError", "Variable declaration requires a type or '= value'", ln, p.file)
-    decls.add(Stmt(line: ln, kind: skVar, varIsLet: isLet, varNames: @[nm], varExported: @[marks[i]],
+    decls.add(Stmt(line: ln, nameSpan: nameSpans[i], kind: skVar, varIsLet: isLet, varNames: @[nm], varExported: @[marks[i]],
                    varType: tn, varInit: init, varPragmas: prags[i]))
   discard p.match(tokNewline)
   if decls.len == 1: return decls[0]
   Stmt(line: ln, kind: skGroup, grpStmts: decls)
+
+proc parseSingleVar(p: var Parser, isLet: bool): Stmt =
+  let lo = p.pos
+  result = p.parseSingleVarRaw(isLet)
+  p.stamp(result, lo)
+  if result.kind == skGroup:        # `var a, b: int`: the declarations share the range of the whole line
+    for d in result.grpStmts: p.stamp(d, lo)
 
 # `Name` or `mod.Name` after `except`; the checker (11) rewrites the qualified form to the plain type name.
 proc parseExcTypeTail(p: var Parser, first: string): string =
@@ -999,7 +1078,11 @@ proc parseImportNames(p: var Parser, after: string): seq[string] =
     result.add(p.expect(tokIdent, "Expected symbol name after ','").lexeme)
 
 proc parseSingleTypeDecl(p: var Parser): Stmt =
+  let lo = p.pos
+  let nameSpan = p.cur.span
   result = p.parseSingleTypeDeclBody()
+  result.nameSpan = nameSpan
+  p.stamp(result, lo)
   result.tdGenericParams = lastTypeGenerics
   lastTypeGenerics = @[]
   result.tdPragmas = lastTypePragmas
@@ -1021,6 +1104,7 @@ proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
     discard p.parsePragmaList()      # `for it {.inject.} in xs`: read by the template hygiene scan (10) from the tokens
     return name
   let ln = p.cur.line
+  let lo = p.pos
   discard p.advance()
   var names: seq[string]
   var subUnpack: seq[Stmt]
@@ -1029,12 +1113,12 @@ proc parseForTarget(p: var Parser, unpack: var seq[Stmt]): string =
   discard p.expect(tokRParen, "Expected ')' to close the loop pattern")
   inc forTmpCounter
   let tmp = "_for_t" & $forTmpCounter
-  unpack.add(Stmt(line: ln, kind: skVar, varIsLet: true, varNames: names,
+  unpack.add(Stmt(line: ln, span: p.spanFrom(lo), kind: skVar, varIsLet: true, varNames: names,
                   varInit: Expr(line: ln, kind: ekIdent, identName: tmp)))
   for sub in subUnpack: unpack.add(sub)
   return tmp
 
-proc parseStmt(p: var Parser): Stmt =
+proc parseStmtRaw(p: var Parser): Stmt =
   while p.match(tokNewline): discard
   let ln = p.cur.line
   # RULE(section 22, D6 / D9): `when isMainModule:` is the ONLY use of `when`, recognised by its exact token sequence at the start
@@ -1047,14 +1131,16 @@ proc parseStmt(p: var Parser): Stmt =
   case p.cur.kind
   of tokBangOut:
     let raw = p.advance().lexeme
+    let bang = p.toks[p.pos - 1]
     discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, kind: ekShell, shMode: smExitCode,
-                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true)))
+    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, span: bang.span, kind: ekShell, shMode: smExitCode,
+                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = bang)))
   of tokBangBoth:
     let raw = p.advance().lexeme
+    let bang = p.toks[p.pos - 1]
     discard p.match(tokNewline)
-    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, kind: ekShell, shMode: smBoth,
-                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true)))
+    return Stmt(line: ln, kind: skExpr, exprStmt: Expr(line: ln, span: bang.span, kind: ekShell, shMode: smBoth,
+                shParts: parseInterpolatedParts(raw, ln, p.file, keepBashDollar = true, src = bang)))
   of tokImport:
     # NOTE(design): `from`/`include`/`export` share tokImport (R9); the lexeme tells them apart.
     let kw = p.advance().lexeme
@@ -1266,6 +1352,7 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.advance()
     if isTmplDecl and p.cur.kind in {tokOp, tokDollar, tokCaret}:
       cfail("ParseError", "template operators are not supported yet", ln, p.file)
+    let nameSpan = p.cur.span
     let name = (if p.cur.kind in {tokOp, tokDollar, tokCaret}: p.advance().lexeme
                 else: p.expect(tokIdent, (if isIterDecl: "Expected iterator name" elif isTmplDecl: "Expected template name" else: "Expected proc name")).lexeme)
     let exported = p.parseExportMarker()
@@ -1355,7 +1442,11 @@ proc parseStmt(p: var Parser): Stmt =
     if isTmplDecl:
       tmplId = templateSources.len
       templateSources.add(p.toks[bodyStartPos ..< p.pos])
-    return Stmt(line: ln, kind: skProc, procName: name, procExported: exported,
+      # RULE(roadmap 28): a node made from a template body has no range (it belongs to the call); arguments keep theirs.
+      for t in templateSources[tmplId].mitems:
+        t.span = Span()
+        t.inner = nil
+    return Stmt(line: ln, nameSpan: nameSpan, kind: skProc, procName: name, procExported: exported,
                 procParams: params, procRet: ret, procBody: body,
                 procIsIter: isIterDecl, procIsFunc: isFuncDecl, procIsConv: isConvDecl,
                 procGenericNames: gNames, procGenericConstraints: gCons, procGenericId: genId,
@@ -1419,10 +1510,16 @@ proc parseStmt(p: var Parser): Stmt =
     discard p.match(tokNewline)
     return Stmt(line: ln, kind: skExpr, exprStmt: lhs)
 
+proc parseStmt(p: var Parser): Stmt =
+  while p.match(tokNewline): discard
+  let lo = p.pos
+  result = p.parseStmtRaw()
+  p.stamp(result, lo)
+
 # A fresh AST of a generic proc declaration (every instantiation is type-checked on its own copy).
 proc reparseGeneric(id: int, file: string): Stmt =
   var toks = genericSources[id]
-  toks.add(Token(kind: tokEof, line: toks[^1].line))
+  toks.add(Token(kind: tokEof, line: toks[^1].line, span: toks[^1].span))
   var p2 = Parser(toks: toks, pos: 0, file: file, srcId: reserveSrc())
   result = p2.parseStmt()
   srcTokens[p2.srcId] = move(p2.toks)
@@ -1432,6 +1529,48 @@ proc parseProgram(src: string, file = ""): seq[Stmt] =
   while p.cur.kind != tokEof:
     if p.match(tokNewline): continue
     result.add(p.parseStmt())
+  srcTokens[p.srcId] = move(p.toks)
+  result = applyDefers(result)
+
+# Error recovery for the language server (roadmap 28, L2). `parseProgram` keeps failing at the first error.
+type ParseDiag = tuple[file: string, line: int, span: Span, msg: string]
+
+# Skips to the next token that starts a line in column 1 and can begin a statement. Always moves past `start`.
+proc resyncTopLevel(p: var Parser, start: int) =
+  let startLine = p.toks[start].span.sLine
+  while p.cur.kind != tokEof:
+    if p.pos > start and p.cur.span.sCol == 1 and p.cur.span.sLine > startLine and
+       p.cur.kind notin {tokNewline, tokIndent, tokDedent, tokElif, tokElse, tokExcept, tokFinally, tokOf,
+                         tokRParen, tokRBracket, tokRBrace}:
+      return
+    discard p.advance()
+
+# The name a statement starting at token `i` would declare ("" when there is none).
+proc declaredNameAt(p: Parser, i: int): string =
+  var j = i
+  let t = p.toks[i]
+  if t.kind in {tokVar, tokLet, tokConst, tokProc, tokType} or
+     (t.kind == tokIdent and t.lexeme in ["func", "iterator", "converter", "template"]):
+    inc j
+    while j < p.toks.len - 1 and p.toks[j].kind in {tokNewline, tokIndent}: inc j
+    if p.toks[j].kind == tokIdent: return p.toks[j].lexeme
+
+# A LexerError is still raised: without tokens there is nothing to resume from.
+proc parseProgramRecover(src, file: string, errs: var seq[ParseDiag], dropped: var seq[string],
+                         maxErrs: int): seq[Stmt] =
+  var p = Parser(toks: tokenize(src, file), pos: 0, file: file, srcId: reserveSrc())
+  while p.cur.kind != tokEof and errs.len < maxErrs:
+    if p.cur.kind in {tokNewline, tokDedent}:
+      discard p.advance()
+      continue
+    let start = p.pos
+    try:
+      result.add(p.parseStmt())
+    except NashCompileError as e:
+      errs.add((e.file, e.line, e.span, e.msg))
+      let name = p.declaredNameAt(start)
+      if name.len > 0: dropped.add(name)
+      p.resyncTopLevel(start)
   srcTokens[p.srcId] = move(p.toks)
   result = applyDefers(result)
 
@@ -1445,8 +1584,9 @@ proc parseExprTokens(toks: seq[Token], file: string, line: int): Expr =
   result = p.parseExpr()
   let stray = p.cur.kind != tokEof
   let strayLex = p.cur.lexeme
+  let straySpan = p.cur.span
   srcTokens[p.srcId] = move(p.toks)
-  if stray: cfail("ParseError", "Unexpected token '" & strayLex & "' in a template argument", line, file)
+  if stray: cfail("ParseError", "Unexpected token '" & strayLex & "' in a template argument", line, file, straySpan)
 
 proc parseStmtsTokens(toks: seq[Token], file: string, line: int): seq[Stmt] =
   var ts = toks

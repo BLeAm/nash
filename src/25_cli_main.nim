@@ -8,6 +8,9 @@ proc printUsage() =
   echo "  nash -e 'code' [args]      run code given on the command line"
   echo "  nash -i script.nash        run a script, then stay in the REPL"
   echo "  nash -                     read a script from stdin"
+  echo "  nash --lsp                 language server over stdio (for editors)"
+  echo "  nash --fmt files...        format files in place ('-': stdin to stdout)"
+  echo "  nash --fmt-check files...  list the files --fmt would change (exit 1)"
   echo "  echo 'echo 1' | nash       piped input is run as a script"
   echo "  nash -h | --help           show this help"
   echo "  nash -v | --version        show the version"
@@ -46,6 +49,10 @@ proc main() =
       quit(runScript(stdin.readAll(), "", @[]))
     return
   case argv[0]
+  of "--lsp":
+    quit(lspMain())     # further arguments such as --stdio are ignored
+  of "--fmt", "--fmt-check":
+    quit(nfmMain(argv[1 .. ^1], argv[0] == "--fmt-check"))
   of "-h", "--help":
     printUsage()
   of "-v", "--version":

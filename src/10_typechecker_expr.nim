@@ -634,9 +634,12 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
     fresh.procGenericConstraints = @[]
     tc.enterGlobalContext()
     let saved = tc.bindTypeParams(gc.names, gc.types)
+    let savedSem = semIndex
+    semIndex = nil
     try:
       tc.checkStmt(fresh)
     finally:
+      semIndex = savedSem
       tc.unbindTypeParams(gc.names, saved)
       tc.restoreChecker(snap)
     info = tc.globalScope.syms[fresh.procName]
@@ -683,36 +686,41 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
   var accepted: seq[SymInfo]
   var acceptedGen: seq[GenCand]
   var acceptedArgs: seq[seq[Expr]]      # parallel to `accepted`: the arguments in that candidate's parameter order
-  for c in cands:
-    try:
-      var cargs = args
-      if named.len > 0: cargs = tc.arrangeNamedArgs(c.typ.procParams, args, named, line, "'" & name & "'")
-      tc.checkProcCallSig(c.typ, cargs, line, "'" & name & "'")
-      accepted.add(c)
-      acceptedGen.add(GenCand())
-      acceptedArgs.add(cargs)
-    except NashCompileError:
-      discard
-  for tmpl in tmpls:
-    var gc: GenCand
-    var gargs = args
-    var arranged = true
-    if named.len > 0:
-      var gparams: seq[ProcParamType]
-      for gp in tmpl.procParams:
-        gparams.add(ProcParamType(name: gp.name, hasDefault: not gp.defaultExpr.isNil, defaultExpr: gp.defaultExpr))
+  let savedSem = semIndex
+  if cands.len + tmpls.len > 1: semIndex = nil
+  try:
+    for c in cands:
       try:
-        gargs = tc.arrangeNamedArgs(gparams, args, named, line, "'" & name & "'")
+        var cargs = args
+        if named.len > 0: cargs = tc.arrangeNamedArgs(c.typ.procParams, args, named, line, "'" & name & "'")
+        tc.checkProcCallSig(c.typ, cargs, line, "'" & name & "'")
+        accepted.add(c)
+        acceptedGen.add(GenCand())
+        acceptedArgs.add(cargs)
       except NashCompileError:
-        arranged = false
-    if arranged and tc.inferGenericCall(tmpl, gargs, line, gc):
-      var dupe = false
-      for c in accepted:
-        if sigKey(c.typ) == sigKey(gc.fnT): dupe = true     # an existing overload / instance wins
-      if not dupe:
-        accepted.add(SymInfo(typ: gc.fnT))
-        acceptedGen.add(gc)
-        acceptedArgs.add(gargs)
+        discard
+    for tmpl in tmpls:
+      var gc: GenCand
+      var gargs = args
+      var arranged = true
+      if named.len > 0:
+        var gparams: seq[ProcParamType]
+        for gp in tmpl.procParams:
+          gparams.add(ProcParamType(name: gp.name, hasDefault: not gp.defaultExpr.isNil, defaultExpr: gp.defaultExpr))
+        try:
+          gargs = tc.arrangeNamedArgs(gparams, args, named, line, "'" & name & "'")
+        except NashCompileError:
+          arranged = false
+      if arranged and tc.inferGenericCall(tmpl, gargs, line, gc):
+        var dupe = false
+        for c in accepted:
+          if sigKey(c.typ) == sigKey(gc.fnT): dupe = true     # an existing overload / instance wins
+        if not dupe:
+          accepted.add(SymInfo(typ: gc.fnT))
+          acceptedGen.add(gc)
+          acceptedArgs.add(gargs)
+  finally:
+    semIndex = savedSem
   if tc.explicitName == name:
     tc.explicitName = ""
     tc.explicitTypeArgs = @[]
@@ -745,6 +753,14 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     tc.iterCallSeen = true
   lastCandInfo = best
   lastCandArgs = acceptedArgs[bestIdx]
+  if not semIndex.isNil:
+    for i, a in lastCandArgs:
+      let isVar = i < best.typ.procParams.len and best.typ.procParams[i].isVar
+      if cands.len + tmpls.len > 1 or isVar:
+        if isVar: inc semIndex.writeDepth
+        try: discard tc.checkExpr(a)
+        finally:
+          if isVar: dec semIndex.writeDepth
   return (true, best.typ.procRet)
 
 # ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
@@ -814,7 +830,10 @@ proc tailValueKind(st: Stmt, retT: NType): int =
   of skGroup:
     return tailValueKindSeq(st.grpStmts, retT)
   of skExpr:
-    let t = st.exprStmt.typ
+    let x = st.exprStmt
+    if x.kind == ekCall and not x.callUser and x.callTarget.kind == ekIdent and x.callTarget.identName == "quit":
+      return 2                             # never comes back, like `raise`
+    let t = x.typ
     if t.isNil or t.kind == tkVoid: return 0
     if sameType(retT, t): return 1
     return 0
@@ -928,6 +947,57 @@ proc tailMismatch(st: Stmt, retT: NType): NType =
   else:
     return nil
 
+# ---- a tail value that would be dropped ----
+# The first value leaf of a tail statement, or nil. Only meaningful when tailValueKind is 0: convertTailValue then
+# rewrites nothing, so every such value would be lost. A shell statement that gives an exit code is not counted.
+proc droppedTailValue(st: Stmt): Expr
+proc droppedTailValueSeq(stmts: seq[Stmt]): Expr =
+  if stmts.len == 0: return nil
+  droppedTailValue(stmts[^1])
+
+proc droppedTailValue(st: Stmt): Expr =
+  case st.kind
+  of skGroup:
+    return droppedTailValueSeq(st.grpStmts)
+  of skExpr:
+    let x = st.exprStmt
+    if x.typ.isNil or x.typ.kind in {tkVoid, tkNil}: return nil
+    if x.kind == ekShell and x.shMode == smExitCode: return nil
+    return x
+  of skIf:
+    for br in st.ifBranches:
+      let r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return droppedTailValueSeq(st.ifElse)
+  of skCase:
+    for br in st.caseBranches:
+      let r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return droppedTailValueSeq(st.caseElse)
+  of skTry:
+    var r = droppedTailValueSeq(st.tryBody)
+    if not r.isNil: return r
+    if st.hasExcept:
+      r = droppedTailValueSeq(st.exceptBody)
+      if not r.isNil: return r
+    for br in st.excMore:
+      r = droppedTailValueSeq(br.body)
+      if not r.isNil: return r
+    return nil
+  else:
+    return nil
+
+# RULE(dropped tail value): in a proc / lambda with a result type, a value in tail position is either returned or an
+# error (as in Nim). Call it before convertTailValue.
+proc checkTailNotDropped(tc: TypeChecker, stmts: seq[Stmt], retT: NType) =
+  if stmts.len == 0 or tailValueKind(stmts[^1], retT) != 0: return
+  let x = droppedTailValue(stmts[^1])
+  if x.isNil: return
+  if not sameType(retT, x.typ):
+    cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $x.typ, x.line, tc.curFile)
+  cfail("TypeError", "Value of type " & $x.typ & " is not used: the trailing 'if' / 'case' / 'try' does not give a value " &
+        "on every path (add 'else', or use 'return', 'result =' or 'discard')", x.line, tc.curFile)
+
 # ---- exceptions: built-in hierarchy (child, parent); parents are listed before children ----
 const builtinExcDefs = [
   ("CatchableError", "Exception"), ("Defect", "Exception"),
@@ -986,6 +1056,7 @@ proc bindIdent(tc: TypeChecker, e: Expr, info: SymInfo) =
     cfail("TypeError", "a 'func' cannot use the mutable variable '" & e.identName &
           "' from outside (side effect)", e.line, tc.curFile)
   e.typ = info.typ
+  if not semIndex.isNil: semBind(tc, e, info)
 
 # Wraps expression `e` (in place) into a call of converter number `ci`.
 proc wrapConversion(tc: TypeChecker, e: Expr, ci: int, expected: NType) =
@@ -2374,12 +2445,15 @@ proc callWinsAsProc(tc: TypeChecker, e: Expr, name: string, ufcs: bool, mods: se
   let savedExplArgs = tc.explicitTypeArgs
   let savedLastInfo = lastCandInfo
   let savedLastArgs = lastCandArgs
+  let savedSem = semIndex
+  semIndex = nil
   try:
     let (ok, _) = tc.userProcAccepts(name, posArgs, e.line, namedArgs, mods)
     result = ok
   except NashCompileError:
     result = false
   finally:
+    semIndex = savedSem
     lastCandInfo = savedLastInfo
     lastCandArgs = savedLastArgs
     tc.explicitName = savedExpl
@@ -2391,6 +2465,7 @@ proc expandTemplate(tc: TypeChecker, e: Expr, cands: seq[Stmt], name: string, ar
   let ln = e.line
   let explicit = tc.tmplExplicitTypes(e)
   let t = tc.pickTemplate(cands, name, args, ln, explicit)
+  if not semIndex.isNil: semUseTemplate(tc, e, t)
   inc tc.tmplDepth
   var gen: TmplGen
   try:
@@ -2537,6 +2612,7 @@ proc tryExpandTemplateStmt(tc: TypeChecker, s: Stmt): bool =
   let t = tc.pickTemplate(cands, name, args, ln, explicit)
   if tc.tmplDepth >= MaxTemplateDepth:
     cfail("TypeError", "template expansion too deep (recursive template '" & name & "'?)", ln, tc.curFile)
+  if not semIndex.isNil: semUseTemplate(tc, e, t)
   inc tc.tmplDepth
   var gen: TmplGen
   try:
@@ -2566,7 +2642,7 @@ proc tryExpandTemplateStmt(tc: TypeChecker, s: Stmt): bool =
     dec tc.tmplDepth
   true
 
-proc checkExpr(tc: TypeChecker, e: Expr): NType =
+proc checkExprRaw(tc: TypeChecker, e: Expr): NType =
   if e.lowered: return e.typ
   case e.kind
   of ekInt: e.typ = tInt
@@ -3148,6 +3224,7 @@ proc checkExpr(tc: TypeChecker, e: Expr): NType =
             continue
         tc.checkStmt(e.lamBody[i])
         if i == e.lamBody.len - 1 and retT.kind != tkVoid:
+          tc.checkTailNotDropped(e.lamBody, retT)
           convertTailValue(e.lamBody, retT)
     e.lamLocalCount = tc.curLocalCount
     e.lamUsesUp = tc.fnStack[^1].usesUp

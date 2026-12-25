@@ -1,0 +1,8 @@
+echo add 1 ,2
+echo foo -x
+add s ,3
+map s,(v) => v+1
+xs.add (x) => x
+echo xs [1]+1
+echo(f"a  b", 255'u8, re"c+" , r"d")
+run   "x"  ,  level=2

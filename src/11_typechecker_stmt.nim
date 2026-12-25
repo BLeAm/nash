@@ -1,3 +1,20 @@
+# Every expression goes through here; outside the language server it only forwards to checkExprRaw (10).
+proc checkExpr(tc: TypeChecker, e: Expr): NType =
+  if semIndex.isNil or e.isNil or e.lowered: return tc.checkExprRaw(e)
+  let pre = semEnter(tc, e)
+  let lambda = e.kind == ekLambda
+  if lambda: semIndex.owners.add(SemOwner(span: e.span, params: e.lamParams))
+  semIndex.sites.add(SemSite(name: pre.name, span: pre.span))
+  let depth = semIndex.sites.len
+  var used = false
+  try:
+    result = tc.checkExprRaw(e)
+  finally:
+    used = semIndex.sites[depth - 1].used
+    semIndex.sites.setLen(depth - 1)
+    if lambda: discard semIndex.owners.pop()
+  semLeave(tc, pre, used, result)
+
 proc checkBlockScoped(tc: TypeChecker, stmts: seq[Stmt]) =
   let saved = tc.scope
   tc.scope = newScope(saved)
@@ -60,6 +77,15 @@ proc knownPath(tc: TypeChecker, path: string): string =
   for k in tc.loadedModules.keys:
     if realFileOf(k) == real: return k
   path
+
+# Roadmap 28 (L2): the language server puts its open documents here (24b), so that an import of a file with
+# unsaved changes is checked as the editor shows it. Empty outside the server. Keys are normalised absolute paths.
+var sourceOverlay: Table[string, string]
+var sourceReads: seq[string]      # files read for imports since the server last cleared it
+
+proc readSource(path: string): string =
+  if path notin sourceReads: sourceReads.add(path)
+  if path in sourceOverlay: sourceOverlay[path] else: readFile(path)
 
 # CONTRACT(11->importers): `import`, `include`, `export` and the `*` pre-scan all resolve through here. The result is
 # normalised (no `..`, no `./`) because the absolute path is the key of tc.modules / tc.loadedModules / tc.loadingStack.
@@ -488,10 +514,22 @@ proc buildModuleExports(m: ModuleInfo) =
 
 proc checkStmt(tc: TypeChecker, s: Stmt) =
   inc tc.stmtDepth
+  var owned = false
+  if not semIndex.isNil:
+    var o = SemOwner(span: s.span, nameSpan: s.nameSpan)
+    if s.kind == skProc: o.params = s.procParams
+    if s.kind == skTry: o.prefix = "except"
+    owned = s.kind in {skVar, skFor, skTry, skProc}
+    if owned: semIndex.owners.add(o)
+  let kind = s.kind
   try:
     tc.checkStmtInner(s)
+    if not semIndex.isNil:
+      if kind == skTypeDecl: semTypeDecl(tc, s)
+      elif kind == skImport: semImport(tc, s)
   finally:
     dec tc.stmtDepth
+    if owned: discard semIndex.owners.pop()
   if tc.stmtDepth == 0 and tc.pendingInst.len > 0:
     # generic procs instantiated while checking this top-level statement are defined right before it
     let orig = Stmt()
@@ -514,7 +552,7 @@ proc includedHasStarExports(tc: TypeChecker, stmts: seq[Stmt], seen: var seq[str
         let absPath = tc.resolveImportPath(imp.path, st.line)
         if absPath in seen: continue      # a cycle is reported by includeFile when the statement is checked
         seen.add(absPath)
-        let sub = parseProgram(readFile(absPath), absPath)
+        let sub = parseProgram(readSource(absPath), absPath)
         tc.dirStack.add(parentDir(realFileOf(absPath)))
         try:
           if moduleHasStarExports(sub) or tc.includedHasStarExports(sub, seen): return true
@@ -532,14 +570,17 @@ proc includeFile(tc: TypeChecker, s: Stmt, raw: string, line: int) =
   let absPath = tc.resolveImportPath(raw, line)
   if absPath in tc.loadingStack:
     cfail("ImportError", "Circular include detected: " & absPath, line, tc.curFile)
-  let subStmts = parseProgram(readFile(absPath), absPath)
+  let subStmts = parseProgram(readSource(absPath), absPath)
   tc.loadingStack.add(absPath)
   tc.dirStack.add(parentDir(realFileOf(absPath)))
+  let savedInc = if semIndex.isNil: "" else: semIndex.incFile
+  if not semIndex.isNil: semIndex.incFile = absPath
   try:
     for st in subStmts: tc.checkStmt(st)
   finally:
     discard tc.dirStack.pop()
     discard tc.loadingStack.pop()
+    if not semIndex.isNil: semIndex.incFile = savedInc
   s.impCompiled.add((absPath, subStmts))
 
 # `export M [except a, b]`: M must already be imported by the current module (as an alias, a short name or a path).
@@ -623,12 +664,14 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       let savedModule = tc.curModule
       let savedGlobal = tc.globalScope
       let savedScope = tc.scope
+      let savedInc = if semIndex.isNil: "" else: semIndex.incFile
+      if not semIndex.isNil: semIndex.incFile = ""
       tc.curFile = absPath
       tc.curModule = m
       tc.globalScope = m.scope
       tc.scope = m.scope
       try:
-        let subStmts = parseProgram(readFile(absPath), absPath)
+        let subStmts = parseProgram(readSource(absPath), absPath)
         m.hasStarExports = moduleHasStarExports(subStmts)
         if not m.hasStarExports:
           var seenIncludes: seq[string]
@@ -641,6 +684,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         tc.globalScope = savedGlobal
         tc.curModule = savedModule
         tc.curFile = savedFile
+        if not semIndex.isNil: semIndex.incFile = savedInc
       discard tc.dirStack.pop()
       discard tc.loadingStack.pop()
       tc.bindImportItem(m, item, s.line)
@@ -805,7 +849,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         return
     if not tc.isMutableLVal(s.asgnTarget):
       cfail("TypeError", "Cannot assign to immutable target (declare with 'var' to allow mutation)", s.line, tc.curFile)
-    let lt = tc.checkExpr(s.asgnTarget)
+    if not semIndex.isNil: inc semIndex.writeDepth
+    var lt: NType
+    try: lt = tc.checkExpr(s.asgnTarget)
+    finally:
+      if not semIndex.isNil: dec semIndex.writeDepth
     hintLambda(s.asgnVal, lt)
     let rt = tc.checkExpr(s.asgnVal)
     case s.asgnOp
@@ -866,7 +914,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       s.forCount = 0
       s.forIsIter = false
       s.forUnpack = false
-      let mt = tc.checkExpr(s.forIter)
+      if not semIndex.isNil: inc semIndex.writeDepth
+      var mt: NType
+      try: mt = tc.checkExpr(s.forIter)
+      finally:
+        if not semIndex.isNil: dec semIndex.writeDepth
       if not tc.isMutableLVal(s.forIter):
         cfail("TypeError", "'" & mname & "' needs a mutable (var) container: declare it with 'var' " &
               "and pass the variable itself, not a call result", s.line, tc.curFile)
@@ -1100,6 +1152,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
           gList.add(old)
       gList.add(s)
       tc.templates[s.procName] = gList
+      if not semIndex.isNil:
+        var ps: seq[string]
+        for pd in s.procParams: ps.add(pd.name)
+        semAddDecl(tc, s.nameSpan, semTmplKey(s), s.procName, "template", nil,
+                   "template " & s.procName & "(" & ps.join(", ") & ")")
       return
     if s.procGenericNames.len > 0:
       if tc.curProcId != 0 or tc.scope != tc.globalScope:
@@ -1109,6 +1166,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       for old in tc.takeSameSigTemplates(tmplList, s): tc.dropGenericInstances(old)
       tmplList.add(s)
       tc.genericProcs[s.procName] = tmplList
+      if not semIndex.isNil:
+        semProcDecl(tc, s, "gp:" & s.procName & ":" & $s.nameSpan.sLine)
       if not tc.curModule.isNil and tc.shouldExport(s.procExported):
         var mList = tc.curModule.genericProcs.getOrDefault(s.procName)
         discard tc.takeSameSigTemplates(mList, s)
@@ -1148,6 +1207,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.procIsGlobal = isG
     s.procSlot = pSlot
     tc.markSymbolExported(s.procName, tc.shouldExport(s.procExported))
+    let pSemKey = if semIndex.isNil: "" else: semKey(tc.scope.syms[s.procName], s.procName)
+    if not semIndex.isNil: semProcDecl(tc, s, pSemKey)
     # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
     # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
     let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())
@@ -1182,6 +1243,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     tc.curIsIter = s.procIsIter
     let savedFunc = tc.curIsFunc
     tc.curIsFunc = s.procIsFunc
+    if not semIndex.isNil: semIndex.procStack.add(pSemKey)
+    defer:
+      if not semIndex.isNil and semIndex.procStack.len > 0: discard semIndex.procStack.pop()
     for i in 0 ..< s.procBody.len:
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
         hintLambda(s.procBody[i].exprStmt, retT)
@@ -1202,6 +1266,7 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         if not badTail.isNil:
           cfail("TypeError", "Return type mismatch: expected " & $retT & ", got " & $badTail,
                 s.procBody[i].line, tc.curFile)
+        tc.checkTailNotDropped(s.procBody, retT)
         convertTailValue(s.procBody, retT)
     s.procLocalCount = tc.curLocalCount
     s.procUsesUp = tc.fnStack[^1].usesUp

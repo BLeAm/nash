@@ -1,5 +1,5 @@
 #!/usr/bin/env nash
-putEnv('LLVM_PROFILE_FILE',"app.profraw")
+putEnv('LLVM_PROFILE_FILE', "app.profraw")
 if fileExists('config.nims'):
   !mv config.nims config.nims.bak
 defer:
@@ -19,31 +19,49 @@ var
 
 let ltarget = "-target x86_64-linux-musl"
 
+proc gen() =
+  var params = params.concat([
+    &'--passC:"-O3 -march=native -flto -fprofile-generate"',
+    &'--passL:"-O3 -march=native -flto -fprofile-generate"'
+  ])
+  !nim c {params.join(' ')} nash
+
+proc run() =
+  !python3 run_tests.py --nash /repos/nsh/nash_zig_pgo
+  !python3 tools/bench_kit/bench.py --runs 15 --nash /repos/nsh/nash_zig_pgo
+
+proc convert() =
+  !llvm-profdata merge -output=app.profdata app.profraw
+
+proc apply() =
+  var params = params.concat([
+    '--clang.exe="zigcc"',
+    '--clang.linkerexe="zigcc"',
+    &'--passC:"-O3 -march=native -flto -fprofile-use=app.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date {ltarget}"',
+    &'--passL:"-O3 -march=native -flto -fprofile-use=app.profdata -s {ltarget}"'
+  ])
+  !nim c {params.join(' ')} nash
+
 case cmd
   of "gen":
-    params = params.concat([
-      &'--passC:"-O3 -march=native -flto -fprofile-generate"',
-      &'--passL:"-O3 -march=native -flto -fprofile-generate"'
-    ])
-    !nim c {params.join(' ')} nash
-  of "convert":
-    !llvm-profdata merge -output=app.profdata app.profraw
-  of "apply":
-    params = params.concat([
-      '--clang.exe="zigcc"',
-      '--clang.linkerexe="zigcc"',
-      &'--passC:"-O3 -march=native -flto -fprofile-use=app.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date {ltarget}"',
-      &'--passL:"-O3 -march=native -flto -fprofile-use=app.profdata -s {ltarget}"'
-    ])
-    !nim c {params.join(' ')} nash
+    gen()
   of "run":
-    !python3 run_tests.py --nash /repos/nsh/nash_zig_pgo
-    !python3 tools/bench_kit/bench.py --runs 15 --nash /repos/nsh/nash_zig_pgo
+    run()
+  of "convert":
+    convert()
+  of "apply":
+    apply()
+  of "all":
+    gen()
+    run()
+    convert()
+    apply()
   else:
     echo """cmd:
       - gen
       - run
       - convert
       - apply
+      - all
     """
     quit(0)

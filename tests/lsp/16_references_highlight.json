@@ -1,0 +1,282 @@
+{
+ "files": {
+  "helper.nash": "proc twice*(n: int): int =\n  n * 2\n",
+  "unopened.nash": "import helper\necho twice(9)\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "rootUri": "${DIR}",
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "referencesProvider": true,
+      "documentHighlightProvider": true,
+      "renameProvider": {
+       "prepareProvider": true
+      },
+      "workspaceSymbolProvider": true,
+      "callHierarchyProvider": true
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "import helper\nvar acc = twice(3)\nacc = acc + helper.twice(4)\necho acc\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/documentHighlight",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 4
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 4
+       },
+       "end": {
+        "line": 1,
+        "character": 7
+       }
+      },
+      "kind": 3
+     },
+     {
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 0
+       },
+       "end": {
+        "line": 2,
+        "character": 3
+       }
+      },
+      "kind": 3
+     },
+     {
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 6
+       },
+       "end": {
+        "line": 2,
+        "character": 9
+       }
+      },
+      "kind": 2
+     },
+     {
+      "range": {
+       "start": {
+        "line": 3,
+        "character": 5
+       },
+       "end": {
+        "line": 3,
+        "character": 8
+       }
+      },
+      "kind": 2
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/references",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 10
+     },
+     "context": {
+      "includeDeclaration": true
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": [
+     {
+      "uri": "${DIR}/helper.nash",
+      "range": {
+       "start": {
+        "line": 0,
+        "character": 5
+       },
+       "end": {
+        "line": 0,
+        "character": 10
+       }
+      }
+     },
+     {
+      "uri": "${DIR}/main.nash",
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 10
+       },
+       "end": {
+        "line": 1,
+        "character": 15
+       }
+      }
+     },
+     {
+      "uri": "${DIR}/main.nash",
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 19
+       },
+       "end": {
+        "line": 2,
+        "character": 24
+       }
+      }
+     },
+     {
+      "uri": "${DIR}/unopened.nash",
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 5
+       },
+       "end": {
+        "line": 1,
+        "character": 10
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "textDocument/references",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 1,
+      "character": 10
+     },
+     "context": {
+      "includeDeclaration": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": [
+     {
+      "uri": "${DIR}/main.nash",
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 10
+       }
+      }
+     },
+     {
+      "uri": "${DIR}/main.nash",
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 19
+       }
+      }
+     },
+     {
+      "uri": "${DIR}/unopened.nash",
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 5
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}
