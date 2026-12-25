@@ -37,6 +37,7 @@ include "src/21_repl_engine.nim"
 include "src/22_pager_manual.nim"
 include "src/23_block_editor.nim"
 include "src/24_repl_loop.nim"
+include "src/24e_format.nim"       # before 24b-24d: the server calls nfmFormat
 include "src/24b_lsp_rpc.nim"
 include "src/24c_lsp_analysis.nim"
 include "src/24d_lsp_features.nim"

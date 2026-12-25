@@ -1,0 +1,8 @@
+proc f(n: int): int =
+  var t = 0
+
+  for i in 0 ..< n:
+    t += i
+  t
+
+echo f(3)

@@ -1,0 +1,7 @@
+proc f() =
+  let r = walk(".")
+    .filter((e) => e.len > 0)
+    .map((e) => e)
+  let z = if r.len > 0: 1
+    elif r.len == 0: 2
+    else: 3

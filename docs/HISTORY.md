@@ -273,3 +273,14 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   run): `lspSymbols` read through a nil `semIndex` for files that are only parsed; scenarios 24-25.
 - **Rev 220** (2026-12-25) `docs-lsp-6-close` (docs only): rev 219 confirmed green by the maintainer: 643 tests,
   34 REPL tests, 25 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3523448 bytes.
+- **Rev 221** (2026-12-25) `docs-lsp-7-plan` (docs only): L7 split into L7a (formatter, `nash --fmt`) and L7b (LSP
+  requests), with a work protocol (28.22).
+- **Rev 222** (2026-12-25) `lsp-7a-format-core` (roadmap 28, L7a, base `be610c5`; NOT yet run by the maintainer):
+  token-based formatter `src/24e_format.nim`, `nash --fmt` / `--fmt-check`, `tools/check_fmt.py`, `tests/fmt/` (28.23).
+- **Rev 223** (2026-12-25) `docs-lsp-7a-close` (docs only): rev 222 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 25 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync, `check_fmt.py` OK;
+  binary 3552192 bytes.
+- **Rev 224** (2026-12-25) `lsp-7b-format-lsp` (roadmap 28, L7b, base `be610c5`; NOT yet run by the maintainer):
+  `textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` (28.24); 24e is included before 24b; scenarios 26-30.
+- **Rev 225** (2026-12-25) `docs-lsp-7b-close` (docs only): rev 224 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 30 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync, `check_fmt.py` OK.

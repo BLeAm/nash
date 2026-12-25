@@ -9,3 +9,5 @@ nash_dev-lsp_241226_2240 = patch_lsp_completion
 nash_dev-lsp_241226_2326 = patch_lsp_5_references
 nash_dev-lsp_251226_1318 = patch_lsp_6_extras
 nash_dev-lsp_251226_1333 = patch_lsp_6b_symbols_nil
+nash_dev-lsp_251226_1437 = patch_lsp-7a-format-core
+nash_dev-lsp_251226_1617 = patch_lsp_7b_format_lsp

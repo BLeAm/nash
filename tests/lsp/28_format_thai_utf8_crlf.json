@@ -1,0 +1,121 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {
+      "general": {
+       "positionEncodings": [
+        "utf-8"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "positionEncoding": "utf-8"
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let   s=\"ไทย\"\r\necho( s )\r\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 2,
+    "method": "textDocument/formatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 2,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 0,
+        "character": 0
+       },
+       "end": {
+        "line": 0,
+        "character": 19
+       }
+      },
+      "newText": "let s = \"ไทย\""
+     },
+     {
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 0
+       },
+       "end": {
+        "line": 1,
+        "character": 9
+       }
+      },
+      "newText": "echo(s)"
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

@@ -29,6 +29,7 @@ proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): Json
 proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode)   # 24d
 proc lspAssist(path, text: string, last: SemIndex, meth: string, params: JsonNode, utf8: bool): JsonNode   # 24d
 proc lspResolve(item: JsonNode): JsonNode   # 24d
+proc lspFormatting(path, text, meth: string, params: JsonNode, utf8: bool): JsonNode   # 24d
 proc lspWorkspaceFeature(roots: seq[string], docs: Table[string, LspDoc], meth: string,
                          params: JsonNode, utf8: bool): (bool, int, string, JsonNode)   # 24d
 
@@ -199,7 +200,10 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
         "foldingRangeProvider": true,
         "selectionRangeProvider": true,
         "inlayHintProvider": true,
-        "codeActionProvider": {"codeActionKinds": ["quickfix"]}},
+        "codeActionProvider": {"codeActionKinds": ["quickfix"]},
+        "documentFormattingProvider": true,
+        "documentRangeFormattingProvider": true,
+        "documentOnTypeFormattingProvider": {"firstTriggerCharacter": "\n"}},
       "serverInfo": {"name": "nash", "version": NashVersion}})
   elif not srv.initialized:
     srv.lspError(id, -32002, "Server not initialized")
@@ -215,6 +219,14 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
       return
     let doc = srv.docs[uri]
     srv.lspReply(id, lspAssist(doc.path, doc.text, doc.index, meth, params, srv.utf8))
+    when declared(GC_fullCollect): GC_fullCollect()
+  elif meth in ["textDocument/formatting", "textDocument/rangeFormatting", "textDocument/onTypeFormatting"]:
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    if not srv.docs.hasKey(uri):
+      srv.lspReply(id, newJArray())
+      return
+    let doc = srv.docs[uri]
+    srv.lspReply(id, lspFormatting(doc.path, doc.text, meth, params, srv.utf8))
     when declared(GC_fullCollect): GC_fullCollect()
   else:
     let (wKnown, errCode, errMsg, wVal) = lspWorkspaceFeature(srv.roots, srv.docs, meth, params, srv.utf8)

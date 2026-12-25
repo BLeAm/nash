@@ -268,3 +268,8 @@ docs-lsp-5-close
 lsp-6-extras
 lsp-6b-symbols-nil
 docs-lsp-6-close
+docs-lsp-7-plan
+lsp-7a-format-core
+docs-lsp-7a-close
+lsp-7b-format-lsp
+docs-lsp-7b-close

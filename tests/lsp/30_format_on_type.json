@@ -1,0 +1,303 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {
+     "capabilities": {
+      "positionEncoding": "utf-16"
+     }
+    }
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/a.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "let x=1\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/a.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/onTypeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/a.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "position": {
+      "line": 1,
+      "character": 0
+     },
+     "ch": "\n"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 0,
+        "character": 0
+       },
+       "end": {
+        "line": 0,
+        "character": 7
+       }
+      },
+      "newText": "let x = 1"
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bb.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "if true:\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/bb.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "textDocument/onTypeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/bb.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "position": {
+      "line": 1,
+      "character": 0
+     },
+     "ch": "\n"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 0
+       },
+       "end": {
+        "line": 1,
+        "character": 0
+       }
+      },
+      "newText": "  "
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/ccc.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "if true:\n    let y=1\n    \n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/ccc.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 13,
+    "method": "textDocument/onTypeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/ccc.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "position": {
+      "line": 2,
+      "character": 0
+     },
+     "ch": "\n"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 13,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 1,
+        "character": 0
+       },
+       "end": {
+        "line": 1,
+        "character": 11
+       }
+      },
+      "newText": "  let y = 1"
+     },
+     {
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 0
+       },
+       "end": {
+        "line": 2,
+        "character": 4
+       }
+      },
+      "newText": "  "
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/dddd.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "if true:\n    let a=1\n    let b=2\n    \n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/dddd.nash"
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 14,
+    "method": "textDocument/onTypeFormatting",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/dddd.nash"
+     },
+     "options": {
+      "tabSize": 8,
+      "insertSpaces": false
+     },
+     "position": {
+      "line": 3,
+      "character": 0
+     },
+     "ch": "\n"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 14,
+    "result": [
+     {
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 0
+       },
+       "end": {
+        "line": 2,
+        "character": 11
+       }
+      },
+      "newText": "    let b = 2"
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

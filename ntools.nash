@@ -7,16 +7,16 @@ let
   py3 = "python3"
   trepl = &"{nashPath}/tools/run_repl_tests.py"
 
-template operTest(name:string, body:untyped) =
+template operTest(name: string, body: untyped) =
   block:
     echo &"---- {name} ----"
-    var res {.inject.}:tuple[output:string, code:int]
+    var res {.inject.}:tuple[output: string, code: int]
     body
     if res.code != 0:
       echo res.output
     else:
       echo res.output.splitLines[^1]
-proc runTest(n:string="/repos/nsh/nash_latest") =
+proc runTest(n: string = "/repos/nsh/nash_latest") =
   operTest "normal tests":
     res = !?python3 run_tests.py --nash {n}
   operTest "repl tests":
@@ -27,11 +27,14 @@ proc runTest(n:string="/repos/nsh/nash_latest") =
   echo "--------- check_lsp_recovery ----------"
   !python3 tools/check_lsp_recovery.py --nash {n}
 
+  echo "--------- check fmt ------------"
+  !python3 tools/check_fmt.py --nash {n}
+
 proc checkSync() =
   echo "--------- check_sync -----------"
   !python3 {nashPath}/tools/check_sync.py
 
-proc applyPatch(patch: string, skipBuild:bool=false) =
+proc applyPatch(patch: string, skipBuild: bool = false) =
   """
   เครื่องมือช่วย patch โดยจะเริ่มจาก --dry-run ก่อน แล้วค่อย patch
   จากนั้น build ในชื่อของ git branch และ timestamp (สามารถข้ามได้ด้วย skipBuild)
@@ -63,13 +66,13 @@ proc applyPatch(patch: string, skipBuild:bool=false) =
       echo "build is not completed".acColor(acRed)
       return
     appendFile(".nash_and_patch.log", fmt"{new_nash_name} = {patch}\n")
-    
+
   echo &"Testing - {new_nash_name}".acColor(acYellow)
   let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
   runTest(&"/repos/nsh/{nash_bin}")
   checkSync()
 
-proc genCode(files:string) =
+proc genCode(files: string) =
   if files.len == 0: return
   !rm code*.txt
   var
@@ -77,7 +80,7 @@ proc genCode(files:string) =
     res = !pack.nash src/{{{flist}}}_*.nim -o:./code.txt --size-limit:200
   echo res
 
-proc genAll(files:string="") =
+proc genAll(files: string = "") =
   !./genInterface
   !pack.nash -c:tools-pack.json
   !pack.nash -c:arch-pack.json
@@ -85,4 +88,3 @@ proc genAll(files:string="") =
     !pack.nash -c:./all-pack.json
   else:
     genCode(files)
-

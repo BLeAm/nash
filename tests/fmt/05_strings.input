@@ -1,0 +1,8 @@
+proc f() =
+    let s = """
+      keep   this  
+
+    # not a comment
+  """
+    echo &"{s}  x" ,$"ls   -l"
+    ! echo   a   # part of the command   

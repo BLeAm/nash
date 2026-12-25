@@ -1529,3 +1529,184 @@ proc lspWorkspaceFeature(roots: seq[string], docs: Table[string, LspDoc], meth: 
 
   else:
     return (false, 0, "", newJNull())
+
+# ---- formatting, rangeFormatting, onTypeFormatting (roadmap 28, L7b) ----
+# NOTE(design): edits replace or delete whole lines and keep their line ends. The formatter never splits or joins
+# lines, so a line with text pairs with a line with text; only blank lines can disappear.
+# `tabSize` and `insertSpaces` of the request are ignored: indentation is 2 spaces.
+proc lspFmtLines(s: string): seq[string] =
+  result = s.split('\n')
+  if result[^1].len == 0: discard result.pop()      # what follows the last line end is not a line
+  for l in result.mitems: l.removeSuffix('\r')
+
+# For each line of `a`, its line in `b`, or -1 when the formatter drops it.
+proc lspFmtPair(a, b: seq[string], lineMap: var seq[int]): bool =
+  lineMap = newSeq[int](a.len)
+  var i, j = 0
+  while i < a.len:
+    if a[i].strip().len > 0:
+      if j >= b.len or b[j].strip().len == 0: return false
+      lineMap[i] = j
+      inc i
+      inc j
+    else:
+      var m, n = 0
+      while i + m < a.len and a[i + m].strip().len == 0: inc m
+      while j + n < b.len and b[j + n].strip().len == 0: inc n
+      if n > m: return false
+      for k in 0 ..< m: lineMap[i + k] = (if k < n: j + k else: -1)
+      i += m
+      j += n
+  j == b.len
+
+# Does `outp` lex like `src` (the formatter's own safety check)? Formatting only some lines of a block can change it.
+proc lspFmtSame(src, outp, file: string): bool =
+  try:
+    let x = tokenize(src, file)
+    let y = tokenize(outp, file)
+    var xa, ya: seq[NfmAtom]
+    if nfmAtoms(src, x, xa).len > 0 or nfmAtoms(outp, y, ya).len > 0: return false
+    nfmDifference(x, y, xa, ya, src, outp).len == 0
+  except NashCompileError:
+    false
+
+# `text` with other contents for its lines; the line ends stay.
+proc lspFmtJoin(text: string, lines: seq[string]): string =
+  let raw = text.split('\n')
+  for i, l in raw:
+    if i > 0: result.add('\n')
+    if i >= lines.len: result.add(l)
+    else:
+      result.add(lines[i])
+      if l.endsWith("\r"): result.add('\r')
+
+# The lines `first .. last` of `a` formatted, the others as they are. The new indentation is used when the result still
+# lexes like `text`; else the lines keep their indentation and only the rest is formatted; else nothing changes.
+proc lspFmtPartial(text, file: string, a, b: seq[string], lineMap: seq[int], first, last: int): seq[string] =
+  for keepIndent in [false, true]:
+    result = a
+    for i in first .. last:
+      if lineMap[i] < 0 or a[i] == b[lineMap[i]]: continue
+      if keepIndent and a[i].strip().len > 0:
+        result[i] = a[i][0 ..< lspIndent(a[i])] & b[lineMap[i]].strip(trailing = false)
+      else:
+        result[i] = b[lineMap[i]]
+    if result == a or lspFmtSame(text, lspFmtJoin(text, result), file): return
+  result = a
+
+proc lspFmtEdit(a: seq[string], first, last: int, newText: string, utf8: bool): JsonNode =
+  %*{"range": {"start": {"line": first, "character": 0},
+               "end": {"line": last, "character": lspUnits(a[last], a[last].len, utf8)}},
+     "newText": newText}
+
+# The indentation for the empty line `cur` that Enter has just opened, -1 to leave it alone. `lines` is the document
+# after the edit of the finished line; `have` is what the editor put on the new line.
+proc lspFmtNewIndent(atoms: seq[NfmAtom], lines: seq[string], cur, have: int): int =
+  var
+    depth = 0
+    start = 0                 # first line of the last logical line before `cur`
+    lastLine = 0
+    final = -1                # last token atom before `cur`
+  for i, at in atoms:
+    if at.line > cur:
+      if at.isComment: continue
+      break
+    if at.endLine > cur: return -1                  # inside a string that goes on
+    if at.isComment: continue
+    if at.line > lastLine and depth == 0: start = at.line - 1
+    lastLine = at.endLine
+    depth += at.depth
+    if at.isTok: final = i
+  if final < 0: return -1
+  let base = lspIndent(lines[start])
+  if depth > 0:
+    let at = atoms[final]
+    return (if at.last in nfmOpeners and at.endLine == cur: lspIndent(lines[cur - 1]) + 2 else: -1)
+  # a comment line between the code and the cursor keeps the indentation the editor chose
+  if lines[cur - 1].strip().startsWith("#"): return -1
+  let tail = atoms[final].lex
+  if atoms[final].last in {tokColon, tokArrow} or (atoms[final].last == tokAssign and tail == "=") or
+     lines[atoms[final].endLine - 1].strip() in ["var", "let", "const", "type"] or
+     tail in ["enum", "object", "do"]:
+    return base + 2
+  if have >= base: return base
+  # the editor went back one or more blocks: take the nearest earlier line at or left of that column
+  var k = start - 1
+  while k >= 0:
+    let s = lines[k].strip()
+    if s.len > 0 and s[0] != '#' and lspIndent(lines[k]) <= have: return lspIndent(lines[k])
+    dec k
+  0
+
+proc lspFormatting(path, text, meth: string, params: JsonNode, utf8: bool): JsonNode =
+  result = newJArray()
+  let r = nfmFormat(text, path)
+  if not r.ok: return
+  let a = lspFmtLines(text)
+  let b = lspFmtLines(r.text)
+  var lineMap: seq[int]
+  if a.len == 0 or not lspFmtPair(a, b, lineMap): return
+
+  case meth
+  of "textDocument/formatting":
+    let noEol = not text.endsWith("\n")
+    let eol = (if "\r\n" in r.text: "\r\n" else: "\n")
+    var i = 0
+    while i < a.len:
+      if lineMap[i] < 0:
+        var j = i
+        while j + 1 < a.len and lineMap[j + 1] < 0: inc j
+        if j + 1 < a.len or not noEol:
+          result.add(%*{"range": {"start": {"line": i, "character": 0}, "end": {"line": j + 1, "character": 0}},
+                        "newText": ""})
+        else:
+          result.add(lspFmtEdit(a, i, j, "", utf8))     # the line end before these lines becomes the last one
+        i = j + 1
+      else:
+        let addEol = noEol and i == a.high
+        if a[i] != b[lineMap[i]] or addEol:
+          result.add(lspFmtEdit(a, i, i, b[lineMap[i]] & (if addEol: eol else: ""), utf8))
+        inc i
+
+  of "textDocument/rangeFormatting":
+    let first = max(0, params{"range"}{"start"}{"line"}.getInt(0))
+    var last = params{"range"}{"end"}{"line"}.getInt(a.high)
+    # a selection that ends at column 0 does not include that line
+    if last > first and params{"range"}{"end"}{"character"}.getInt(0) == 0: dec last
+    last = min(last, a.high)
+    if first > last: return
+    let done = lspFmtPartial(text, path, a, b, lineMap, first, last)
+    var i = first
+    while i <= last:
+      if lineMap[i] < 0:
+        var j = i
+        while j < last and lineMap[j + 1] < 0: inc j
+        if j + 1 < a.len:
+          result.add(%*{"range": {"start": {"line": i, "character": 0}, "end": {"line": j + 1, "character": 0}},
+                        "newText": ""})
+        else:
+          result.add(lspFmtEdit(a, i, j, "", utf8))
+        i = j + 1
+      else:
+        if done[i] != a[i]: result.add(lspFmtEdit(a, i, i, done[i], utf8))
+        inc i
+
+  of "textDocument/onTypeFormatting":
+    let cur = params{"position"}{"line"}.getInt(0)    # the line Enter has just opened
+    if cur < 1 or cur > a.len: return
+    # the new line may not exist in `a`: an empty last line has no line end after it
+    let typed = (if cur < a.len: a[cur] else: "")
+    let split = typed.strip().len > 0                 # Enter in the middle of a line: both halves are formatted
+    var done = lspFmtPartial(text, path, a, b, lineMap, cur - 1, (if split: cur else: cur - 1))
+    for i in cur - 1 .. (if split: cur else: cur - 1):
+      # blank lines are never removed while typing
+      if a[i].strip().len > 0 and done[i] != a[i]: result.add(lspFmtEdit(a, i, i, done[i], utf8))
+    if split: return
+    var atoms: seq[NfmAtom]
+    if nfmAtoms(text, tokenize(text, path), atoms).len > 0: return
+    let want = lspFmtNewIndent(atoms, done, cur, typed.len)
+    if want >= 0 and typed != spaces(want):
+      result.add(%*{"range": {"start": {"line": cur, "character": 0},
+                              "end": {"line": cur, "character": lspUnits(typed, typed.len, utf8)}},
+                    "newText": spaces(want)})
+  else: discard

@@ -89,7 +89,8 @@ spacing and blank lines, and keeps the author's line breaks. Safety: the formatt
 | completion + resolve, signatureHelp | L4 |
 | references, documentHighlight, prepareRename, rename, workspaceSymbol, callHierarchy | L5 |
 | semanticTokens, foldingRange, selectionRange, inlayHint, codeAction | L6 |
-| formatting, rangeFormatting, onTypeFormatting, `nash --fmt` | L7 |
+| formatter core, `nash --fmt` | L7a |
+| formatting, rangeFormatting, onTypeFormatting | L7b |
 
 ## 28.6 Editors (`editors/`)
 
@@ -114,7 +115,7 @@ Report: size in bytes of the release binary (same build command each time, `tool
 usual one), and for L0 also `tools/bench_kit/bench.py` against the base, because L0 makes `Expr` and `Stmt` larger.
 The assistant raises it when a round adds more than 200 KB, or the binary passes 4.5 MB.
 
-## 28.9 Rounds (one fresh chat each, branch `feat/lsp`)
+## 28.9 Rounds (one fresh chat each, branch `dev-lsp`)
 
 Always send: `ARCHITECTURE.md`, `docs/COLLABORATION.md`, this file, `interfaces.txt`, `tools.txt`.
 A round that does not fit in one chat is split (a, b) with a hand-off note (14.10).
@@ -128,7 +129,8 @@ A round that does not fit in one chat is split (a, b) with a hand-off note (14.1
 | L4 `lsp-4-completion` | completion, signature help | 04, 08, 08b, 09, 10, 16, 19, 24b, 24c, 24d, `run_lsp_tests.py`, `tests/lsp/` | `x.`, `module.`, `import `, named arguments |
 | L5 `lsp-5-references` | references, highlight, rename, workspace symbols | 11, 24c, 24d | rename across two files keeps the program valid |
 | L6 `lsp-6-extras` | semantic tokens, folding, selection, hints, code actions | 06, 17, 24c, 24d | code actions include adding a missing `import` |
-| L7 `lsp-7-format` | formatter and requests (likely L7a, L7b) | 06, 07, 24d, 25 | every `tests/**/*.nash` that parses passes the safety and twice-equals-once checks |
+| L7a `lsp-7a-format-core` | formatter, `nash --fmt`, corpus check (28.22) | 06, 07, 25, `nash.nim`, `tests/` | every `tests/**/*.nash` that parses is formatted with 0 refusals; formatting twice equals once |
+| L7b `lsp-7b-format-lsp` | the three formatting requests (28.22); needs L7a green | 24b, 24d, 24e, `nash.nim`, `run_lsp_tests.py`, `tests/lsp/` | scenarios for the three requests pass |
 | L8 `lsp-8-polish` | gaps, manual, docs, latency | 22, 24b–24e, `check_sync.py` | manual and documents describe the server |
 
 After L1 the server is used daily; bugs found that way go to the next round.
@@ -147,7 +149,9 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | L4 | done (rev 214, confirmed rev 215) | 3347320 | 28.19; editors not reported |
 | L5 | done (rev 216, confirmed rev 217) | not reported | 28.20 |
 | L6 | done (rev 218, confirmed rev 219) | 3523448 | 28.21 |
-| L7 – L8 | not started | | |
+| L7a | done (rev 222, confirmed rev 223) | 3552192 | 28.22, 28.23 |
+| L7b | done (rev 224, confirmed rev 225) | not reported | 28.24 |
+| L8 | not started | | |
 
 ## 28.12 L0 notes: positions
 
@@ -303,8 +307,101 @@ Rev 220 (maintainer): scenarios 24-25 against the rev 218 binary ended in SIGSEG
 643, REPL 34, LSP 25, all passed; recovery check 0 failed, RSS level (~4.3 MB); `check_sync.py` in sync (49 / 384 /
 390). Binary 3523448 bytes (unchanged).
 
+## 28.22 L7 work protocol (two rounds, one fresh chat each)
+
+L7b starts only after L7a is reported green. Each chat follows `docs/COLLABORATION.md` (0 and 14) and this section.
+
+**Every L7 round**
+
+* Start: state branch and base hash (R10); read 28.4, 28.11 and this section; if the sources disagree with them,
+  stop and ask.
+* Send: `ARCHITECTURE.md`, `docs/COLLABORATION.md`, `docs/STATUS.md`, `docs/HISTORY.md`, this file, a fresh
+  `interfaces.txt`, `tools.txt`, plus the files of the round (28.9).
+* Deliver: `tools/patch_<round id>.py` (code, tests, docs) and the hand-off note of 14.5. Say what was not built or
+  run.
+* Close: after the maintainer's green report, a docs-only patch records the results and binary size (28.10,
+  `docs/STATUS.md`, `docs/HISTORY.md`, revision line).
+* If one chat is not enough, stop at a state that builds and write the hand-off note (14.10).
+* Run: `run_tests.py`, `run_repl_tests.py`, `run_lsp_tests.py` (25 scenarios at the start of L7a),
+  `check_lsp_recovery.py`, `check_sync.py`.
+
+**L7a `lsp-7a-format-core`**
+
+In scope: `src/24e_format.nim` (new) with one entry point, text in, text or a reason for refusal out; a lexer option
+that keeps comments (off by default, so the interpreter is unchanged); `nash --fmt` (25); the include in `nash.nim`;
+`tools/check_fmt.py`; tests.
+Out of scope: anything in 24b / 24d, line wrapping, reordering of code.
+
+Rules of the formatter are in 28.4 (2 spaces, spacing, blank lines, the author's line breaks stay). Facts of the lexer
+(06) that the design has to respect:
+
+* Copy each token's SOURCE TEXT through its `span`; never print `lexeme`. String lexemes are decoded, hex literals
+  become decimal, `_` is dropped from numbers.
+* Some spellings become several tokens with one shared span (`255'u8`, `re"..."`, `f"..."` raw calls): emit that
+  text once. `;` lexes like a line break and must stay `;`.
+* Spacing can change the meaning: `spBefore` drives command-call syntax. Read every use of `spBefore` in 07 first.
+* Inside statement-list parentheses a soft newline's lexeme holds a column; the token comparison must allow for that.
+* Never re-indent the inside of a multi-line string.
+
+Safety check: the output must lex to the same tokens (layout aside, `spBefore` kept wherever 07 reads it) with the
+same comments, else the input is returned unchanged with the reason.
+
+Done when: `check_fmt.py --nash <binary>` formats copies of every `tests/**/*.nash` that parses with **0 refusals**
+(a formatter that refuses everything must not pass) and a second run changes nothing; hand-written input / expected
+pairs cover each rule, comments, multi-line strings, command calls and `;`; the other test tools stay green.
+
+**L7b `lsp-7b-format-lsp`**
+
+In scope: `textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` (trigger: line break) and their
+capabilities in 24b; handlers in 24d calling the L7a entry point (24e is included after 24d, so it needs a forward
+declaration or an earlier include).
+Out of scope: changes to formatting rules; a formatter bug found here gets its own L7a fix with a test.
+
+Behaviour: indentation is 2 spaces whatever `tabSize` says; positions use the negotiated encoding; a document that
+cannot be formatted gives an empty edit list, not an error; range formatting changes only the lines in the range;
+on-type formatting changes only the line just finished and the indentation of the new one.
+
+Done when: scenarios from `tests/lsp/26_*.json` on cover the three requests, Thai text, CRLF, a file with a syntax
+error and an already formatted file; all test tools green; editors reported or listed as not tried.
+
+## 28.23 L7a notes: formatter core (rev 222)
+
+* Entry point: `nfmFormat(src, file)` in 24e returns `ok`, `text` (the input when refused) and `reason`.
+* No lexer option (differs from 28.22): comments are read from the text between token spans, so 06 is unchanged.
+* Indentation is 2 spaces for blocks, also inside statement-list parentheses. Continuation lines inside other brackets
+  keep their offset from the statement's first line; a `.name` line gets one level.
+* At most one blank line in a row, none at the start or end; CRLF files stay CRLF.
+* Kept as the author wrote it: spacing after a name before a possible argument or `(`, around `..` / `..<` and binary
+  `^` `@` `$`, inside `import` lines, and before a trailing comment (at least one space).
+* Tests: `python3 tools/check_fmt.py --nash <binary>` (pairs in `tests/fmt/`, then a copy of `tests/`).
+* Answers to 28.11 questions 2, 4, 5 are the defaults.
+
+Rev 223 (maintainer, rev 222 built): `run_tests.py` 643, REPL 34, LSP 25, all passed; `check_lsp_recovery.py` 0 failed,
+RSS level (~4.6 MB); `check_sync.py` in sync (49 / 384 / 390); `check_fmt.py` OK (7 pairs; 745 corpus files, 736
+formatted of which 7 changed, 9 refused because they do not parse). Binary 3552192 bytes (+28744 over L6).
+
+## 28.24 L7b notes: formatting requests (rev 224)
+
+* `textDocument/formatting`, `rangeFormatting`, `onTypeFormatting` (trigger `\n`); handlers at the end of 24d. 24e is
+  included before 24b. `tabSize` / `insertSpaces` are ignored.
+* Edits replace or delete whole lines and keep their line ends. A document that `nfmFormat` refuses, or that is not
+  open, gives `[]`. `nfmFormat` only lexes, so a file with a parse error that lexes is still formatted.
+* Range and on-type formatting check the partial result with `nfmDifference`. If the new indentation of some lines of a
+  block would change the tokens (a 4-space file), those lines keep their indentation and only their spacing changes.
+  Formatting the whole document or a whole block converts it to 2 spaces.
+* On-type: the finished line (both halves when Enter splits a line), then the indentation of an empty new line: one
+  level deeper after `:`, `=`, `=>`, `enum`, `object`, `do`, a section word or an open bracket; else the level of the
+  line before, or the earlier block the editor went back to. Blank lines are never removed while typing.
+* Scenarios 26-30. Editors: not tried (VSCode needs `editor.formatOnType` for on-type formatting).
+
+Rev 225 (maintainer, rev 224 built): `run_tests.py` 643, REPL 34, LSP 30, all passed; `check_lsp_recovery.py` 0 failed,
+RSS level (~4.3 MB); `check_sync.py` in sync (49 / 384 / 390); `check_fmt.py` OK (7 pairs; 745 corpus files, 736
+formatted of which 7 changed, 9 refused because they do not parse). Binary size not reported.
+
 ## 28.11 Questions for the maintainer (unanswered = default)
 
 1. Windows? (default: build and test on the current system first; keep POSIX-only code behind `when defined(posix)`)
 2. Formatter line wrapping? (default: none, line breaks are the author's)
 3. Diagnostics while typing or on save? (default: while typing, from L1)
+4. `nash --fmt <files>`: rewrite in place or print? (default: rewrite in place; `-` reads stdin and prints)
+5. A way to only check formatting? (default: `nash --fmt-check`, exit 1 if a file would change; `--check` is taken)
