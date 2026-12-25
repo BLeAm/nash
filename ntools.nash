@@ -44,30 +44,30 @@ proc applyPatch(patch: string, skipBuild: bool = false) =
   var res = !?python3 {nashPath}/tools/{p} --dry-run
   if res.code != 0:
     echo res.output
-    echo "The patch is not matched.".acColor(acRed)
+    echo "The patch is not matched.".cRed
     return
-  echo "Patch Matched and anchor".acColor(acGreen)
+  echo "Patch Matched and anchor".cGreen
   !python3 {nashPath}/tools/{p}
-  echo "Patched".acColor(acGreen)
+  echo "Patched".cGreen
   let new_nash_name = block:
     var branch = shOut("git branch --show-current").strip
     var n = now()
     &"nash_{branch}_{n.format('ddMMyy_HHmm')}"
   block build:
     if skipBuild:
-      echo "Skip build".acColor(acYellow)
+      echo "Skip build".cYellow
       break build
     #!cp {nashPath}/nash {nashPath}/nash_backup
-    echo "Building ...".acColor(acCyan)
+    echo "Building ...".cCyan
 
     res = !?{nashPath}/buildNash {new_nash_name}
     if res.code != 0 or res.output.contains(') Error:'):
       echo res.output
-      echo "build is not completed".acColor(acRed)
+      echo "build is not completed".cRed
       return
     appendFile(".nash_and_patch.log", fmt"{new_nash_name} = {patch}\n")
 
-  echo &"Testing - {new_nash_name}".acColor(acYellow)
+  echo &"Testing - {new_nash_name}".cYellow
   let nash_bin = if skipBuild: "nash_latest" else: new_nash_name
   runTest(&"/repos/nsh/{nash_bin}")
   checkSync()
