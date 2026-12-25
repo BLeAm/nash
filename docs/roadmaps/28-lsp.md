@@ -145,7 +145,9 @@ lists and the formatter, with an LSP scenario. Add this to the recipes (section 
 | L2 | done (rev 210, confirmed rev 211) | not reported | 28.15, 28.16 |
 | L3 | done (rev 212, confirmed rev 213) | 3273592 | 28.17, 28.18 |
 | L4 | done (rev 214, confirmed rev 215) | 3347320 | 28.19; editors not reported |
-| L5 – L8 | not started | | |
+| L5 | done (rev 216, confirmed rev 217) | not reported | 28.20 |
+| L6 | done (rev 218, confirmed rev 219) | 3523448 | 28.21 |
+| L7 – L8 | not started | | |
 
 ## 28.12 L0 notes: positions
 
@@ -254,6 +256,52 @@ Rev 213: `run_tests.py` 643, REPL 34, LSP 13, all passed; recovery check 0 faile
 * Member completion follows `a.b`, `f(x).`, `xs[0].` and `"text".`; a builtin call in the chain gives nothing.
 * Gaps: the body of a generic proc is not checked without an instance, so its locals are missing; `result` is not
   offered as a local; a multi-line string around the cursor is not detected; templates have no signature help.
+
+## 28.20 L5 notes: references, rename, workspace symbols, call hierarchy (rev 216)
+
+* `initialize` (24b) records workspace root directories from `workspaceFolders`, `rootUri` or `rootPath` (fallback:
+  `getCurrentDir()`). Cross-file operations walk `.nash` files under those roots (`globList`, skipping hidden and
+  symlinked directories) and combine them with open documents (`srv.docs` / `sourceOverlay`).
+* `SemIndex` (08) now records `SemRef`s for every file checked in an analysis (`file`, `isWrite`, `inProc`), while
+  `lspRefAt` and `documentHighlight` filter to `index.file`. Speculative overload and template probes (10) temporarily
+  suspend `semIndex` so failed candidates never pollute references, and `instantiateGenericProc` suspends it so an
+  instantiated copy does not overwrite the generic template's declaration.
+* Cross-file symbol identity matches by canonical declaration `(file, span)` (`LspSymId`) because global slot numbers
+  differ across independent `TypeChecker` runs.
+* Supported requests: `textDocument/documentHighlight` (Read=2, Write=3 for declarations, assignment targets, `mitems`
+  containers and `var` call arguments), `textDocument/references` (`includeDeclaration`), `textDocument/prepareRename`
+  and `textDocument/rename` (rejects builtins, modules, tuple fields, keywords and invalid identifiers),
+  `workspace/symbol` (case-insensitive subsequence match without type-checking unopened files), and
+  `textDocument/prepareCallHierarchy` / `callHierarchy/incomingCalls` / `callHierarchy/outgoingCalls`.
+* Gaps: uninstantiated generic bodies and template bodies have no semantic references; top-level calls outside any proc
+  have no caller item in `incomingCalls`; renaming a module file itself is not supported. Scenarios 16-18
+  (`lsp-5b-subst-keys` also updated `tools/run_lsp_tests.py` to substitute `${DIR}` in dict keys for `WorkspaceEdit`).
+
+Rev 217: `run_tests.py` 643, REPL 34, LSP 18, all passed; `check_lsp_recovery.py` 0 failed, RSS level (~4.6 MB);
+`check_sync.py` in sync (49 / 384 / 390).
+
+## 28.21 L6 notes: extras (rev 218)
+
+* Requests: `semanticTokens/full` and `/range` (names only, from the semantic index), `foldingRange` and
+  `selectionRange` (from the text, so they work on a file with errors), `inlayHint` (inferred types of `var` / `let` /
+  `const`; parameter names before literal arguments), `codeAction` (quick fix that adds a missing `import`).
+* The code action reads the diagnostics the client sends back: `add 'import X'` for a native module, else an
+  `Undeclared identifier` / `Unknown type` name is looked up among the modules under the workspace roots (parsed,
+  not checked; export rule of `*` applied).
+* Gaps: no tokens or hints inside template bodies or uninstantiated generics; no hints for builtins, templates,
+  loop variables or tuple unpacking; an error from a method call of an unimported proc may have another message and
+  then gets no quick fix; re-exported names are not followed. Scenarios 19-23.
+
+Rev 219 (maintainer, rev 218 built): `run_tests.py` 643, REPL 34, LSP 23, all passed; `check_lsp_recovery.py` 0 failed,
+RSS level (~4.4 MB); `check_sync.py` in sync (49 / 384 / 390). Binary 3523448 bytes (+176128 over L4; L5 was not
+reported). The L6 requests have not been reported as tried in an editor.
+
+Rev 219 also fixes a nil `semIndex` in `lspSymbols` for files that are parsed but not checked (`workspace/symbol`,
+call hierarchy); scenarios 24-25.
+
+Rev 220 (maintainer): scenarios 24-25 against the rev 218 binary ended in SIGSEGV; with rev 219 built: `run_tests.py`
+643, REPL 34, LSP 25, all passed; recovery check 0 failed, RSS level (~4.3 MB); `check_sync.py` in sync (49 / 384 /
+390). Binary 3523448 bytes (unchanged).
 
 ## 28.11 Questions for the maintainer (unanswered = default)
 

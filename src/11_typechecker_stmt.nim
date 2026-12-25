@@ -849,7 +849,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
         return
     if not tc.isMutableLVal(s.asgnTarget):
       cfail("TypeError", "Cannot assign to immutable target (declare with 'var' to allow mutation)", s.line, tc.curFile)
-    let lt = tc.checkExpr(s.asgnTarget)
+    if not semIndex.isNil: inc semIndex.writeDepth
+    var lt: NType
+    try: lt = tc.checkExpr(s.asgnTarget)
+    finally:
+      if not semIndex.isNil: dec semIndex.writeDepth
     hintLambda(s.asgnVal, lt)
     let rt = tc.checkExpr(s.asgnVal)
     case s.asgnOp
@@ -910,7 +914,11 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
       s.forCount = 0
       s.forIsIter = false
       s.forUnpack = false
-      let mt = tc.checkExpr(s.forIter)
+      if not semIndex.isNil: inc semIndex.writeDepth
+      var mt: NType
+      try: mt = tc.checkExpr(s.forIter)
+      finally:
+        if not semIndex.isNil: dec semIndex.writeDepth
       if not tc.isMutableLVal(s.forIter):
         cfail("TypeError", "'" & mname & "' needs a mutable (var) container: declare it with 'var' " &
               "and pass the variable itself, not a call result", s.line, tc.curFile)
@@ -1199,7 +1207,8 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     s.procIsGlobal = isG
     s.procSlot = pSlot
     tc.markSymbolExported(s.procName, tc.shouldExport(s.procExported))
-    if not semIndex.isNil: semProcDecl(tc, s, semKey(tc.scope.syms[s.procName], s.procName))
+    let pSemKey = if semIndex.isNil: "" else: semKey(tc.scope.syms[s.procName], s.procName)
+    if not semIndex.isNil: semProcDecl(tc, s, pSemKey)
     # INVARIANT: a converter is added to tc.convs only AFTER its body was checked (see the end of this
     # branch); otherwise coerceTo() could wrap the body into a call of the converter itself.
     let convInfo = (if s.procIsConv: tc.scope.syms[s.procName] else: SymInfo())
@@ -1234,6 +1243,9 @@ proc checkStmtInner(tc: TypeChecker, s: Stmt) =
     tc.curIsIter = s.procIsIter
     let savedFunc = tc.curIsFunc
     tc.curIsFunc = s.procIsFunc
+    if not semIndex.isNil: semIndex.procStack.add(pSemKey)
+    defer:
+      if not semIndex.isNil and semIndex.procStack.len > 0: discard semIndex.procStack.pop()
     for i in 0 ..< s.procBody.len:
       if i == s.procBody.len - 1 and retT.kind != tkVoid and not s.procIsIter and s.procBody[i].kind == skExpr:
         hintLambda(s.procBody[i].exprStmt, retT)

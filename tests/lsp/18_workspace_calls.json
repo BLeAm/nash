@@ -1,0 +1,297 @@
+{
+ "files": {
+  "helper.nash": "proc leaf*(x: int): int =\n  x + 1\nproc mid*(x: int): int =\n  leaf(x) + leaf(x * 2)\n"
+ },
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "rootUri": "${DIR}",
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "import helper\nproc top(): int =\n  mid(3)\necho top()\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "workspace/symbol",
+    "params": {
+     "query": "lf"
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": [
+     {
+      "name": "leaf",
+      "kind": 12,
+      "location": {
+       "uri": "${DIR}/helper.nash"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 11,
+    "method": "textDocument/prepareCallHierarchy",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "position": {
+      "line": 2,
+      "character": 3
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 11,
+    "result": [
+     {
+      "name": "mid",
+      "kind": 12,
+      "uri": "${DIR}/helper.nash",
+      "selectionRange": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 12,
+    "method": "callHierarchy/incomingCalls",
+    "params": {
+     "item": {
+      "name": "mid",
+      "kind": 12,
+      "uri": "${DIR}/helper.nash",
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 0
+       },
+       "end": {
+        "line": 3,
+        "character": 23
+       }
+      },
+      "selectionRange": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      },
+      "data": {
+       "file": "",
+       "sLine": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 12,
+    "result": []
+   }
+  },
+  {
+   "send": {
+    "id": 13,
+    "method": "callHierarchy/incomingCalls",
+    "params": {
+     "item": {
+      "name": "mid",
+      "kind": 12,
+      "uri": "${DIR}/helper.nash",
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      },
+      "selectionRange": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 13,
+    "result": [
+     {
+      "from": {
+       "name": "top",
+       "uri": "${DIR}/main.nash"
+      },
+      "fromRanges": [
+       {
+        "start": {
+         "line": 2,
+         "character": 2
+        },
+        "end": {
+         "line": 2,
+         "character": 5
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 14,
+    "method": "callHierarchy/outgoingCalls",
+    "params": {
+     "item": {
+      "name": "mid",
+      "kind": 12,
+      "uri": "${DIR}/helper.nash",
+      "range": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      },
+      "selectionRange": {
+       "start": {
+        "line": 2,
+        "character": 5
+       },
+       "end": {
+        "line": 2,
+        "character": 8
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 14,
+    "result": [
+     {
+      "to": {
+       "name": "leaf",
+       "uri": "${DIR}/helper.nash"
+      },
+      "fromRanges": [
+       {
+        "start": {
+         "line": 3,
+         "character": 2
+        },
+        "end": {
+         "line": 3,
+         "character": 6
+        }
+       },
+       {
+        "start": {
+         "line": 3,
+         "character": 12
+        },
+        "end": {
+         "line": 3,
+         "character": 16
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

@@ -259,3 +259,17 @@ rev 117 = docs only, `docs-split-architecture`: `ARCHITECTURE.md` (373 KB: archi
   completion, completionItem/resolve, signatureHelp (28.19); scenarios 14-15.
 - **Rev 215** (2026-12-24) `docs-lsp-4-close` (docs only): L4 (rev 214) green: 643 tests, 34 REPL tests, 15 LSP
   scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3347320 bytes.
+- **Rev 216** (2026-12-24) `lsp-5-references` (roadmap 28, L5, base `7b8119f`/`ec16d05`; NOT yet run by the maintainer):
+  workspace root discovery in `initialize`, cross-file `references`, `documentHighlight`, `prepareRename`, `rename`,
+  `workspace/symbol`, and `callHierarchy` (`prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`) (28.20); scenarios
+  16-18.
+- **Rev 217** (2026-12-24) `docs-lsp-5-close` (docs only, after test-runner fix `lsp-5b-subst-keys` in
+  `tools/run_lsp_tests.py`): L5 (rev 216) confirmed green by the maintainer: 643 tests, 34 REPL tests, 18 LSP
+  scenarios, `check_lsp_recovery.py` 0 failed (RSS ~4.6 MB), `check_sync.py` in sync (49 / 384 / 390).
+- **Rev 218** (2026-12-25) `lsp-6-extras` (roadmap 28, L6, base `ec16d05`; NOT yet run by the maintainer): semantic
+  tokens, folding and selection ranges, inlay hints, code action that adds a missing `import` (28.21); LSP scenarios 19-23.
+- **Rev 219** (2026-12-25) `lsp-6b-symbols-nil`: L6 (rev 218) confirmed green by the maintainer: 643 tests, 34 REPL
+  tests, 23 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3523448 bytes. Fix (NOT yet
+  run): `lspSymbols` read through a nil `semIndex` for files that are only parsed; scenarios 24-25.
+- **Rev 220** (2026-12-25) `docs-lsp-6-close` (docs only): rev 219 confirmed green by the maintainer: 643 tests,
+  34 REPL tests, 25 LSP scenarios, `check_lsp_recovery.py` 0 failed, `check_sync.py` in sync; binary 3523448 bytes.

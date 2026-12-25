@@ -1,0 +1,116 @@
+{
+ "steps": [
+  {
+   "send": {
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "capabilities": {}
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 1,
+    "result": {}
+   }
+  },
+  {
+   "send": {
+    "method": "initialized",
+    "params": {}
+   }
+  },
+  {
+   "send": {
+    "method": "textDocument/didOpen",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash",
+      "languageId": "nash",
+      "version": 1,
+      "text": "proc plus(a: int, b: int): int =\n  a + b\nlet n = plus(1, 2)\nvar s: string = \"x\"\necho n, s\n"
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "method": "textDocument/publishDiagnostics",
+    "params": {
+     "uri": "${DIR}/main.nash",
+     "diagnostics": []
+    }
+   }
+  },
+  {
+   "send": {
+    "id": 10,
+    "method": "textDocument/inlayHint",
+    "params": {
+     "textDocument": {
+      "uri": "${DIR}/main.nash"
+     },
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 0
+      },
+      "end": {
+       "line": 5,
+       "character": 0
+      }
+     }
+    }
+   }
+  },
+  {
+   "expect": {
+    "id": 10,
+    "result": [
+     {
+      "position": {
+       "line": 2,
+       "character": 5
+      },
+      "label": ": int",
+      "kind": 1
+     },
+     {
+      "position": {
+       "line": 2,
+       "character": 13
+      },
+      "label": "a:",
+      "kind": 2
+     },
+     {
+      "position": {
+       "line": 2,
+       "character": 16
+      },
+      "label": "b:",
+      "kind": 2
+     }
+    ]
+   }
+  },
+  {
+   "send": {
+    "id": 99,
+    "method": "shutdown"
+   }
+  },
+  {
+   "expect": {
+    "id": 99,
+    "result": null
+   }
+  },
+  {
+   "send": {
+    "method": "exit"
+   }
+  }
+ ]
+}

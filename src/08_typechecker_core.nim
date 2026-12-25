@@ -63,9 +63,12 @@ type
     note: string               # doc string of a proc, header of a template
 
   SemRef = object
+    file: string
     span: Span
     key, name: string          # key: the identity of the symbol (see semKey)
     typ: NType
+    isWrite: bool
+    inProc: string             # key of the enclosing named proc ("" at top level)
 
   SemOwner = object            # the statement or lambda whose declarations are being made
     span, nameSpan: Span
@@ -80,12 +83,14 @@ type
   SemIndex = ref object
     file, incFile: string      # the document; the file being `include`d
     decls: Table[string, SemDecl]
-    refs: seq[SemRef]          # of the document only
+    refs: seq[SemRef]          # of the document and every file checked with it
     lines: Table[string, seq[string]]
     links: seq[tuple[span: Span, path: string]]
     symbols: JsonNode          # the outline
     owners: seq[SemOwner]
     sites: seq[SemSite]
+    procStack: seq[string]
+    writeDepth: int
 
   TypeChecker = ref object
     types: Table[string, NType]
@@ -495,15 +500,23 @@ proc semTail(sp: Span, name: string): Span =
   if sp.sLine <= 0: return
   semSpan(sp.eLine.int, sp.eCol.int - 1 - name.len, name.len)
 
-proc semAddRef(tc: TypeChecker, sp: Span, key, name: string, typ: NType) =
-  if not semInDoc(tc) or not semTextAt(semIndex.file, sp, name): return
-  semIndex.refs.add(SemRef(span: sp, key: key, name: name, typ: typ))
+proc semAddRef(tc: TypeChecker, sp: Span, key, name: string, typ: NType, isWrite = false) =
+  let file = semFile(tc)
+  if file.len == 0 and semIndex.file.len > 0: return
+  if not semTextAt(file, sp, name): return
+  for i in 0 ..< semIndex.refs.len:
+    if semIndex.refs[i].file == file and semIndex.refs[i].span == sp and semIndex.refs[i].key == key:
+      if isWrite or semIndex.writeDepth > 0: semIndex.refs[i].isWrite = true
+      return
+  let inp = if semIndex.procStack.len > 0: semIndex.procStack[^1] else: ""
+  semIndex.refs.add(SemRef(file: file, span: sp, key: key, name: name, typ: typ,
+                           isWrite: isWrite or semIndex.writeDepth > 0, inProc: inp))
 
 proc semAddDecl(tc: TypeChecker, sp: Span, key, name, kind: string, typ: NType, note = "") =
   let file = semFile(tc)
   if not semTextAt(file, sp, name): return
   semIndex.decls[key] = SemDecl(file: file, span: sp, name: name, kind: kind, typ: typ, note: note)
-  semAddRef(tc, sp, key, name, typ)
+  semAddRef(tc, sp, key, name, typ, isWrite = kind in ["var", "let", "param"])
 
 proc semKey(info: SymInfo, name: string): string =
   if info.isEnumConst: "e:" & info.typ.enumName & "." & name
@@ -542,8 +555,8 @@ proc semBind(tc: TypeChecker, e: Expr, info: SymInfo) =
   semAddRef(tc, sp, semKey(info, e.identName), e.identName, info.typ)
 
 proc semTypeRef(tc: TypeChecker, tn: TypeNode) =
-  if not semInDoc(tc): return
-  let sp = semFind(semIndex.file, tn.span, tn.tnName)
+  let file = semFile(tc)
+  let sp = semFind(file, tn.span, tn.tnName)
   semAddRef(tc, sp, "t:" & tn.tnName, tn.tnName, tc.types.getOrDefault(tn.tnName))
 
 proc semTmplKey(t: Stmt): string =
@@ -676,32 +689,38 @@ proc semTypeDecl(tc: TypeChecker, s: Stmt) =
 
 # An import statement after it was checked: the module paths, and the names of `from M import a, b`.
 proc semImport(tc: TypeChecker, s: Stmt) =
-  if not semInDoc(tc): return
+  let file = semFile(tc)
+  let inDoc = semInDoc(tc)
   for idx, raw in s.impRawPaths:
     let item = if idx < s.impItems.len: s.impItems[idx] else: ImportItem(path: raw)
     var stem = raw.split('/')[^1]
     stem.removeSuffix(".nash")
     stem.removeSuffix(".nsh")
-    let sp = semFind(semIndex.file, s.span, stem)
+    let sp = semFind(file, s.span, stem)
     var m: ModuleInfo = nil
     if item.kind == 4:
       for done in s.impCompiled:
         if splitFile(done.path).name == stem:
           semIndex.decls["m:" & done.path] = SemDecl(file: done.path, span: semSpan(1, 0, 0), name: stem, kind: "module")
           semAddRef(tc, sp, "m:" & done.path, stem, nil)
-          if sp.sLine > 0: semIndex.links.add((sp, done.path))
+          if inDoc and sp.sLine > 0: semIndex.links.add((sp, done.path))
       continue
     for b in tc.curModule.activeImports:
       if b.modInfo.shortName == stem or (item.alias.len > 0 and b.alias == item.alias): m = b.modInfo
     if m.isNil or m.isNative: continue
     semIndex.decls["m:" & m.absPath] = SemDecl(file: m.absPath, span: semSpan(1, 0, 0), name: stem, kind: "module")
     semAddRef(tc, sp, "m:" & m.absPath, stem, nil)
-    if sp.sLine > 0: semIndex.links.add((sp, m.absPath))
+    if inDoc and sp.sLine > 0: semIndex.links.add((sp, m.absPath))
     if item.kind == 2:
       let es = m.exportScope()
       for n in item.names:
+        let nsp = semFind(file, s.span, n)
         if n in es.syms:
-          semAddRef(tc, semFind(semIndex.file, s.span, n), semKey(es.syms[n], n), n, es.syms[n].typ)
+          semAddRef(tc, nsp, semKey(es.syms[n], n), n, es.syms[n].typ)
+        elif n in m.types:
+          semAddRef(tc, nsp, "t:" & n, n, m.types[n])
+        elif n in m.templates and m.templates[n].len > 0:
+          semAddRef(tc, nsp, semTmplKey(m.templates[n][^1]), n, nil)
 
 # Defined in 08b (section 20): an error for a native stdlib type used without its import.
 proc requireNativeType(tc: TypeChecker, name: string, line: int)

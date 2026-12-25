@@ -634,9 +634,12 @@ proc instantiateGenericProc(tc: TypeChecker, gc: GenCand, line: int): SymInfo =
     fresh.procGenericConstraints = @[]
     tc.enterGlobalContext()
     let saved = tc.bindTypeParams(gc.names, gc.types)
+    let savedSem = semIndex
+    semIndex = nil
     try:
       tc.checkStmt(fresh)
     finally:
+      semIndex = savedSem
       tc.unbindTypeParams(gc.names, saved)
       tc.restoreChecker(snap)
     info = tc.globalScope.syms[fresh.procName]
@@ -683,36 +686,41 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
   var accepted: seq[SymInfo]
   var acceptedGen: seq[GenCand]
   var acceptedArgs: seq[seq[Expr]]      # parallel to `accepted`: the arguments in that candidate's parameter order
-  for c in cands:
-    try:
-      var cargs = args
-      if named.len > 0: cargs = tc.arrangeNamedArgs(c.typ.procParams, args, named, line, "'" & name & "'")
-      tc.checkProcCallSig(c.typ, cargs, line, "'" & name & "'")
-      accepted.add(c)
-      acceptedGen.add(GenCand())
-      acceptedArgs.add(cargs)
-    except NashCompileError:
-      discard
-  for tmpl in tmpls:
-    var gc: GenCand
-    var gargs = args
-    var arranged = true
-    if named.len > 0:
-      var gparams: seq[ProcParamType]
-      for gp in tmpl.procParams:
-        gparams.add(ProcParamType(name: gp.name, hasDefault: not gp.defaultExpr.isNil, defaultExpr: gp.defaultExpr))
+  let savedSem = semIndex
+  if cands.len + tmpls.len > 1: semIndex = nil
+  try:
+    for c in cands:
       try:
-        gargs = tc.arrangeNamedArgs(gparams, args, named, line, "'" & name & "'")
+        var cargs = args
+        if named.len > 0: cargs = tc.arrangeNamedArgs(c.typ.procParams, args, named, line, "'" & name & "'")
+        tc.checkProcCallSig(c.typ, cargs, line, "'" & name & "'")
+        accepted.add(c)
+        acceptedGen.add(GenCand())
+        acceptedArgs.add(cargs)
       except NashCompileError:
-        arranged = false
-    if arranged and tc.inferGenericCall(tmpl, gargs, line, gc):
-      var dupe = false
-      for c in accepted:
-        if sigKey(c.typ) == sigKey(gc.fnT): dupe = true     # an existing overload / instance wins
-      if not dupe:
-        accepted.add(SymInfo(typ: gc.fnT))
-        acceptedGen.add(gc)
-        acceptedArgs.add(gargs)
+        discard
+    for tmpl in tmpls:
+      var gc: GenCand
+      var gargs = args
+      var arranged = true
+      if named.len > 0:
+        var gparams: seq[ProcParamType]
+        for gp in tmpl.procParams:
+          gparams.add(ProcParamType(name: gp.name, hasDefault: not gp.defaultExpr.isNil, defaultExpr: gp.defaultExpr))
+        try:
+          gargs = tc.arrangeNamedArgs(gparams, args, named, line, "'" & name & "'")
+        except NashCompileError:
+          arranged = false
+      if arranged and tc.inferGenericCall(tmpl, gargs, line, gc):
+        var dupe = false
+        for c in accepted:
+          if sigKey(c.typ) == sigKey(gc.fnT): dupe = true     # an existing overload / instance wins
+        if not dupe:
+          accepted.add(SymInfo(typ: gc.fnT))
+          acceptedGen.add(gc)
+          acceptedArgs.add(gargs)
+  finally:
+    semIndex = savedSem
   if tc.explicitName == name:
     tc.explicitName = ""
     tc.explicitTypeArgs = @[]
@@ -745,6 +753,14 @@ proc userProcAccepts(tc: TypeChecker, name: string, args: seq[Expr], line: int,
     tc.iterCallSeen = true
   lastCandInfo = best
   lastCandArgs = acceptedArgs[bestIdx]
+  if not semIndex.isNil:
+    for i, a in lastCandArgs:
+      let isVar = i < best.typ.procParams.len and best.typ.procParams[i].isVar
+      if cands.len + tmpls.len > 1 or isVar:
+        if isVar: inc semIndex.writeDepth
+        try: discard tc.checkExpr(a)
+        finally:
+          if isVar: dec semIndex.writeDepth
   return (true, best.typ.procRet)
 
 # ---- value-producing tail statements (`if` / `case` / `try`) of a block expression ----
@@ -2429,12 +2445,15 @@ proc callWinsAsProc(tc: TypeChecker, e: Expr, name: string, ufcs: bool, mods: se
   let savedExplArgs = tc.explicitTypeArgs
   let savedLastInfo = lastCandInfo
   let savedLastArgs = lastCandArgs
+  let savedSem = semIndex
+  semIndex = nil
   try:
     let (ok, _) = tc.userProcAccepts(name, posArgs, e.line, namedArgs, mods)
     result = ok
   except NashCompileError:
     result = false
   finally:
+    semIndex = savedSem
     lastCandInfo = savedLastInfo
     lastCandArgs = savedLastArgs
     tc.explicitName = savedExpl

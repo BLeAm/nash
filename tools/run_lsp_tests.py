@@ -31,7 +31,7 @@ def subst(v, d):
     if isinstance(v, list):
         return [subst(x, d) for x in v]
     if isinstance(v, dict):
-        return {k: subst(x, d) for k, x in v.items()}
+        return {subst(k, d): subst(x, d) for k, x in v.items()}
     return v
 
 

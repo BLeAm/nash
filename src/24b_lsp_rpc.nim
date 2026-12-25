@@ -12,16 +12,25 @@ type
   LspServer = object
     output: File
     docs: Table[string, LspDoc]     # by URI
+    roots: seq[string]              # workspace root directories from initialize
     dirty: seq[string]              # URIs to analyse once no more input is waiting
     utf8: bool                      # negotiated position encoding, else UTF-16
     initialized, shuttingDown, done: bool
 
 const LspMaxMessage = 64 * 1024 * 1024
 
+# CONTRACT(24d->24b): the order of these two lists is the legend announced by `initialize`.
+const
+  LspTokenTypes = ["namespace", "type", "enum", "struct", "parameter", "variable", "property", "enumMember",
+                   "function", "macro"]
+  LspTokenModifiers = ["declaration", "readonly", "defaultLibrary"]
+
 proc lspDiagnostics(path, text: string, utf8: bool, index: SemIndex = nil): JsonNode   # 24c
 proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode)   # 24d
 proc lspAssist(path, text: string, last: SemIndex, meth: string, params: JsonNode, utf8: bool): JsonNode   # 24d
 proc lspResolve(item: JsonNode): JsonNode   # 24d
+proc lspWorkspaceFeature(roots: seq[string], docs: Table[string, LspDoc], meth: string,
+                         params: JsonNode, utf8: bool): (bool, int, string, JsonNode)   # 24d
 
 proc lspReadMessage(body: var string): bool =
   var length = -1
@@ -152,6 +161,21 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
   elif meth == "initialize":
     for enc in params{"capabilities"}{"general"}{"positionEncodings"}.getElems():
       if enc.getStr("") == "utf-8": srv.utf8 = true
+    srv.roots = @[]
+    for wf in params{"workspaceFolders"}.getElems():
+      let p = lspUriToPath(wf{"uri"}.getStr(""))
+      if p.len > 0:
+        let np = normalizedPath(absolutePath(p))
+        if np notin srv.roots: srv.roots.add(np)
+    let rUri = lspUriToPath(params{"rootUri"}.getStr(""))
+    if rUri.len > 0:
+      let np = normalizedPath(absolutePath(rUri))
+      if np notin srv.roots: srv.roots.add(np)
+    let rPath = params{"rootPath"}.getStr("")
+    if srv.roots.len == 0 and rPath.len > 0:
+      srv.roots.add(normalizedPath(absolutePath(rPath)))
+    if srv.roots.len == 0:
+      srv.roots.add(normalizedPath(getCurrentDir()))
     srv.initialized = true
     srv.lspReply(id, %*{
       "capabilities": {
@@ -163,8 +187,19 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
         "definitionProvider": true,
         "declarationProvider": true,
         "typeDefinitionProvider": true,
+        "referencesProvider": true,
+        "documentHighlightProvider": true,
+        "renameProvider": {"prepareProvider": true},
+        "workspaceSymbolProvider": true,
+        "callHierarchyProvider": true,
         "documentSymbolProvider": true,
-        "documentLinkProvider": {"resolveProvider": false}},
+        "documentLinkProvider": {"resolveProvider": false},
+        "semanticTokensProvider": {"legend": {"tokenTypes": LspTokenTypes, "tokenModifiers": LspTokenModifiers},
+                                   "full": true, "range": true},
+        "foldingRangeProvider": true,
+        "selectionRangeProvider": true,
+        "inlayHintProvider": true,
+        "codeActionProvider": {"codeActionKinds": ["quickfix"]}},
       "serverInfo": {"name": "nash", "version": NashVersion}})
   elif not srv.initialized:
     srv.lspError(id, -32002, "Server not initialized")
@@ -182,6 +217,12 @@ proc lspRequest(srv: var LspServer, id: JsonNode, meth: string, params: JsonNode
     srv.lspReply(id, lspAssist(doc.path, doc.text, doc.index, meth, params, srv.utf8))
     when declared(GC_fullCollect): GC_fullCollect()
   else:
+    let (wKnown, errCode, errMsg, wVal) = lspWorkspaceFeature(srv.roots, srv.docs, meth, params, srv.utf8)
+    if wKnown:
+      if errCode != 0: srv.lspError(id, errCode, errMsg)
+      else: srv.lspReply(id, wVal)
+      when declared(GC_fullCollect): GC_fullCollect()
+      return
     let uri = params{"textDocument"}{"uri"}.getStr("")
     let index = if srv.docs.hasKey(uri): srv.docs[uri].index else: nil
     let (known, value) = lspFeature(index, meth, params, srv.utf8)

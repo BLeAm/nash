@@ -109,6 +109,9 @@ proc lspCheckTop(tc: TypeChecker, st: Stmt, lines: seq[string], here: string, ut
     return
   if diags.len >= lspMaxDiagnostics: return
   let
+    semOwnersLen = if semIndex.isNil: 0 else: semIndex.owners.len
+    semSitesLen = if semIndex.isNil: 0 else: semIndex.sites.len
+    semProcLen = if semIndex.isNil: 0 else: semIndex.procStack.len
     scope = tc.scope
     globalScope = tc.globalScope
     curModule = tc.curModule
@@ -168,6 +171,11 @@ proc lspCheckTop(tc: TypeChecker, st: Stmt, lines: seq[string], here: string, ut
     tc.blockLabels = blockLabels
     tc.exprBlockStack = exprBlockStack
     tc.fnStack = fnStack
+    if not semIndex.isNil:
+      semIndex.owners.setLen(semOwnersLen)
+      semIndex.sites.setLen(semSitesLen)
+      semIndex.procStack.setLen(semProcLen)
+      semIndex.writeDepth = 0
 
 proc lspSymbols(lines: seq[string], file: string, stmts: seq[Stmt], utf8: bool, into: JsonNode)   # 24d
 

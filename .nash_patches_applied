@@ -262,3 +262,9 @@ lsp-3-navigate
 docs-lsp-3-close
 claude-lsp-4-completion
 claude-docs-lsp-4-close
+lsp-5-references
+lsp-5b-subst-keys
+docs-lsp-5-close
+lsp-6-extras
+lsp-6b-symbols-nil
+docs-lsp-6-close

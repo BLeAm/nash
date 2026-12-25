@@ -39,7 +39,7 @@ proc lspRefAt(index: SemIndex, params: JsonNode, utf8: bool): (bool, SemRef) =
   var best = -1
   var bestScore = high(int)
   for i, r in index.refs:
-    if r.span.sLine.int != line + 1 or col < r.span.sCol.int or col > r.span.eCol.int: continue
+    if r.file != index.file or r.span.sLine.int != line + 1 or col < r.span.sCol.int or col > r.span.eCol.int: continue
     # a position just behind a name counts only when no name starts there
     var score = (r.span.eCol.int - r.span.sCol.int) * 2
     if col == r.span.eCol.int: score += 1_000_000
@@ -134,6 +134,11 @@ proc lspSymbol(lines: seq[string], name: string, kind: int, whole, nameSpan: Spa
 
 proc lspSymbols(lines: seq[string], file: string, stmts: seq[Stmt], utf8: bool, into: JsonNode) =
   # LSP SymbolKind: 5 class, 8 field, 10 enum, 12 function, 13 variable, 14 constant, 22 enum member, 23 struct
+  # semFind reads lines through `semIndex`, which is nil when a file is only parsed (not checked)
+  let ownIndex = semIndex.isNil
+  if ownIndex: semIndex = SemIndex()
+  defer:
+    if ownIndex: semIndex = nil
   for s in stmts:
     case s.kind
     of skGroup: lspSymbols(lines, file, s.grpStmts, utf8, into)
@@ -177,6 +182,8 @@ proc lspSymbols(lines: seq[string], file: string, stmts: seq[Stmt], utf8: bool, 
         into.add(sym)
     else: discard
 
+proc lspExtras(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode)
+
 proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode) =
   case meth
   of "textDocument/documentSymbol":
@@ -201,7 +208,7 @@ proc lspFeature(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (b
     else:
       result[1] = lspLocation(index, r.key, utf8)
   else:
-    result = (false, newJNull())
+    result = lspExtras(index, meth, params, utf8)
 
 # ---- completion, signature help (roadmap 28, L4) ----
 # NOTE(design): each request checks a copy of the document with the cursor line replaced, so half-typed code does not
@@ -689,3 +696,836 @@ proc lspResolve(item: JsonNode): JsonNode =
     if doc.len > 0: doc.add("\n\n")
     doc.add("```nash\n" & row.sig & "\n```\n" & row.desc)
   if doc.len > 0: result["documentation"] = %*{"kind": "markdown", "value": doc}
+
+# ---- semantic tokens, folding, selection, inlay hints (roadmap 28, L6) ----
+# (index into LspTokenTypes or -1, modifier bits) of a reference.
+proc lspTokenClass(index: SemIndex, r: SemRef): (int, int) =
+  let has = index.decls.hasKey(r.key)
+  let d = if has: index.decls[r.key] else: SemDecl()
+  var kind = -1
+  var mods = 0
+  if has and d.file == r.file and d.span == r.span: mods = 1
+  if r.key.startsWith("b:"):
+    for row in BuiltinDocs:
+      if row.name == r.name: return (8, 4)
+    return (-1, 0)
+  elif r.key.startsWith("m:"): kind = 0
+  elif r.key.startsWith("tm:"): kind = 9
+  elif r.key.startsWith("t:"):
+    let t = if has and not d.typ.isNil: d.typ else: r.typ
+    kind = if t.isNil: 1 elif t.kind == tkEnum: 2 elif t.kind == tkObject: 3 else: 1
+    if not has: mods = mods or 4
+  elif r.key.startsWith("e:"): kind = 7
+  elif r.key.startsWith("f:") or r.key.startsWith("tf:"): kind = 6
+  elif has and d.kind == "proc": kind = 8
+  elif has and d.kind == "param": kind = 4
+  elif has and d.kind == "let":
+    kind = 5
+    mods = mods or 2
+  elif has: kind = 5
+  elif not r.typ.isNil and r.typ.kind == tkProc: kind = 8
+  else: kind = 5
+  (kind, mods)
+
+# Only names are sent; keywords, literals and comments are left to the grammar of the client.
+proc lspSemanticTokens(index: SemIndex, params: JsonNode, utf8: bool): JsonNode =
+  var data = newJArray()
+  if index.isNil: return %*{"data": data}
+  let lines = lspFileLines(index, index.file)
+  let first = params{"range"}{"start"}{"line"}.getInt(0)
+  let last = params{"range"}{"end"}{"line"}.getInt(high(int))
+  var found: seq[tuple[line, col, len, kind, mods: int]]
+  for r in index.refs:
+    let l = r.span.sLine.int - 1
+    if r.file != index.file or r.span.eLine != r.span.sLine or l < max(0, first) or l > last or l >= lines.len:
+      continue
+    let (kind, mods) = lspTokenClass(index, r)
+    if kind < 0: continue
+    let col = lspUnits(lines[l], r.span.sCol.int - 1, utf8)
+    let width = lspUnits(lines[l], r.span.eCol.int - 1, utf8) - col
+    if width > 0: found.add((line: l, col: col, len: width, kind: kind, mods: mods))
+  # one token per position; a symbol (recorded with a lower type index than a builtin function) wins
+  found.sort(proc (a, b: tuple[line, col, len, kind, mods: int]): int =
+    result = cmp(a.line, b.line)
+    if result == 0: result = cmp(a.col, b.col)
+    if result == 0: result = cmp(a.mods and 4, b.mods and 4))
+  var line = 0
+  var col = 0
+  var stop = 0          # end of the previous token on `line`: tokens must not overlap
+  for t in found:
+    if t.line == line and t.col < stop: continue
+    if t.line != line: col = 0
+    for v in [t.line - line, t.col - col, t.len, t.kind, t.mods]: data.add(%v)
+    line = t.line
+    col = t.col
+    stop = t.col + t.len
+  %*{"data": data}
+
+type LspFold = tuple[first, last: int, kind: string]
+
+proc lspIsImportLine(s: string): bool = s.lspStartsAny(["import ", "from ", "include "])
+
+# Indented blocks, comment blocks and import groups. Text only, so it also works on a file with errors.
+proc lspFolds(lines: seq[string]): seq[LspFold] =
+  var open: seq[tuple[line, indent: int]]
+  var prev = -1          # last line that belongs to the open blocks
+  for i, raw in lines:
+    let s = raw.strip()
+    if s.len == 0: continue
+    let ind = lspIndent(raw)
+    # a comment that is indented less than the block does not end it
+    if s[0] == '#' and open.len > 0 and ind <= open[^1].indent: continue
+    while open.len > 0 and ind <= open[^1].indent:
+      let top = open.pop()
+      if prev > top.line: result.add((first: top.line, last: prev, kind: ""))
+    if s[0] != '#': open.add((line: i, indent: ind))
+    prev = i
+  while open.len > 0:
+    let top = open.pop()
+    if prev > top.line: result.add((first: top.line, last: prev, kind: ""))
+  for group in ["comment", "imports"]:
+    var start = -1
+    for i in 0 .. lines.len:
+      var inside = false
+      if i < lines.len:
+        inside = if group == "comment": lines[i].strip().startsWith("#") else: lspIsImportLine(lines[i])
+      if inside:
+        if start < 0: start = i
+      else:
+        if start >= 0 and i - start > 1: result.add((first: start, last: i - 1, kind: group))
+        start = -1
+  result.sort(proc (a, b: LspFold): int =
+    result = cmp(a.first, b.first)
+    if result == 0: result = cmp(a.last, b.last))
+
+proc lspFoldingRanges(index: SemIndex): JsonNode =
+  result = newJArray()
+  if index.isNil: return
+  for f in lspFolds(lspFileLines(index, index.file)):
+    var item = %*{"startLine": f.first, "endLine": f.last}
+    if f.kind.len > 0: item["kind"] = %f.kind
+    result.add(item)
+
+# For each position: word, string, bracket contents, line, enclosing blocks, document; each holds the one before.
+proc lspSelectionRanges(index: SemIndex, params: JsonNode, utf8: bool): JsonNode =
+  result = newJArray()
+  if index.isNil: return
+  let lines = lspFileLines(index, index.file)
+  var starts: seq[int]         # offset of each line in the text joined with '\n'
+  var masked: seq[string]      # same length as the line; string contents and comments blanked
+  var total = 0
+  for l in lines:
+    starts.add(total)
+    total += l.len + 1
+    var m = lspMask(l).text
+    while m.len < l.len: m.add(' ')
+    masked.add(m)
+  dec total
+  var spans: seq[(int, int)]   # candidates that do not depend on the position
+  var brackets: seq[tuple[at: int, c: char]]
+  for n, m in masked:
+    for i, c in m:
+      if c in {'(', '[', '{'}: brackets.add((at: starts[n] + i, c: c))
+      elif c in {')', ']', '}'} and brackets.len > 0:
+        let b = brackets.pop()
+        let stop = starts[n] + i
+        spans.add((b.at + 1, stop))
+        spans.add((b.at, stop + 1))
+        var w = b.at - starts[n]          # `name(...)` as a whole, when `name` is on this line
+        if w >= 0 and b.c != '{':
+          while w > 0 and m[w - 1] in LspWordChars + {'.'}: dec w
+          spans.add((starts[n] + w, stop + 1))
+  for f in lspFolds(lines):
+    let stop = starts[f.last] + lines[f.last].len
+    spans.add((starts[f.first] + lspIndent(lines[f.first]), stop))
+    if f.kind.len == 0:
+      var body = f.first + 1
+      while body < f.last and lines[body].strip().len == 0: inc body
+      spans.add((starts[body] + lspIndent(lines[body]), stop))
+  spans.add((0, total))
+  for pos in params{"positions"}.getElems():
+    let n = max(0, min(pos{"line"}.getInt(0), lines.high))
+    let text = lines[n]
+    let col = lspByteCol(text, pos{"character"}.getInt(0), utf8)
+    let at = starts[n] + col
+    var cands = spans
+    var a = col
+    var b = col
+    while a > 0 and text[a - 1] in LspWordChars: dec a
+    while b < text.len and text[b] in LspWordChars: inc b
+    if b > a: cands.add((starts[n] + a, starts[n] + b))
+    var quote = -1
+    for i, c in masked[n]:
+      if c != '"': continue
+      if quote < 0: quote = i
+      else:
+        cands.add((starts[n] + quote, starts[n] + i + 1))
+        quote = -1
+    cands.add((starts[n] + lspIndent(text), starts[n] + text.strip(leading = false).len))
+    cands.sort(proc (x, y: (int, int)): int =
+      result = cmp(x[1] - x[0], y[1] - y[0])
+      if result == 0: result = cmp(x[0], y[0]))
+    var chain: seq[(int, int)]
+    for c in cands:
+      if c[0] > at or c[1] < at or c[1] < c[0]: continue
+      if chain.len > 0 and (c[0] > chain[^1][0] or c[1] < chain[^1][1] or c == chain[^1]): continue
+      chain.add(c)
+    var node: JsonNode = nil
+    for k in countdown(chain.high, 0):
+      var l0 = 0
+      while l0 < starts.high and starts[l0 + 1] <= chain[k][0]: inc l0
+      var l1 = l0
+      while l1 < starts.high and starts[l1 + 1] <= chain[k][1]: inc l1
+      var item = %*{"range": {
+        "start": {"line": l0, "character": lspUnits(lines[l0], chain[k][0] - starts[l0], utf8)},
+        "end": {"line": l1, "character": lspUnits(lines[l1], chain[k][1] - starts[l1], utf8)}}}
+      if not node.isNil: item["parent"] = node
+      node = item
+    result.add(node)
+
+# The arguments of the list opened at `lines[line][at]`: where each starts, and its text.
+proc lspArgsAt(lines: seq[string], line, at: int): seq[tuple[line, col: int, text: string]] =
+  var depth = 0
+  var cur: tuple[line, col: int, text: string] = (line: -1, col: 0, text: "")
+  for l in line ..< min(lines.len, line + 30):
+    let m = lspMask(lines[l]).text
+    var i = if l == line: at else: 0
+    while i < m.len:
+      let c = m[i]
+      if c in {'(', '[', '{'}:
+        inc depth
+        if depth == 1:
+          inc i
+          continue
+      elif c in {')', ']', '}'}:
+        dec depth
+        if depth == 0:
+          if cur.line >= 0: result.add(cur)
+          return
+      elif c == ',' and depth == 1:
+        result.add(cur)
+        cur = (line: -1, col: 0, text: "")
+        inc i
+        continue
+      if cur.line < 0 and c != ' ': cur = (line: l, col: i, text: "")
+      if cur.line >= 0: cur.text.add(c)
+      inc i
+  result.setLen(0)        # not closed
+
+proc lspIsLiteral(s: string): bool =
+  if s.len == 0: return false
+  if s[0] in {'0'..'9', '"', '\''} or s.strip() in ["true", "false", "nil"]: return true
+  s.len > 1 and s[0] == '-' and s[1] in {'0'..'9'}
+
+# Inferred types of `var` / `let` / `const`, and parameter names in front of literal arguments.
+proc lspInlayHints(index: SemIndex, params: JsonNode, utf8: bool): JsonNode =
+  result = newJArray()
+  if index.isNil: return
+  let lines = lspFileLines(index, index.file)
+  let first = params{"range"}{"start"}{"line"}.getInt(0)
+  let last = params{"range"}{"end"}{"line"}.getInt(high(int))
+  var hints: seq[tuple[line, col, kind: int, label: string]]
+  for key, d in index.decls:
+    let l = d.span.sLine.int - 1
+    if d.file != index.file or d.kind notin ["var", "let"] or d.typ.isNil or l < 0 or l >= lines.len: continue
+    var col = d.span.eCol.int - 1
+    if col < lines[l].len and lines[l][col] == '*': inc col
+    if col > lines[l].len: continue
+    let rest = lines[l][col .. ^1].strip()
+    if not rest.startsWith("=") or rest.startsWith("=="): continue
+    let typ = lspTypeStr(d.typ)
+    if typ.len > 0: hints.add((line: l, col: col, kind: 1, label: ": " & typ))
+  var methodDots: Table[string, bool]        # "line:col" of module names, so `mod.f(x)` is not a method call
+  for r in index.refs:
+    if r.file == index.file and r.key.startsWith("m:"):
+      methodDots[$r.span.sLine & ":" & $r.span.eCol] = true
+  for r in index.refs:
+    let l = r.span.sLine.int - 1
+    if r.file != index.file or l < 0 or l >= lines.len or not index.decls.hasKey(r.key): continue
+    let d = index.decls[r.key]
+    if d.kind != "proc" or (d.file == r.file and d.span == r.span): continue
+    var open = r.span.eCol.int - 1
+    let text = lines[l]
+    if open < text.len and text[open] == '[':
+      while open < text.len and text[open] != ']': inc open
+      inc open
+    if open >= text.len or text[open] != '(': continue
+    let decl = lspFileLines(index, d.file)
+    let dl = d.span.sLine.int - 1
+    if dl < 0 or dl >= decl.len: continue
+    var sig: LspSig
+    if not lspParseSig(d.name, decl[dl ..< min(decl.len, dl + 20)].join("\n"), max(0, d.span.eCol.int - 1), sig):
+      continue
+    let dot = r.span.sCol.int - 2
+    let isMethod = dot >= 0 and text[dot] == '.' and ($r.span.sLine & ":" & $(dot + 1)) notin methodDots
+    for n, arg in lspArgsAt(lines, l, open):
+      let p = n + (if isMethod: 1 else: 0)
+      if p >= sig.params.len: break
+      if arg.line >= 0 and lspIsLiteral(arg.text):
+        hints.add((line: arg.line, col: arg.col, kind: 2, label: lspParamName(sig.params[p]) & ":"))
+  hints.sort(proc (a, b: tuple[line, col, kind: int, label: string]): int =
+    result = cmp(a.line, b.line)
+    if result == 0: result = cmp(a.col, b.col))
+  for h in hints:
+    if h.line < first or h.line > last: continue
+    var item = %*{"position": {"line": h.line, "character": lspUnits(lines[h.line], h.col, utf8)},
+                  "label": h.label, "kind": h.kind}
+    if h.kind == 2: item["paddingRight"] = %true
+    result.add(item)
+
+proc lspExtras(index: SemIndex, meth: string, params: JsonNode, utf8: bool): (bool, JsonNode) =
+  case meth
+  of "textDocument/semanticTokens/full", "textDocument/semanticTokens/range":
+    (true, lspSemanticTokens(index, params, utf8))
+  of "textDocument/foldingRange": (true, lspFoldingRanges(index))
+  of "textDocument/selectionRange": (true, lspSelectionRanges(index, params, utf8))
+  of "textDocument/inlayHint": (true, lspInlayHints(index, params, utf8))
+  else: (false, newJNull())
+
+# ---- references, highlight, rename, workspace symbols, call hierarchy (roadmap 28, L5) ----
+type
+  LspSymId = object
+    kind: string       # "decl" | "key"
+    file: string
+    span: Span
+    key: string
+
+proc lspSymId(index: SemIndex, key: string): LspSymId =
+  if key.startsWith("b:") or key.startsWith("m:") or key.startsWith("tf:"):
+    return LspSymId(kind: "key", key: key)
+  if index.decls.hasKey(key):
+    let d = index.decls[key]
+    return LspSymId(kind: "decl", file: d.file, span: d.span, key: key)
+  LspSymId(kind: "key", key: key)
+
+proc lspSameSym(a, b: LspSymId): bool =
+  if a.kind != b.kind: return false
+  if a.kind == "decl": a.file == b.file and a.span == b.span
+  else: a.key == b.key
+
+proc lspWalkNashFiles(dir: string, res: var seq[string]) =
+  for (kind, path) in globList(dir):
+    let name = extractFilename(path)
+    if name.len == 0 or name[0] == '.': continue
+    case kind
+    of pcFile, pcLinkToFile:
+      if name.endsWith(".nash"):
+        let np = normalizedPath(absolutePath(path))
+        if np notin res: res.add(np)
+    of pcDir:
+      lspWalkNashFiles(path, res)
+    of pcLinkToDir:
+      discard
+
+proc lspWorkspaceIndexes(roots: seq[string], docs: Table[string, LspDoc], utf8: bool): seq[SemIndex] =
+  var covered = initTable[string, bool]()
+  var openByPath = initTable[string, SemIndex]()
+  for uri, doc in docs:
+    if not doc.index.isNil:
+      let key = if doc.path.len > 0: normalizedPath(absolutePath(doc.path)) else: uri
+      openByPath[key] = doc.index
+  for key, idx in openByPath:
+    result.add(idx)
+    for f in idx.lines.keys:
+      if f.len > 0: covered[f] = true
+  var diskFiles: seq[string]
+  for r in roots:
+    if dirExists(r): lspWalkNashFiles(r, diskFiles)
+  diskFiles.sort()
+  for f in diskFiles:
+    if f in covered: continue
+    var text = ""
+    try: text = readSource(f)
+    except CatchableError: continue
+    let idx = SemIndex()
+    discard lspDiagnostics(f, text, utf8, idx)
+    result.add(idx)
+    for lf in idx.lines.keys:
+      if lf.len > 0: covered[lf] = true
+
+proc lspDocIndex(docs: Table[string, LspDoc], uri: string, utf8: bool): (string, SemIndex) =
+  if docs.hasKey(uri) and not docs[uri].index.isNil:
+    return (docs[uri].path, docs[uri].index)
+  let path = lspUriToPath(uri)
+  if path.len == 0 or not fileExists(path): return ("", nil)
+  let np = normalizedPath(absolutePath(path))
+  var text = ""
+  try: text = readSource(np)
+  except CatchableError: return ("", nil)
+  let idx = SemIndex()
+  discard lspDiagnostics(np, text, utf8, idx)
+  (np, idx)
+
+proc lspUriOf(file, fallbackUri: string): string =
+  if file.len > 0: lspPathToUri(file) else: fallbackUri
+
+proc lspValidIdent(name: string): bool =
+  if name.len == 0 or name in nashKeywordList: return false
+  if name[0] notin {'a'..'z', 'A'..'Z', '_'}: return false
+  for c in name:
+    if c notin LspWordChars: return false
+  true
+
+proc lspCanRename(index: SemIndex, r: SemRef): (bool, string) =
+  if r.key.startsWith("b:"): return (false, "Cannot rename a built-in symbol")
+  if r.key.startsWith("m:"): return (false, "Cannot rename a module")
+  if r.key.startsWith("tf:"): return (false, "Cannot rename a tuple field")
+  if not index.decls.hasKey(r.key): return (false, "Symbol declaration not found")
+  let d = index.decls[r.key]
+  if d.span.sLine <= 0: return (false, "Cannot rename a built-in symbol")
+  (true, "")
+
+proc lspCollectRefs(indexes: seq[SemIndex], target: LspSymId, includeDecl: bool): seq[tuple[idx: SemIndex, r: SemRef]] =
+  var seen = initTable[string, bool]()
+  for idx in indexes:
+    for r in idx.refs:
+      let sid = lspSymId(idx, r.key)
+      if not lspSameSym(sid, target): continue
+      if not includeDecl and target.kind == "decl" and r.file == target.file and r.span == target.span:
+        continue
+      let tag = r.file & ":" & $r.span.sLine & ":" & $r.span.sCol & ":" & $r.span.eCol
+      if tag in seen: continue
+      seen[tag] = true
+      result.add((idx: idx, r: r))
+  result.sort(proc (a, b: tuple[idx: SemIndex, r: SemRef]): int =
+    result = cmp(a.r.file, b.r.file)
+    if result == 0: result = cmp(a.r.span.sLine, b.r.span.sLine)
+    if result == 0: result = cmp(a.r.span.sCol, b.r.span.sCol))
+
+proc lspSubseqMatch(name, query: string): bool =
+  if query.len == 0: return true
+  let nl = name.toLowerAscii()
+  let ql = query.toLowerAscii()
+  var qi = 0
+  for c in nl:
+    if c == ql[qi]:
+      inc qi
+      if qi == ql.len: return true
+  false
+
+proc lspCollectWorkspaceSymbols(uri: string, syms: JsonNode, container, query: string, outArr: JsonNode) =
+  if syms.isNil or syms.kind != JArray: return
+  for s in syms:
+    let name = s{"name"}.getStr("")
+    let kind = s{"kind"}.getInt(0)
+    if lspSubseqMatch(name, query):
+      var entry = %*{
+        "name": name,
+        "kind": kind,
+        "location": {"uri": uri, "range": s["selectionRange"]}}
+      if container.len > 0: entry["containerName"] = %container
+      outArr.add(entry)
+    if s.hasKey("children") and s["children"].len > 0:
+      lspCollectWorkspaceSymbols(uri, s["children"], name, query, outArr)
+
+proc lspFindProcFullSpan(syms: JsonNode, selRange: JsonNode): (bool, JsonNode) =
+  if syms.isNil or syms.kind != JArray: return (false, nil)
+  for s in syms:
+    if s{"kind"}.getInt(0) == 12 and s{"selectionRange"} == selRange:
+      return (true, s{"range"})
+    if s.hasKey("children") and s["children"].len > 0:
+      let (ok, r) = lspFindProcFullSpan(s["children"], selRange)
+      if ok: return (true, r)
+  (false, nil)
+
+proc lspCallHierarchyItem(idx: SemIndex, d: SemDecl, fallbackUri: string, utf8: bool): JsonNode =
+  let lines = lspFileLines(idx, d.file)
+  let selRange = lspSpanRange(lines, d.span, utf8)
+  var fullRange = selRange
+  if d.file == idx.file and not idx.symbols.isNil:
+    let (ok, fr) = lspFindProcFullSpan(idx.symbols, selRange)
+    if ok and not fr.isNil: fullRange = fr
+  let uri = lspUriOf(d.file, fallbackUri)
+  %*{"name": d.name,
+     "kind": 12,
+     "uri": uri,
+     "range": fullRange,
+     "selectionRange": selRange,
+     "data": {"file": d.file, "sLine": d.span.sLine.int, "sCol": d.span.sCol.int,
+              "eLine": d.span.eLine.int, "eCol": d.span.eCol.int}}
+
+proc lspItemSymId(item: JsonNode, docs: Table[string, LspDoc], utf8: bool): LspSymId =
+  let data = item{"data"}
+  if not data.isNil and data.kind == JObject and data.hasKey("sLine"):
+    return LspSymId(kind: "decl",
+                    file: data{"file"}.getStr(""),
+                    span: Span(sLine: int32(data{"sLine"}.getInt(0)),
+                               sCol: int32(data{"sCol"}.getInt(0)),
+                               eLine: int32(data{"eLine"}.getInt(0)),
+                               eCol: int32(data{"eCol"}.getInt(0))))
+  let uri = item{"uri"}.getStr("")
+  let (_, idx) = lspDocIndex(docs, uri, utf8)
+  if not idx.isNil:
+    let fakeParams = %*{"position": item{"selectionRange"}{"start"}}
+    let (ok, r) = lspRefAt(idx, fakeParams, utf8)
+    if ok: return lspSymId(idx, r.key)
+  LspSymId()
+
+proc lspEnsureSymbols(idx: SemIndex, file: string, utf8: bool): JsonNode =
+  if file == idx.file and not idx.symbols.isNil: return idx.symbols
+  var text = ""
+  try: text = readSource(file)
+  except CatchableError: return newJArray()
+  var lines = text.split('\n')
+  for l in lines.mitems: l.removeSuffix('\r')
+  var parseErrs: seq[ParseDiag]
+  var dropped: seq[string]
+  lspResetParserState()
+  let stmts = parseProgramRecover(text, file, parseErrs, dropped, lspMaxDiagnostics)
+  result = newJArray()
+  lspSymbols(lines, file, stmts, utf8, result)
+
+# ---- code actions: add a missing import (roadmap 28, L6) ----
+proc lspQuoted(msg, prefix: string): string =
+  let at = msg.find(prefix)
+  if at < 0: return ""
+  let start = at + prefix.len
+  let stop = msg.find('\'', start)
+  if stop < 0: return ""
+  msg[start ..< stop]
+
+# How a file in directory `dir` writes the import of `file`; "" when the path cannot be written unquoted.
+proc lspImportPath(dir, file: string): string =
+  result = relativePath(file, dir).replace('\\', '/')
+  result.removeSuffix(".nash")
+  for c in result:
+    if c notin LspWordChars + {'/', '.'}: return ""
+  if result in nativeModuleNames() or (result.startsWith("std/") and result[4 .. ^1] in nativeModuleNames()):
+    result = "./" & result
+
+proc lspStarred(lines: seq[string], sym: JsonNode): bool =
+  let stop = sym["selectionRange"]["end"]
+  let l = stop["line"].getInt(0)
+  let col = lspByteCol(lines[l], stop["character"].getInt(0), false)
+  col < lines[l].len and lines[l][col] == '*'
+
+# True when the module at `file` exports a top-level `name`. `typeOnly`: only types count.
+# CONTRACT(24d->11): one `*` makes a module strict; without any, everything is exported.
+proc lspExports(file, name: string, typeOnly: bool): bool =
+  var text = ""
+  try: text = readSource(file)
+  except CatchableError: return false
+  if name notin text: return false
+  var lines = text.split('\n')
+  for l in lines.mitems: l.removeSuffix('\r')
+  var parseErrs: seq[ParseDiag]
+  var dropped: seq[string]
+  lspResetParserState()
+  let syms = newJArray()
+  semIndex = SemIndex()          # lspSymbols looks names up through the line cache of an index
+  try:
+    lspSymbols(lines, file, parseProgramRecover(text, file, parseErrs, dropped, lspMaxDiagnostics), false, syms)
+  except CatchableError: return false
+  finally: semIndex = nil
+  var strict = false
+  var found = false
+  var starred = false
+  for s in syms:
+    let star = lspStarred(lines, s)
+    if star: strict = true
+    for m in s["children"]:
+      if m{"kind"}.getInt(0) in [8, 22] and lspStarred(lines, m): strict = true
+    let kind = s{"kind"}.getInt(0)
+    if s{"name"}.getStr("") == name and (not typeOnly or kind in [5, 10, 23]):
+      found = true
+      if star: starred = true
+    if kind == 10 and not typeOnly:
+      for m in s["children"]:
+        if m{"name"}.getStr("") == name:
+          found = true
+          if star: starred = true
+  found and (starred or not strict)
+
+# The workspace modules that would provide `name`, as import paths.
+proc lspModulesFor(roots: seq[string], docs: Table[string, LspDoc], self, name: string, typeOnly: bool): seq[string] =
+  var files: seq[string]
+  for r in roots:
+    if dirExists(r): lspWalkNashFiles(r, files)
+  for uri, doc in docs:
+    if doc.path.len > 0:
+      let p = normalizedPath(absolutePath(doc.path))
+      if p.endsWith(".nash") and p notin files: files.add(p)
+  files.sort()
+  let dir = parentDir(self)
+  for f in files:
+    if f == self: continue
+    let path = lspImportPath(dir, f)
+    if path.len == 0: continue
+    # the module's own name (`helper.f` without the import), else a name it exports
+    if (not typeOnly and splitFile(f).name == name) or lspExports(f, name, typeOnly):
+      result.add(path)
+      if result.len >= 10: break
+
+# The 0-based line a new `import` goes to: after the last top-level import, else after the leading comments.
+proc lspImportSlot(lines: seq[string]): int =
+  var head = true
+  var after = -1
+  for i, l in lines:
+    if head and l.startsWith("#"): result = i + 1
+    else: head = false
+    if lspIsImportLine(l) or (after == i and l.startsWith(" ") and l.strip().len > 0):
+      after = i + 1
+  if after >= 0: result = after
+
+proc lspCodeActions(roots: seq[string], docs: Table[string, LspDoc], params: JsonNode, utf8: bool): JsonNode =
+  result = newJArray()
+  let uri = params{"textDocument"}{"uri"}.getStr("")
+  if not docs.hasKey(uri): return
+  let only = params{"context"}{"only"}.getElems()
+  if only.len > 0:
+    var wanted = false
+    for k in only:
+      if k.getStr("-") in ["", "quickfix"]: wanted = true
+    if not wanted: return
+  let doc = docs[uri]
+  let eol = if "\r\n" in doc.text: "\r\n" else: "\n"
+  var lines = doc.text.split('\n')
+  for l in lines.mitems: l.removeSuffix('\r')
+  let slot = lspImportSlot(lines)
+  var done: seq[string]
+  for diag in params{"context"}{"diagnostics"}.getElems():
+    let msg = diag{"message"}.getStr("")
+    var paths: seq[string]
+    let native = lspQuoted(msg, "add 'import ")
+    if native.len > 0:
+      paths.add(native)
+    elif doc.path.len > 0 and "' in module '" notin msg:
+      var name = lspQuoted(msg, "Undeclared identifier '")
+      let typeOnly = name.len == 0
+      if typeOnly: name = lspQuoted(msg, "Unknown type '")
+      if name.len > 0:
+        paths = lspModulesFor(roots, docs, normalizedPath(absolutePath(doc.path)), name, typeOnly)
+    for path in paths:
+      let stmt = "import " & path
+      if path in done: continue
+      done.add(path)
+      var present = false
+      for l in lines:
+        if l.strip() == stmt: present = true
+      if present: continue
+      var line = slot
+      var col = 0
+      var newText = stmt & eol
+      if line > lines.high:          # no line break at the end of the document
+        line = lines.high
+        col = lspUnits(lines[line], lines[line].len, utf8)
+        newText = eol & stmt
+      var changes = newJObject()
+      changes[uri] = %*[{"range": {"start": {"line": line, "character": col},
+                                   "end": {"line": line, "character": col}}, "newText": newText}]
+      result.add(%*{"title": "Add '" & stmt & "'", "kind": "quickfix", "diagnostics": [diag],
+                    "edit": {"changes": changes}})
+
+proc lspWorkspaceFeature(roots: seq[string], docs: Table[string, LspDoc], meth: string,
+                         params: JsonNode, utf8: bool): (bool, int, string, JsonNode) =
+  case meth
+  of "textDocument/documentHighlight":
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let (_, idx) = lspDocIndex(docs, uri, utf8)
+    let arr = newJArray()
+    if idx.isNil: return (true, 0, "", arr)
+    let (ok, r) = lspRefAt(idx, params, utf8)
+    if not ok: return (true, 0, "", arr)
+    let target = lspSymId(idx, r.key)
+    let lines = lspFileLines(idx, idx.file)
+    for hr in idx.refs:
+      if hr.file != idx.file: continue
+      if lspSameSym(lspSymId(idx, hr.key), target):
+        # DocumentHighlightKind: 2 = Read, 3 = Write
+        arr.add(%*{"range": lspSpanRange(lines, hr.span, utf8), "kind": (if hr.isWrite: 3 else: 2)})
+    return (true, 0, "", arr)
+
+  of "textDocument/references":
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let (_, idx) = lspDocIndex(docs, uri, utf8)
+    let arr = newJArray()
+    if idx.isNil: return (true, 0, "", arr)
+    let (ok, r) = lspRefAt(idx, params, utf8)
+    if not ok: return (true, 0, "", arr)
+    let target = lspSymId(idx, r.key)
+    let includeDecl = params{"context"}{"includeDeclaration"}.getBool(true)
+    var indexes: seq[SemIndex]
+    if r.key.startsWith("l:"): indexes = @[idx]
+    else: indexes = lspWorkspaceIndexes(roots, docs, utf8)
+    for hit in lspCollectRefs(indexes, target, includeDecl):
+      let lines = lspFileLines(hit.idx, hit.r.file)
+      arr.add(%*{"uri": lspUriOf(hit.r.file, uri),
+                 "range": lspSpanRange(lines, hit.r.span, utf8)})
+    return (true, 0, "", arr)
+
+  of "textDocument/prepareRename":
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let (_, idx) = lspDocIndex(docs, uri, utf8)
+    if idx.isNil: return (true, 0, "", newJNull())
+    let (ok, r) = lspRefAt(idx, params, utf8)
+    if not ok: return (true, 0, "", newJNull())
+    let (canRen, _) = lspCanRename(idx, r)
+    if not canRen: return (true, 0, "", newJNull())
+    let lines = lspFileLines(idx, idx.file)
+    return (true, 0, "", %*{"range": lspSpanRange(lines, r.span, utf8), "placeholder": r.name})
+
+  of "textDocument/rename":
+    let newName = params{"newName"}.getStr("")
+    if not lspValidIdent(newName):
+      return (true, -32602, "Invalid identifier '" & newName & "'", newJNull())
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let (_, idx) = lspDocIndex(docs, uri, utf8)
+    if idx.isNil: return (true, 0, "", newJNull())
+    let (ok, r) = lspRefAt(idx, params, utf8)
+    if not ok: return (true, -32602, "No symbol at position", newJNull())
+    let (canRen, why) = lspCanRename(idx, r)
+    if not canRen: return (true, -32602, why, newJNull())
+    let target = lspSymId(idx, r.key)
+    var indexes: seq[SemIndex]
+    if r.key.startsWith("l:"): indexes = @[idx]
+    else: indexes = lspWorkspaceIndexes(roots, docs, utf8)
+    var changes = newJObject()
+    for hit in lspCollectRefs(indexes, target, true):
+      let fUri = lspUriOf(hit.r.file, uri)
+      let lines = lspFileLines(hit.idx, hit.r.file)
+      if not changes.hasKey(fUri): changes[fUri] = newJArray()
+      changes[fUri].add(%*{"range": lspSpanRange(lines, hit.r.span, utf8), "newText": newName})
+    return (true, 0, "", %*{"changes": changes})
+
+  of "textDocument/codeAction":
+    return (true, 0, "", lspCodeActions(roots, docs, params, utf8))
+
+  of "workspace/symbol":
+    let query = params{"query"}.getStr("")
+    let arr = newJArray()
+    var seenFiles = initTable[string, bool]()
+    for uri, doc in docs:
+      let key = if doc.path.len > 0: normalizedPath(absolutePath(doc.path)) else: uri
+      if key in seenFiles: continue
+      seenFiles[key] = true
+      if not doc.index.isNil and not doc.index.symbols.isNil:
+        lspCollectWorkspaceSymbols(uri, doc.index.symbols, "", query, arr)
+    var diskFiles: seq[string]
+    for r in roots:
+      if dirExists(r): lspWalkNashFiles(r, diskFiles)
+    diskFiles.sort()
+    for f in diskFiles:
+      if f in seenFiles: continue
+      seenFiles[f] = true
+      var text = ""
+      try: text = readSource(f)
+      except CatchableError: continue
+      var lines = text.split('\n')
+      for l in lines.mitems: l.removeSuffix('\r')
+      var parseErrs: seq[ParseDiag]
+      var dropped: seq[string]
+      lspResetParserState()
+      let stmts = parseProgramRecover(text, f, parseErrs, dropped, lspMaxDiagnostics)
+      let syms = newJArray()
+      lspSymbols(lines, f, stmts, utf8, syms)
+      lspCollectWorkspaceSymbols(lspPathToUri(f), syms, "", query, arr)
+    return (true, 0, "", arr)
+
+  of "textDocument/prepareCallHierarchy":
+    let uri = params{"textDocument"}{"uri"}.getStr("")
+    let (_, idx) = lspDocIndex(docs, uri, utf8)
+    let arr = newJArray()
+    if idx.isNil: return (true, 0, "", arr)
+    let (ok, r) = lspRefAt(idx, params, utf8)
+    if not ok or not idx.decls.hasKey(r.key): return (true, 0, "", arr)
+    let d = idx.decls[r.key]
+    if d.kind notin ["proc", "template"] or d.span.sLine <= 0: return (true, 0, "", arr)
+    if d.file != idx.file:
+      let syms = lspEnsureSymbols(idx, d.file, utf8)
+      let lines = lspFileLines(idx, d.file)
+      let selRange = lspSpanRange(lines, d.span, utf8)
+      let (fok, fr) = lspFindProcFullSpan(syms, selRange)
+      var item = lspCallHierarchyItem(idx, d, uri, utf8)
+      if fok and not fr.isNil: item["range"] = fr
+      arr.add(item)
+    else:
+      arr.add(lspCallHierarchyItem(idx, d, uri, utf8))
+    return (true, 0, "", arr)
+
+  of "callHierarchy/incomingCalls":
+    let item = params{"item"}
+    let arr = newJArray()
+    if item.isNil: return (true, 0, "", arr)
+    let target = lspItemSymId(item, docs, utf8)
+    if target.kind != "decl": return (true, 0, "", arr)
+    let indexes = lspWorkspaceIndexes(roots, docs, utf8)
+    type CallerGroup = object
+      idx: SemIndex
+      decl: SemDecl
+      spans: seq[Span]
+    var groups: seq[CallerGroup]
+    var groupPos = initTable[string, int]()
+    var seenSite = initTable[string, bool]()
+    for idx in indexes:
+      for r in idx.refs:
+        if r.inProc.len == 0 or not idx.decls.hasKey(r.inProc): continue
+        if not lspSameSym(lspSymId(idx, r.key), target): continue
+        let caller = idx.decls[r.inProc]
+        if caller.file == r.file and caller.span == r.span: continue    # declaration itself
+        let siteKey = r.file & ":" & $r.span.sLine & ":" & $r.span.sCol & ":" & $r.span.eCol
+        if siteKey in seenSite: continue
+        seenSite[siteKey] = true
+        let cKey = caller.file & ":" & $caller.span.sLine & ":" & $caller.span.sCol
+        if cKey notin groupPos:
+          groupPos[cKey] = groups.len
+          groups.add(CallerGroup(idx: idx, decl: caller, spans: @[r.span]))
+        else:
+          groups[groupPos[cKey]].spans.add(r.span)
+    for g in groups:
+      let lines = lspFileLines(g.idx, g.decl.file)
+      var fromRanges = newJArray()
+      for sp in g.spans: fromRanges.add(lspSpanRange(lines, sp, utf8))
+      var cItem = lspCallHierarchyItem(g.idx, g.decl, item{"uri"}.getStr(""), utf8)
+      if g.decl.file != g.idx.file:
+        let syms = lspEnsureSymbols(g.idx, g.decl.file, utf8)
+        let (fok, fr) = lspFindProcFullSpan(syms, cItem["selectionRange"])
+        if fok and not fr.isNil: cItem["range"] = fr
+      arr.add(%*{"from": cItem, "fromRanges": fromRanges})
+    return (true, 0, "", arr)
+
+  of "callHierarchy/outgoingCalls":
+    let item = params{"item"}
+    let arr = newJArray()
+    if item.isNil: return (true, 0, "", arr)
+    let callerTarget = lspItemSymId(item, docs, utf8)
+    if callerTarget.kind != "decl": return (true, 0, "", arr)
+    let indexes = lspWorkspaceIndexes(roots, docs, utf8)
+    type CalleeGroup = object
+      idx: SemIndex
+      callerFile: string
+      decl: SemDecl
+      spans: seq[Span]
+    var groups: seq[CalleeGroup]
+    var groupPos = initTable[string, int]()
+    var seenSite = initTable[string, bool]()
+    for idx in indexes:
+      for r in idx.refs:
+        if r.inProc.len == 0 or not idx.decls.hasKey(r.inProc): continue
+        if not lspSameSym(lspSymId(idx, r.inProc), callerTarget): continue
+        if not idx.decls.hasKey(r.key): continue
+        let callee = idx.decls[r.key]
+        if callee.kind notin ["proc", "template"] or callee.span.sLine <= 0: continue
+        if callee.file == r.file and callee.span == r.span: continue
+        let siteKey = r.file & ":" & $r.span.sLine & ":" & $r.span.sCol & ":" & $r.span.eCol
+        if siteKey in seenSite: continue
+        seenSite[siteKey] = true
+        let cKey = callee.file & ":" & $callee.span.sLine & ":" & $callee.span.sCol
+        if cKey notin groupPos:
+          groupPos[cKey] = groups.len
+          groups.add(CalleeGroup(idx: idx, callerFile: r.file, decl: callee, spans: @[r.span]))
+        else:
+          groups[groupPos[cKey]].spans.add(r.span)
+    for g in groups:
+      let callerLines = lspFileLines(g.idx, g.callerFile)
+      var fromRanges = newJArray()
+      for sp in g.spans: fromRanges.add(lspSpanRange(callerLines, sp, utf8))
+      var toItem = lspCallHierarchyItem(g.idx, g.decl, item{"uri"}.getStr(""), utf8)
+      if g.decl.file != g.idx.file:
+        let syms = lspEnsureSymbols(g.idx, g.decl.file, utf8)
+        let (fok, fr) = lspFindProcFullSpan(syms, toItem["selectionRange"])
+        if fok and not fr.isNil: toItem["range"] = fr
+      arr.add(%*{"to": toItem, "fromRanges": fromRanges})
+    return (true, 0, "", arr)
+
+  else:
+    return (false, 0, "", newJNull())
